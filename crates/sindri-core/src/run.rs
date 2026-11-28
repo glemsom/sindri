@@ -97,7 +97,8 @@ impl fmt::Display for Budget {
 #[serde(rename_all = "snake_case")]
 pub enum Stop {
     Final,
-    MaxTurns,
+    // A record keeps a stop's own word and never the cap it reached.
+    MaxTurns(#[serde(skip)] u32),
     Budget(Budget),
     Cancelled,
     Error(Redacted),
@@ -107,7 +108,7 @@ impl Stop {
     pub fn word(&self) -> &'static str {
         match self {
             Stop::Final => "final",
-            Stop::MaxTurns => "max_turns",
+            Stop::MaxTurns(_) => "max_turns",
             Stop::Budget(_) => "budget",
             Stop::Cancelled => "cancelled",
             Stop::Error(_) => "error",
@@ -117,18 +118,20 @@ impl Stop {
     pub fn exit_code(&self) -> u8 {
         match self {
             Stop::Final => 0,
-            Stop::MaxTurns => 100,
+            Stop::MaxTurns(_) => 100,
             Stop::Budget(_) => 101,
             Stop::Cancelled => 130,
             Stop::Error(_) => 1,
         }
     }
 
-    pub fn detail(&self) -> Option<String> {
+    pub fn sentence(&self) -> Option<String> {
         match self {
-            Stop::Budget(budget) => Some(String::from(budget.word())),
+            Stop::Final => None,
+            Stop::MaxTurns(cap) => Some(format!("the run reached its cap of {cap} turns")),
+            Stop::Budget(budget) => Some(format!("the run spent its {budget} budget")),
+            Stop::Cancelled => Some(String::from("the run was cancelled")),
             Stop::Error(message) => Some(message.to_string()),
-            Stop::Final | Stop::MaxTurns | Stop::Cancelled => None,
         }
     }
 }
@@ -624,7 +627,7 @@ impl<R: Responder, A: Executor> Run<R, A> {
             return self.state();
         }
         if self.turns >= self.limits.max_turns {
-            self.settle(Stop::MaxTurns);
+            self.settle(Stop::MaxTurns(self.limits.max_turns));
             return self.state();
         }
 

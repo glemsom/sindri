@@ -410,7 +410,7 @@ impl Told {
             Told::Waiting { .. } => Phase::Blocked,
             Told::Stopped { stop, .. } => match stop {
                 Stop::Error(_) => Phase::Error,
-                Stop::Final | Stop::MaxTurns | Stop::Budget(_) | Stop::Cancelled => Phase::Done,
+                Stop::Final | Stop::MaxTurns(_) | Stop::Budget(_) | Stop::Cancelled => Phase::Done,
             },
         }
     }
@@ -422,7 +422,7 @@ impl Told {
             Told::Waiting { .. } => "waiting for a command",
             Told::Stopped { stop, .. } => match stop {
                 Stop::Final => "answered",
-                Stop::MaxTurns => "reached the turn cap",
+                Stop::MaxTurns(_) => "reached the turn cap",
                 Stop::Budget(_) => "spent a budget",
                 Stop::Cancelled => "cancelled",
                 Stop::Error(_) => "failed",

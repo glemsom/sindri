@@ -1163,7 +1163,7 @@ fn every_stop_reason_writes_its_own_word_and_nothing_else() {
     let ground = Ground::new();
     let stops: [State; 5] = [
         State::Stopped(Stop::Final),
-        State::Stopped(Stop::MaxTurns),
+        State::Stopped(Stop::MaxTurns(3)),
         State::Stopped(Stop::Budget(Budget::Clock)),
         State::Stopped(Stop::Cancelled),
         State::Stopped(Stop::Error(SecretSet::default().redact("the wire refused"))),
@@ -1217,7 +1217,7 @@ fn every_stop_reason_appends_its_own_word_to_the_transcript() {
             r#"{"kind":"stop","stop":"final"}"#,
         ),
         (
-            State::Stopped(Stop::MaxTurns),
+            State::Stopped(Stop::MaxTurns(3)),
             r#"{"kind":"stop","stop":"max_turns"}"#,
         ),
         (

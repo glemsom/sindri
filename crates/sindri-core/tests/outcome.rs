@@ -264,6 +264,43 @@ fn each_stop_reason_reports_the_exit_code_the_spec_gives_it() {
 }
 
 #[test]
+fn a_stop_that_reached_its_cap_names_the_cap_it_reached() {
+    let mut run = Run::new("hello", Loopy, Costs).limits(Limits::new(3, Duration::MAX, u64::MAX));
+    let mut quiet = Quiet;
+    run.drive(&mut quiet, &mut ());
+    let capped = Outcome::of(&run, facts("id", "m")).expect("a stopped run");
+
+    assert_eq!(
+        capped.stopped().sentence().as_deref(),
+        Some("the run reached its cap of 3 turns"),
+        "the stop carries the cap it reached, so the sentence names it"
+    );
+}
+
+#[test]
+fn a_stop_that_answered_or_was_cancelled_states_no_cap_and_no_budget() {
+    let answered = reported("hello", Says("hi"), Costs);
+    assert_eq!(
+        answered.stopped().sentence(),
+        None,
+        "an answer explains itself, and a script reads no reason for it"
+    );
+
+    let spent = {
+        let mut run =
+            Run::new("hello", Loopy, Costs).limits(Limits::new(9, Duration::ZERO, u64::MAX));
+        let mut quiet = Quiet;
+        run.drive(&mut quiet, &mut ());
+        Outcome::of(&run, facts("id", "m")).expect("a stopped run")
+    };
+    assert_eq!(
+        spent.stopped().sentence().as_deref(),
+        Some("the run spent its clock budget"),
+        "a spent budget is named, and it is the one the run spent"
+    );
+}
+
+#[test]
 fn a_report_counts_the_calls_a_run_made_and_what_they_cost() {
     let json = reported("hello", Loopy, Costs).json();
     let value: serde_json::Value = serde_json::from_str(&json).expect("one object");

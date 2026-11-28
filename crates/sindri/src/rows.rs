@@ -1188,7 +1188,7 @@ fn answered(
 pub(crate) fn stop_mark(stop: &Stop) -> (char, Ink) {
     match stop {
         Stop::Final => (CHECK, Ink::Ok),
-        Stop::MaxTurns | Stop::Budget(_) | Stop::Cancelled | Stop::Error(_) => (CROSS, Ink::Err),
+        Stop::MaxTurns(_) | Stop::Budget(_) | Stop::Cancelled | Stop::Error(_) => (CROSS, Ink::Err),
     }
 }
 
