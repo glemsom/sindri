@@ -192,15 +192,12 @@ fn head(action: &str, id: u32, cells: Rect, window: image::math::Rect) -> String
     )
 }
 
-fn sent_head(id: u32, cells: Rect, window: image::math::Rect) -> String {
-    head("T,f=100", id, cells, window)
-}
-
 /// One picture sent as the image a terminal keeps: its pixels as a PNG, in the chunks the protocol
 /// allows, under its identity and at the cells it stands on.
 fn upload(id: u32, cells: Rect, window: image::math::Rect, pixels: &image::RgbaImage) -> Vec<u8> {
+    let head = head("T,f=100", id, cells, window);
     let mut sent = format!("\x1b7\x1b[{};{}H", cells.y + 1, cells.x + 1).into_bytes();
-    transmit(&mut sent, &sent_head(id, cells, window), &encoded(pixels));
+    transmit(&mut sent, &head, &encoded(pixels));
     sent.extend_from_slice(b"\x1b8");
     sent
 }
