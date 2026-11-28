@@ -5,6 +5,7 @@ use ratatui::style::Color;
 use super::*;
 use crate::composer::{MAX_ROWS, MIN_ROWS};
 use crate::face::Motion;
+use crate::graphics::Footprint;
 use crate::ink::Ink;
 use crate::instrument;
 use crate::ledger::RailBand;
@@ -78,7 +79,7 @@ fn faced(
 ) -> Placement {
     Placement::rail(
         shape,
-        RailBand::of(area).with_picture(area.width, rows),
+        RailBand::of(area).with_picture(Footprint::new(area.width, rows)),
         cell,
         palette,
     )
@@ -617,7 +618,10 @@ fn a_rails_light_is_a_lamp_centred_on_the_face_and_gone_by_its_margins() {
     let palette = Palette::TRUECOLOR;
     let area = Rect::new(6, 2, 32, 12);
     let placement = faced(Rail::Ledger, area, 3, Some(CELL), &palette);
-    let Some(face) = RailBand::of(area).with_picture(area.width, 3).picture else {
+    let Some(face) = RailBand::of(area)
+        .with_picture(Footprint::new(area.width, 3))
+        .picture
+    else {
         panic!("a rail a face stands on reserves the cells its light is centred on");
     };
     let plane = drawn(placement);
@@ -2601,12 +2605,9 @@ fn a_gauge_the_rail_no_longer_states_is_given_back() {
 /// The face the frame asks for: the cells it stands on, its picture in pixels, and the frames past
 /// it.
 fn a_face() -> (Rect, image::RgbaImage, Vec<image::RgbaImage>) {
-    let picture = crate::face::measure(
-        crate::graphics::Ceiling::new(40, 12),
-        &crate::picture::Surface::of(None, CELL, true, false),
-    )
-    .expect("the face travels in the binary");
-    let at = Rect::new(4, 2, picture.cols(), picture.rows());
+    let picture = crate::face::over_rail(40, &crate::picture::Surface::of(None, CELL, true, false))
+        .expect("the face travels in the binary");
+    let at = Rect::new(4, 2, picture.cells().cols(), picture.cells().rows());
     let root = picture
         .rasterise(CELL)
         .expect("the face travels in the binary, so it decodes");

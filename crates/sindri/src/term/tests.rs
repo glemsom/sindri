@@ -1146,12 +1146,11 @@ fn transcript_placement() -> Placement {
 /// measured into a footprint, over the cells of that footprint.
 fn a_face(motion: Motion) -> Face {
     let cell = CellSize::NOMINAL;
-    let picture = sindri::face::measure(
-        sindri::graphics::Ceiling::new(40, 12),
-        &sindri::picture::Surface::of(None, cell, true, false),
-    )
-    .expect("the face travels in the binary");
-    let area = Rect::new(4, 2, picture.cols(), picture.rows());
+    let picture =
+        sindri::face::over_rail(40, &sindri::picture::Surface::of(None, cell, true, false))
+            .expect("the face travels in the binary");
+    let cells = picture.cells();
+    let area = Rect::new(4, 2, cells.cols(), cells.rows());
     Face::new(picture, area, cell, motion)
 }
 

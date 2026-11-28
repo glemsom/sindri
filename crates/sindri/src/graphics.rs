@@ -50,28 +50,23 @@ impl Default for CellSize {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Ceiling {
-    cols: u16,
-    rows: u16,
-}
-
-impl Ceiling {
-    pub fn new(cols: u16, rows: u16) -> Ceiling {
-        Ceiling { cols, rows }
-    }
-
-    pub fn across(cols: u16) -> Ceiling {
-        Ceiling::new(cols, MAX_ROWS)
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Footprint {
     cols: u16,
     rows: u16,
 }
 
 impl Footprint {
+    /// The most cells one picture may take, on either axis: the room a surface gives a picture
+    /// when nothing narrows it.
+    pub(crate) const MAX: Footprint = Footprint {
+        cols: MAX_COLS,
+        rows: MAX_ROWS,
+    };
+
+    pub(crate) fn new(cols: u16, rows: u16) -> Footprint {
+        Footprint { cols, rows }
+    }
+
     pub fn cols(&self) -> u16 {
         self.cols
     }
@@ -80,26 +75,31 @@ impl Footprint {
         self.rows
     }
 
-    pub fn fit(
-        width: u32,
-        height: u32,
-        cell: CellSize,
-        ceiling: Ceiling,
-    ) -> Result<Footprint, Refusal> {
+    pub(crate) fn of(width: u32, height: u32, cell: CellSize) -> Result<Footprint, Refusal> {
         let cols = cells(width as f32, cell.width());
         let rows = cells(height as f32, cell.height());
-        if cols == 0 || rows == 0 {
-            return Err(Refusal::Sizeless);
+        match cols == 0 || rows == 0 {
+            true => Err(Refusal::Sizeless),
+            false => Ok(Footprint { cols, rows }),
         }
-        let room = Ceiling::new(
-            ceiling.cols.clamp(1, MAX_COLS),
-            ceiling.rows.clamp(1, MAX_ROWS),
-        );
-        let scale = (f64::from(room.cols) / f64::from(cols))
-            .min(f64::from(room.rows) / f64::from(rows))
+    }
+
+    /// These cells shrunk into `room`: one scale on both axes, so the picture keeps its shape, and
+    /// never grown. The room is the one place a shape is given up.
+    pub(crate) fn fitted(self, room: Footprint) -> Footprint {
+        let room = Footprint {
+            cols: room.cols.clamp(1, MAX_COLS),
+            rows: room.rows.clamp(1, MAX_ROWS),
+        };
+        let scale = (f64::from(room.cols) / f64::from(self.cols))
+            .min(f64::from(room.rows) / f64::from(self.rows))
             .min(1.0);
-        let (cols, rows) = shaped(cols, rows, scale, room);
-        Ok(Footprint { cols, rows })
+        let ratio = f64::from(self.rows) / f64::from(self.cols);
+        let cols = whole(f64::from(self.cols) * scale, room.cols);
+        Footprint {
+            cols,
+            rows: whole(f64::from(cols) * ratio, room.rows),
+        }
     }
 
     pub fn pixels(&self, cell: CellSize) -> (u32, u32) {
@@ -133,14 +133,8 @@ impl Svg {
     }
 
     pub fn footprint(&self, cell: CellSize) -> Result<Footprint, Refusal> {
-        let size = self.tree.size();
-        let footprint = Footprint {
-            cols: cells(size.width(), cell.width()),
-            rows: cells(size.height(), cell.height()),
-        };
-        if footprint.cols() == 0 || footprint.rows() == 0 {
-            return Err(Refusal::Sizeless);
-        }
+        let (width, height) = self.size();
+        let footprint = Footprint::of(width, height, cell)?;
         if footprint.cols() > MAX_COLS || footprint.rows() > MAX_ROWS {
             return Err(Refusal::TooLarge {
                 cols: footprint.cols(),
@@ -233,18 +227,9 @@ fn options() -> &'static usvg::Options<'static> {
     })
 }
 
-fn shaped(cols: u16, rows: u16, scale: f64, room: Ceiling) -> (u16, u16) {
-    let ratio = f64::from(rows) / f64::from(cols);
-    let columns = fitted(f64::from(cols) * scale, room.cols);
-    (columns, fitted(f64::from(columns) * ratio, room.rows))
-}
-
-fn fitted(cells: f64, ceiling: u16) -> u16 {
-    let whole = cells.floor().max(1.0);
-    u16::try_from(whole as u64)
-        .unwrap_or(ceiling)
-        .min(ceiling)
-        .max(1)
+fn whole(cells: f64, room: u16) -> u16 {
+    let cells = cells.floor().max(1.0);
+    u16::try_from(cells as u64).unwrap_or(room).min(room).max(1)
 }
 
 fn cells(pixels: f32, cell: u32) -> u16 {

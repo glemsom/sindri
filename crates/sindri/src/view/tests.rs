@@ -1780,7 +1780,7 @@ fn the_seam_runs_unbroken_under_the_face_and_the_rule_that_closes_it_opens_past_
     )
     .expect("a rail this wide carries the face");
     let face = band
-        .with_picture(measured.cols(), measured.rows())
+        .with_picture(measured.cells())
         .picture
         .expect("the cells the rail reserved for the face");
 
@@ -1834,7 +1834,7 @@ fn a_frame_asks_for_the_face_where_the_rail_holds_it() {
         .face()
         .expect("a terminal that keeps frames is asked for the face");
     let cells = band
-        .with_picture(face.picture().cols(), face.picture().rows())
+        .with_picture(face.picture().cells())
         .picture
         .expect("the cells the rail reserves for a picture of the face's size");
 
@@ -1845,7 +1845,7 @@ fn a_frame_asks_for_the_face_where_the_rail_holds_it() {
     );
     assert_eq!(
         (face.area().y, face.area().bottom()),
-        (band.area.y, band.area.y + face.picture().rows()),
+        (band.area.y, band.area.y + face.picture().cells().rows()),
         "which are the rail's own top rows, from its first one down"
     );
     assert_eq!(
@@ -1905,9 +1905,7 @@ fn the_pulse_s_glyph_still_marks_the_run_on_the_rail_s_first_fact_row() {
     let face = told
         .face()
         .expect("the face is drawn where the rail holds one");
-    let facts = band
-        .with_picture(face.picture().cols(), face.picture().rows())
-        .facts;
+    let facts = band.with_picture(face.picture().cells()).facts;
 
     assert_eq!(
         face.motion(),

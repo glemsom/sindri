@@ -2,7 +2,7 @@ mod caps;
 
 use sindri::capability::Capabilities;
 use sindri::facts::Facts;
-use sindri::graphics::{Ceiling, CellSize, Footprint, Refusal, Svg};
+use sindri::graphics::{CellSize, Refusal, Svg};
 use sindri::view::{Transcript, View};
 
 const NAMESPACE: &str = "http://www.w3.org/2000/svg";
@@ -185,98 +185,25 @@ fn a_picture_no_transcript_has_room_for_is_refused_by_its_size_and_costs_no_pixe
 }
 
 #[test]
-fn a_picture_wider_than_the_band_is_fitted_into_it_and_keeps_its_proportions() {
-    let fitted = Footprint::fit(400, 200, CellSize::new(10, 20), Ceiling::across(20))
-        .expect("a picture fits");
-
-    assert_eq!(
-        (fitted.cols(), fitted.rows()),
-        (20, 5),
-        "40 by 10 cells of picture fitted into 20 columns is 20 by 5: one scale for both axes"
-    );
-
-    let small =
-        Footprint::fit(40, 40, CellSize::new(10, 20), Ceiling::across(80)).expect("a picture fits");
-
-    assert_eq!(
-        (small.cols(), small.rows()),
-        (4, 2),
-        "a picture is fitted down to a band and never up to one"
-    );
-
-    let tall = Footprint::fit(100, 100_000, CellSize::new(10, 20), Ceiling::across(80))
-        .expect("a picture fits");
-
-    assert!(
-        tall.rows() <= 100 && tall.cols() <= 80,
-        "a picture of a thousand rows takes the hundred a transcript has: {tall:?}"
-    );
-}
-
-#[test]
-fn a_picture_longer_in_one_direction_than_the_other_keeps_the_shape_it_was_drawn_in() {
-    let cell = CellSize::new(10, 20);
-
-    let long = Footprint::fit(30, 5_000, cell, Ceiling::across(80)).expect("a picture fits");
-
-    assert_eq!(
-        (long.cols(), long.rows()),
-        (1, 83),
-        "three cells by two hundred and fifty fitted into eighty columns is one cell by the \
-         eighty-three rows the ratio asks for, and not the hundred rows the ceiling would \
-         have spent on a picture squashed from three columns to one"
-    );
-
-    let beyond = Footprint::fit(100, 100_000, cell, Ceiling::across(80)).expect("a picture fits");
-
-    assert_eq!(
-        (beyond.cols(), beyond.rows()),
-        (1, 100),
-        "and a picture whose one column would be five hundred rows takes the hundred a \
-         transcript has: the ceiling is the one place the shape is not kept"
-    );
-
-    let flat = Footprint::fit(10_000, 20, cell, Ceiling::across(80)).expect("a picture fits");
-
-    assert_eq!(
-        (flat.cols(), flat.rows()),
-        (80, 1),
-        "a picture flatter than one cell to the band's width keeps the columns the band gave \
-         it and takes the one row there is"
-    );
-}
-
-#[test]
-fn a_picture_with_no_extent_at_all_is_refused_by_the_fit() {
-    let refusal = Footprint::fit(0, 0, CellSize::new(10, 20), Ceiling::across(80))
-        .expect_err("nothing to draw");
-
-    assert_eq!(
-        refusal,
-        Refusal::Sizeless,
-        "a picture of no size is the one reason a size can be refused before drawing"
-    );
-}
-
-#[test]
-fn a_picture_is_drawn_at_the_size_the_band_fitted_it_into() {
+fn a_drawing_is_drawn_at_the_pixels_its_cells_take() {
     let svg = Svg::parse(&diagram(400, 200)).expect("the diagram parses");
-    let fitted = Footprint::fit(400, 200, CellSize::new(10, 20), Ceiling::across(20))
-        .expect("a picture fits");
+    let cells = svg
+        .footprint(CellSize::new(10, 20))
+        .expect("the diagram is measured");
 
     let pixels = svg
-        .rasterise_at(fitted.pixels(CellSize::new(10, 20)))
+        .rasterise_at(cells.pixels(CellSize::new(10, 20)))
         .expect("the picture draws");
 
     assert_eq!(
         (pixels.width(), pixels.height()),
-        (200, 100),
-        "twenty cells by five at a ten by twenty cell is 200 by 100 pixels"
+        (400, 200),
+        "forty cells by ten at a ten by twenty cell is 400 by 200 pixels"
     );
     assert_eq!(
         (svg.size().0, svg.size().1),
         (400, 200),
-        "and the size it declares is the one the fit was measured from"
+        "and the size it declares is the one its cells were counted from"
     );
 }
 

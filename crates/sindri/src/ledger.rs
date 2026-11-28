@@ -10,6 +10,7 @@ use sindri_core::run::{Loaded, State};
 use sindri_core::session::Session;
 use sindri_core::wire::Wire;
 
+use crate::graphics::Footprint;
 use crate::ink::Ink;
 use crate::palette::Palette;
 use crate::pen;
@@ -658,11 +659,11 @@ impl RailBand {
         }
     }
 
-    pub fn with_picture(mut self, cols: u16, rows: u16) -> RailBand {
+    pub fn with_picture(mut self, cells: Footprint) -> RailBand {
         let opened = self.area.x.saturating_add(1);
         let across = self.area.width.saturating_sub(1);
-        let cols = cols.min(across);
-        let rows = rows.min(self.area.height);
+        let cols = cells.cols().min(across);
+        let rows = cells.rows().min(self.area.height);
         let x = opened.saturating_add(across.saturating_sub(cols) / 2);
         self.picture = Some(Rect {
             x,

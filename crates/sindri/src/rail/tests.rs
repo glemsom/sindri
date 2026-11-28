@@ -6,6 +6,7 @@ use sindri_core::policy::Enforcement;
 use sindri_core::records::Usage;
 
 use super::*;
+use crate::graphics::Footprint;
 use crate::ink::Ink;
 use crate::ledger::{Ctx, FIELD, FLOOR, FULL_CELL, GAP, METER, Rail, tokens};
 
@@ -271,7 +272,7 @@ fn a_picture_over_the_rails_top_rows_is_drawn_on_the_rails_ground_and_no_fact_st
     super::paint(
         &frame(),
         Rail::Ledger,
-        RailBand::of(area).with_picture(19, 11),
+        RailBand::of(area).with_picture(Footprint::new(19, 11)),
         None,
         (None, None),
         &mut buffer,
@@ -762,7 +763,10 @@ fn installed() -> (Facts, RailBand) {
         x: LEFT,
         ..band(40, 36)
     };
-    (windowed(), RailBand::of(rail).with_picture(19, 11))
+    (
+        windowed(),
+        RailBand::of(rail).with_picture(Footprint::new(19, 11)),
+    )
 }
 
 #[test]

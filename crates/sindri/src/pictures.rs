@@ -79,7 +79,8 @@ impl Pictures {
             return;
         };
         let source = picture.source().to_owned();
-        let key = (source.clone(), picture.cols(), picture.rows());
+        let cells = picture.cells();
+        let key = (source.clone(), cells.cols(), cells.rows());
         self.shown.insert(key.clone());
         let placed = match self.held.get(&key) {
             Some(placed) => placed.clone(),
@@ -115,8 +116,8 @@ impl Pictures {
         let size = Rect {
             x: 0,
             y: 0,
-            width: picture.cols(),
-            height: picture.rows(),
+            width: cells.cols(),
+            height: cells.rows(),
         };
         if placed.needs_resize(&Resize::Scale(None), size).is_some() {
             placed.resize_encode(&Resize::Scale(None), size);

@@ -9,6 +9,7 @@ use sindri_core::session::Session;
 use sindri_core::wire::Wire;
 
 use super::*;
+use crate::graphics::Footprint;
 use crate::pen;
 use crate::readback::{column_of, inks};
 use crate::rows::margins;
@@ -1901,7 +1902,7 @@ fn a_strip_takes_the_transcripts_last_row_and_leaves_the_bands_their_columns() {
 fn the_band_under_a_picture_centres_it_and_lays_the_facts_beneath_the_rows_it_takes() {
     let area = band(COLUMNS, 37);
     assert_eq!(
-        RailBand::of(area).with_picture(19, 11),
+        RailBand::of(area).with_picture(Footprint::new(19, 11)),
         RailBand {
             area,
             picture: Some(Rect {
@@ -1930,7 +1931,7 @@ fn the_band_under_a_picture_centres_it_and_lays_the_facts_beneath_the_rows_it_ta
 #[test]
 fn a_picture_larger_than_the_band_is_cut_to_it_rather_than_laid_outside_the_rail() {
     let area = band(COLUMNS, 4);
-    let band = RailBand::of(area).with_picture(40, 9);
+    let band = RailBand::of(area).with_picture(Footprint::new(40, 9));
 
     assert_eq!(
         band.picture,
