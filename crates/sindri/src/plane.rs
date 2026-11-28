@@ -4,7 +4,7 @@ use ratatui::style::Color;
 
 use crate::face::Motion;
 use crate::graphics::CellSize;
-use crate::held::{DEPTH, Held, Kept, PLACEMENT, encoded, transmit};
+use crate::held::{DEPTH, Held, Kept, PLACEMENT, Told, encoded, transmit};
 use crate::ink::Ink;
 use crate::instrument;
 use crate::ledger::{Rail, RailBand};
@@ -1070,7 +1070,7 @@ impl Placement {
         };
         let size = self.shade.size();
         let kept = Kept::of(self.shade, size.cols, size.rows, cell);
-        held.hold(&kept, || self.pixels());
+        held.hold(&kept, |_| self.pixels().map(Told::Pixels));
         held.place(&kept, self.cells, self.shows);
     }
 }

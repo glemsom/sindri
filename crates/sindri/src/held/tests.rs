@@ -25,7 +25,7 @@ fn written(bytes: &[u8]) -> String {
 /// One pass of a frame that stands these pictures on these cells.
 fn stood(held: &mut Held<&'static str>, frame: &[(Kept<&'static str>, Rect)]) -> Vec<u8> {
     for (picture, cells) in frame {
-        held.hold(picture, || Some(made(picture)));
+        held.hold(picture, |_| Some(Told::Pixels(made(picture))));
         held.place(picture, *cells, None);
     }
     held.pass()

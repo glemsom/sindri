@@ -912,9 +912,9 @@ fn the_face_is_placed_over_the_footprint_the_rail_reserved_and_no_cell_carries_i
         "and no cell of the frame carries a picture of it: the face speaks for itself"
     );
     assert_eq!(
-        view.capabilities().pictures().rasterises("face.png"),
+        view.capabilities().pictures().rastered(),
         0,
-        "so the cache of the frame's pictures never makes it into pixels at all"
+        "so the frame's pictures never make it into pixels at all"
     );
 }
 
@@ -951,7 +951,7 @@ fn a_cache_moved_to_another_cell_makes_the_picture_again_and_sends_it_again() {
         "the cache is measured at the cell the window moved to"
     );
     assert_eq!(
-        moved.rasterises("shot.png"),
+        moved.rastered(),
         2,
         "the picture is made into pixels at the new cell, over the raster already counted"
     );
@@ -979,7 +979,7 @@ fn a_cache_moved_to_the_cell_it_already_is_makes_nothing_again_and_sends_nothing
         "a cell that did not move writes the placeholders of what the terminal holds"
     );
     assert_eq!(
-        kept.rasterises("shot.png"),
+        kept.rastered(),
         1,
         "and makes no second raster of a picture already made at this cell"
     );
@@ -1004,7 +1004,7 @@ fn a_picture_inside_the_workspace_is_placed_over_the_rows_it_takes() {
          screen: {rows:?}"
     );
     assert_eq!(
-        view.capabilities().pictures().rasterises("shot.png"),
+        view.capabilities().pictures().rastered(),
         1,
         "the picture is made once for the size it was measured into"
     );
@@ -1040,7 +1040,7 @@ fn a_picture_painted_a_second_time_carries_no_transmission_header() {
          rows nor its transmission"
     );
     assert_eq!(
-        view.capabilities().pictures().rasterises("shot.png"),
+        view.capabilities().pictures().rastered(),
         1,
         "nor is it made a second time at a size it was already made at"
     );
@@ -1082,7 +1082,7 @@ fn a_picture_placed_again_after_a_scroll_carries_no_transmission_header() {
         "the block is drawn where the reader scrolled to"
     );
     assert_eq!(
-        pictures.rasterises("shot.png"),
+        pictures.rastered(),
         1,
         "and the picture is not made again at a size it was already made at"
     );
@@ -1114,29 +1114,19 @@ fn a_resize_rasterises_only_the_picture_the_band_goes_on_to_show() {
 
     frame::painted(&mut view, SCREEN.0, SCREEN.1);
     assert_eq!(
-        view.capabilities().pictures().rasterises("shot.png"),
+        view.capabilities().pictures().rastered(),
         1,
-        "the picture the band shows is made"
-    );
-    assert_eq!(
-        view.capabilities().pictures().rasterises("old.png"),
-        0,
-        "and the one scrolled above the band is never touched, because no row of it was laid \
-         out to draw"
+        "one picture is made, the one the band shows: the one scrolled above it is never \
+         touched, because no row of it was laid out to draw"
     );
 
     frame::painted(&mut view, 60, SCREEN.1);
     assert_eq!(
-        view.capabilities().pictures().rasterises("shot.png"),
+        view.capabilities().pictures().rastered(),
         2,
         "a narrower band fits the visible picture into fewer columns, so it is made again at \
-         the size it is now drawn at"
-    );
-    assert_eq!(
-        view.capabilities().pictures().rasterises("old.png"),
-        0,
-        "and the picture off the screen keeps the raster it never had, because a resize is not \
-         what makes a picture: the band showing it is"
+         the size it is now drawn at, and the picture off the screen keeps the raster it never \
+         had: a resize is not what makes a picture, the band showing it is"
     );
 }
 
@@ -1152,14 +1142,14 @@ fn a_resize_keeps_the_picture_the_band_shows_and_drops_the_size_it_has_left() {
         "the picture is sent once at the size the wide band fits it into"
     );
     assert_eq!(
-        view.capabilities().pictures().rasterises("shot.png"),
+        view.capabilities().pictures().rastered(),
         1,
         "and made once for that size"
     );
 
     let narrow = frame::painted(&mut view, 60, SCREEN.1);
     assert_eq!(
-        view.capabilities().pictures().rasterises("shot.png"),
+        view.capabilities().pictures().rastered(),
         2,
         "the narrower band fits the picture into fewer columns, so it is another picture"
     );
@@ -1176,14 +1166,14 @@ fn a_resize_keeps_the_picture_the_band_shows_and_drops_the_size_it_has_left() {
         "the size the band shows is still held: a repaint of it transmits nothing"
     );
     assert_eq!(
-        view.capabilities().pictures().rasterises("shot.png"),
+        view.capabilities().pictures().rastered(),
         2,
         "and makes no second raster of it"
     );
 
     let back = frame::painted(&mut view, SCREEN.0, SCREEN.1);
     assert_eq!(
-        view.capabilities().pictures().rasterises("shot.png"),
+        view.capabilities().pictures().rastered(),
         3,
         "the size the band has left is held no longer, so going back to it makes the picture \
          again"
@@ -2736,7 +2726,7 @@ fn a_window_whose_cell_changed_is_drawn_at_the_cell_it_now_reports() {
         "a frame drawn on another screen is drawn at the cell that screen has"
     );
     assert_eq!(
-        view.capabilities().pictures().rasterises("shot.png"),
+        view.capabilities().pictures().rastered(),
         2,
         "the picture is made into pixels again at the new cell"
     );
@@ -2771,7 +2761,7 @@ fn a_window_whose_cell_stood_is_drawn_as_it_was_with_no_header_and_no_band_image
     stood(&mut held, kept.told().placements());
 
     assert_eq!(
-        view.capabilities().pictures().rasterises("shot.png"),
+        view.capabilities().pictures().rastered(),
         1,
         "a cell that did not move makes no second raster"
     );
@@ -2811,7 +2801,7 @@ fn a_terminal_that_reports_no_pixels_keeps_the_cell_it_was_given() {
         "a terminal that reports no pixels is drawn at the cell it was given"
     );
     assert_eq!(
-        view.capabilities().pictures().rasterises("shot.png"),
+        view.capabilities().pictures().rastered(),
         1,
         "and repaints as it did before"
     );
