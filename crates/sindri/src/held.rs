@@ -21,11 +21,13 @@ const ASKED: u32 = MOST - 1;
 /// The identity every picture is placed under, and the depth it is placed at. Kitty draws an image
 /// under a cell that carries a background only below `INT32_MIN / 2`, and a seam's edge ink is one
 /// such cell; two images at the frame's one depth stand in the order of their identities.
-pub(crate) const PLACEMENT: u32 = 1;
-pub(crate) const DEPTH: i64 = i32::MIN as i64 / 2 - 1;
+const PLACEMENT: u32 = 1;
+const DEPTH: i64 = i32::MIN as i64 / 2 - 1;
 
-/// The most a chunk of a picture carries, and the one chunk no more follows.
+/// The most a chunk of a picture carries, and the one chunk no more follows: the protocol's bound is
+/// on the encoded command, and four characters of base64 carry three bytes of a picture.
 const CHUNK: usize = 4096;
+pub(crate) const RAW: usize = CHUNK / 4 * 3;
 
 static NEXT: AtomicU32 = AtomicU32::new(FIRST);
 

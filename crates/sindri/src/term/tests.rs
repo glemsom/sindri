@@ -1512,6 +1512,49 @@ fn the_end_of_a_launch_gives_the_face_back_with_every_other_image() {
 }
 
 #[test]
+fn a_launch_that_painted_its_pictures_gives_every_one_of_them_back_in_one_run() {
+    let _one_screen = lock(&ONE_SCREEN);
+    let keys = Pty::open();
+    let root = tempfile::tempdir().expect("a directory for the screen to be written to");
+    let path = root.path().join("screen");
+    let out = File::create(&path).expect("a screen to write on");
+    let terminal = Terminal::pair(keys.slave.as_fd(), out.as_fd()).expect("a terminal to draw on");
+    let screen = Screen::take(&terminal, false, false).expect("the screen is taken");
+    let mut canvas = canvas_at(&terminal, painted_at()).expect("a canvas over it");
+    let mut view = View::of(pictured(), Facts::default(), Transcript::none());
+
+    paint(&mut canvas, &mut view).expect("a painted frame");
+    paint(&mut canvas, &mut view).expect("the frame after it");
+    drop(canvas);
+    let painted = std::fs::read_to_string(&path).expect("the frames the canvas wrote");
+    drop(screen);
+    let leaving = std::fs::read_to_string(&path).expect("what the launch left behind");
+    let leaving = &leaving[painted.len()..];
+
+    assert!(
+        painted.matches("_Ga=T").count() > 0,
+        "the frames hold the pictures their bands are drawn as: {painted:?}"
+    );
+    assert_eq!(
+        leaving.matches("_Ga=d,d=A").count(),
+        1,
+        "one call gives back every picture the launch held, however many the frames sent: \
+         {leaving:?}"
+    );
+    let shell = leaving
+        .find("\u{1b}[?1049l")
+        .expect("the shell screen returns");
+    assert!(
+        leaving.find("_Ga=d,d=A").unwrap() < shell,
+        "and it is written before the screen the shell gets back: {leaving:?}"
+    );
+    assert!(
+        !leaving[shell..].contains("_Ga="),
+        "with nothing of a picture written after it: {leaving:?}"
+    );
+}
+
+#[test]
 fn a_frame_is_written_inside_one_synchronised_output_bracket() {
     let writes = Writes::default();
     let mut canvas = canvas_over(&writes, painted_at());
@@ -1581,6 +1624,29 @@ fn a_whole_frame_clear_drops_every_plane_before_it_clears_the_screen() {
     assert!(
         dropped < wire.match_indices("_Ga=T").nth(4).unwrap().0,
         "the four planes are dropped before the frame after it places them again: {wire:?}"
+    );
+}
+
+#[test]
+fn a_frame_clear_gives_back_the_pictures_it_holds_and_no_picture_it_does_not() {
+    let wire = Wire::default();
+    let mut backend = Backend::new(wire.clone(), true);
+    backend.pictures(&[rail_placement()], None).unwrap();
+    let painted = wire.drawn().len();
+
+    backend.clear().unwrap();
+    drop(backend);
+    let cleared = &wire.drawn()[painted..];
+
+    assert!(
+        cleared.contains("_Ga=d,d=I,i="),
+        "a clear between frames gives back each picture the frame holds by the identity it holds \
+         it by: {cleared:?}"
+    );
+    assert!(
+        !cleared.contains("_Ga=d,d=A"),
+        "and no picture another holder keeps: the terminal is one, and a launch draws pictures \
+         of more than one holder on it: {cleared:?}"
     );
 }
 

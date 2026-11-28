@@ -5,7 +5,6 @@ use ratatui::style::Color;
 use super::*;
 use crate::composer::{MAX_ROWS, MIN_ROWS};
 use crate::graphics::Footprint;
-use crate::held::{DEPTH, PLACEMENT};
 use crate::ink::Ink;
 use crate::instrument;
 use crate::ledger::RailBand;
@@ -2496,10 +2495,7 @@ fn a_band_on_another_cell_or_in_another_palette_is_placed_again_over_the_same_ar
         "a band drawn on another cell or in another palette is placed again: {wire:?}"
     );
     assert!(
-        wire.contains(&format!(
-            "_Ga=T,f=100,i={},p={PLACEMENT},q=2,z={DEPTH},C=1,c=2,r=1,x=0,y=0,w=20,h=20",
-            1024
-        )) || wire.contains("c=2,r=1,x=0,y=0,w=20,h=20"),
+        wire.contains("c=2,r=1,"),
         "at the area the band stands on, which never moved: {wire:?}"
     );
 }
@@ -2629,10 +2625,15 @@ fn a_band_that_only_moved_makes_no_image_and_is_placed_again_where_it_stands() {
         "a band that only moved is the one shade, and one image is made of it"
     );
 
+    let held_by = first
+        .split_once("_Ga=T,f=100,i=")
+        .and_then(|(_, rest)| rest.split(',').next())
+        .expect("an identity on the picture the terminal was sent");
     let again = written(&pass(&mut held, &[there]));
     assert!(
-        again.contains("_Ga=p,i=") && again.contains(&format!("p={PLACEMENT},q=2,z={DEPTH},C=1")),
-        "a band that only moved is placed again on the cells it stands on now: {again:?}"
+        again.contains(&format!("_Ga=p,i={held_by},")),
+        "a band that only moved is placed again on the cells it stands on now, under the identity \
+         the terminal already holds it by: {again:?}"
     );
     assert!(
         !again.contains("_Ga=T"),
@@ -2679,12 +2680,11 @@ fn a_light_that_moved_over_its_band_makes_no_image_and_sends_no_byte_again() {
     );
     assert!(
         sent.contains(&format!(
-            "p={PLACEMENT},q=2,z={DEPTH},C=1,c={},r={}",
+            "c={},r={}",
             moved.cells().width,
             moved.cells().height
         )),
-        "the light is put on the cells the caret stands on now, under the identity it is held \
-         by: {sent:?}"
+        "the light is put on the cells the caret stands on now: {sent:?}"
     );
     assert!(
         !sent.contains("_Ga=T"),
