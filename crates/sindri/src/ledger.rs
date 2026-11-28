@@ -944,8 +944,8 @@ impl Span {
         }
     }
 
-    // The row a span stands in decides whether the terminal is offered it: a run is laid only
-    // where the row holds its columns and the row under it stands inside the band.
+    // Whether the terminal is offered a span is the row's to decide: a run is laid only where the
+    // row holds its columns, and a two-row run only where the row under it stands inside the band.
     fn laid(&self, area: Rect) -> Option<Sized> {
         let run = self.run();
         let columns = self.at.saturating_add(run.width()) <= area.width;
@@ -963,8 +963,6 @@ pub(crate) enum Part {
 impl Row {
     fn run(x: u16, y: u16, text: impl Into<String>, ink: Ink) -> Row {
         Row {
-            y,
-            kind: None,
             parts: vec![(x, Part::Run(text.into(), ink))],
             ..Row::air(y)
         }
@@ -1058,7 +1056,6 @@ fn labelled(area: Rect, fact: &Fact, hang: Hang) -> Row {
     };
     parts.push((x, Part::Value(fact.value.clone())));
     Row {
-        y: area.y,
         kind: Some(fact.kind),
         parts,
         ..Row::air(area.y)
@@ -1086,7 +1083,7 @@ fn ledger_row(area: Rect, fact: &Fact) -> Row {
         let Some(run) = span.laid(area) else {
             continue;
         };
-        row.blank = row.blank || matches!(span.big, Big::Figure | Big::Unit);
+        row.blank |= matches!(span.big, Big::Figure | Big::Unit);
         row.runs.push(run);
     }
     row

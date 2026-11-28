@@ -1951,7 +1951,7 @@ fn the_foot_figure_and_its_unit_are_laid_at_the_scale_the_blocks_rows_allow() {
     assert_eq!(
         (figure.row(), figure.left(), figure.run().scale()),
         (18, MARGIN + FIELD, 2),
-        "the foot's figure is laid on the row its block holds it on, twice the scale,\
+        "the foot's figure is laid on the row its block holds it on, twice the scale, \
          opening on the field its label is set in"
     );
     assert_eq!(
@@ -1972,8 +1972,7 @@ fn the_foot_figure_and_its_unit_are_laid_at_the_scale_the_blocks_rows_allow() {
 }
 
 #[test]
-fn the_value_under_a_big_figure_is_blanked_by_the_frame_that_spells_it_and_drawn_by_one_that_does_not()
- {
+fn the_value_under_a_figure_is_blanked_only_where_the_frame_spells_it() {
     let area = band(COLUMNS, 21);
     let mut plain = Buffer::empty(area);
     paint(&spent(), Rail::Ledger, area, None, &mut plain, &PALETTE);
@@ -2018,7 +2017,7 @@ fn the_states_word_is_set_big_past_the_mark_in_front_of_it() {
 }
 
 #[test]
-fn a_rail_with_no_big_text_lays_no_run_a_terminal_scales() {
+fn a_rail_with_no_big_text_lays_nothing_a_terminal_scales() {
     let area = band(COLUMNS, 8);
     let mut plain = Buffer::empty(area);
     paint(&frame(), Rail::Ledger, area, None, &mut plain, &PALETTE);

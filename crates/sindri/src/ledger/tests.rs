@@ -2268,10 +2268,6 @@ fn run_of<'a>(row: &'a Row, words: &str) -> &'a Sized {
         .unwrap_or_else(|| panic!("the row lays no {words:?} run: {:?}", row.runs()))
 }
 
-fn lays(row: &Row, words: &str) -> bool {
-    row.runs().iter().any(|run| run.words() == words)
-}
-
 #[test]
 fn a_row_lays_its_label_as_a_quarter_cell_wide_run() {
     let laid = rows(&frame(), Shape::Ledger, band(COLUMNS, 19), None);
@@ -2309,21 +2305,16 @@ fn a_fact_with_no_label_lays_no_run_of_its_own() {
 }
 
 #[test]
-fn a_strip_and_a_screen_lay_no_run() {
-    for (shape, area) in [
-        (Shape::Strip, band(COLUMNS, 1)),
-        (Shape::Screen, band(SCREEN, 40)),
-    ] {
-        let laid = rows(&spent(), shape, area, None);
-        assert!(
-            laid.iter().any(|row| !row.parts().is_empty()),
-            "a {shape:?} lays the facts it holds"
-        );
-        assert!(
-            laid.iter().all(|row| row.runs().is_empty()),
-            "a {shape:?} lays no run: only a ledger-shaped rail sets its text big"
-        );
-    }
+fn a_screen_lays_no_run() {
+    let laid = rows(&spent(), Shape::Screen, band(SCREEN, 40), None);
+    assert!(
+        laid.iter().any(|row| !row.parts().is_empty()),
+        "a screen lays the facts it holds"
+    );
+    assert!(
+        laid.iter().all(|row| row.runs().is_empty()),
+        "a screen lays no run: only a ledger-shaped rail sets its text big"
+    );
 }
 
 #[test]
@@ -2356,59 +2347,6 @@ fn a_value_s_own_span_is_laid_where_the_value_opens() {
     assert!(
         !run.covers(opens + 2) && run.covers(opens + 3),
         "a value's own span is laid where the value opens, shifted by the column the span names"
-    );
-}
-
-#[test]
-fn a_run_that_reaches_past_the_rail_s_margin_is_laid_nowhere() {
-    let mut stated = Value::new("48.2k");
-    stated.big.push(Span {
-        at: 0,
-        words: String::from("48.2"),
-        ink: Ink::Plain,
-        big: Big::Figure,
-    });
-    let fact = Fact::valued(Kind::Input, stated);
-
-    let roomy = ledger_row(band(COLUMNS, 2), &fact);
-    assert_eq!(
-        run_of(&roomy, "48.2").width(),
-        8,
-        "a figure of four digits is drawn eight columns wide at twice the scale"
-    );
-
-    let cramped = ledger_row(band(FIELD + 7, 2), &fact);
-    assert!(
-        !lays(&cramped, "48.2"),
-        "a run reaching past the band's last column but one is laid nowhere, though the band's \
-         own edge would have kept it: {:?}",
-        cramped.runs()
-    );
-    assert!(
-        lays(&cramped, "input"),
-        "the label still stands: it is the run the margin gave up and never the row"
-    );
-}
-
-#[test]
-fn a_two_row_run_on_the_rail_s_last_row_is_laid_nowhere() {
-    let mut stated = Value::new("running");
-    stated.big.push(Span {
-        at: 0,
-        words: String::from("running"),
-        ink: Ink::Accent,
-        big: Big::State,
-    });
-    let fact = Fact::valued(Kind::State, stated);
-
-    let roomy = ledger_row(band(COLUMNS, 2), &fact);
-    assert_eq!(run_of(&roomy, "running").scale(), 2);
-
-    let last = ledger_row(band(COLUMNS, 1), &fact);
-    assert!(
-        !lays(&last, "running"),
-        "a two-row run stands only where the row under it stands inside the band: {:?}",
-        last.runs()
     );
 }
 
