@@ -42,8 +42,8 @@ impl<K> Kept<K> {
         }
     }
 
-    /// The pixels the whole of it takes.
-    fn pixels(&self) -> image::math::Rect {
+    /// The whole of the picture's pixels, on the ground it is placed at.
+    fn whole(&self) -> image::math::Rect {
         image::math::Rect {
             x: 0,
             y: 0,
@@ -135,7 +135,7 @@ impl<K: Clone + PartialEq> Held<K> {
             let Some(stood) = place.now.take() else {
                 continue;
             };
-            let window = stood.1.unwrap_or_else(|| place.kept.pixels());
+            let window = stood.1.unwrap_or_else(|| place.kept.whole());
             match place.pixels.take() {
                 Some(pixels) => {
                     sent.extend(upload(id, stood.0, window, &pixels));
