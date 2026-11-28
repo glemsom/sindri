@@ -2,14 +2,15 @@ use ratatui::layout::Rect;
 
 use super::*;
 use crate::graphics::CellSize;
+use crate::pulse::Turning;
 
 const CELL: CellSize = CellSize::NOMINAL;
 
-fn kept(source: &'static str, cols: u16, rows: u16, cell: CellSize) -> Kept<&'static str> {
+fn kept(source: &'static str, cols: u16, rows: u16, cell: CellSize) -> Kept {
     Kept::of(source, cols, rows, cell)
 }
 
-fn made(picture: &Kept<&'static str>) -> image::RgbaImage {
+fn made(picture: &Kept) -> image::RgbaImage {
     image::RgbaImage::from_pixel(
         u32::from(picture.cols) * picture.cell.width(),
         u32::from(picture.rows) * picture.cell.height(),
@@ -23,12 +24,36 @@ fn written(bytes: &[u8]) -> String {
 }
 
 /// One pass of a frame that stands these pictures on these cells.
-fn stood(held: &mut Held<&'static str>, frame: &[(Kept<&'static str>, Rect)]) -> Vec<u8> {
+fn stood(held: &mut Held, frame: &[(Kept, Rect)]) -> Vec<u8> {
     for (picture, cells) in frame {
-        held.hold(picture, || Some(made(picture)));
+        held.hold(picture, || Some(Pixels::Still(made(picture))));
         held.place(picture, *cells, None);
     }
     held.pass()
+}
+
+/// One pass of a frame that stands one picture on these cells and leaves it at this motion.
+fn turned(held: &mut Held, picture: &Kept, cells: Rect, motion: Motion) -> Vec<u8> {
+    held.hold(picture, || Some(frame(picture, motion)));
+    held.place(picture, cells, None);
+    held.turn(picture, motion);
+    held.pass()
+}
+
+/// The pixels a picture is held as at this motion: the one image, or the image and a frame past it
+/// dimmed all over.
+fn frame(picture: &Kept, motion: Motion) -> Pixels {
+    let root = made(picture);
+    match motion {
+        Motion::Still => Pixels::Still(root),
+        Motion::Turning(_) => {
+            let mut dimmed = root.clone();
+            for pixel in dimmed.pixels_mut() {
+                pixel.0[0] = pixel.0[0].saturating_sub(4);
+            }
+            Pixels::Turning(root, vec![dimmed])
+        }
+    }
 }
 
 #[test]
@@ -274,5 +299,157 @@ fn every_picture_is_placed_under_the_depth_a_cells_own_background_cannot_cover()
         depth < -1_073_741_824,
         "a picture is placed below the depth at which a terminal draws an image under a cell that \
          carries a background, and a seam's edge ink is one such cell: {depth}"
+    );
+}
+
+#[test]
+fn a_picture_is_sent_with_the_frames_it_is_turned_through_and_told_its_loop_once() {
+    let mut held = Held::default();
+    let face = kept("face", 4, 2, CELL);
+    let cells = Rect::new(2, 3, 4, 2);
+    let flight = Motion::Turning(Some(Turning::FLIGHT));
+
+    let sent = written(&turned(&mut held, &face, cells, flight));
+
+    assert_eq!(
+        sent.matches("a=T").count(),
+        1,
+        "the picture is sent once, however many frames it is turned through: {sent:?}"
+    );
+    assert_eq!(
+        sent.matches("a=f").count(),
+        1,
+        "and the frame past the root travels as frame data composed onto it: {sent:?}"
+    );
+    assert_eq!(
+        sent.matches("a=a").count(),
+        3,
+        "one gap for each of the two frames the terminal keeps, and the run that spends them: \
+         {sent:?}"
+    );
+    for frame in 1..=2 {
+        assert!(
+            sent.contains(&format!("r={frame},z={}", Turning::FLIGHT.gap_ms())),
+            "each frame the terminal keeps is told the gap the motion is in: {sent:?}"
+        );
+    }
+    assert!(
+        turned(&mut held, &face, cells, flight).is_empty(),
+        "and a pass whose picture stood where it stood and turned at the loop it was told answers \
+         no byte at all"
+    );
+}
+
+#[test]
+fn a_picture_held_still_is_one_image_and_is_told_no_loop() {
+    let mut held = Held::default();
+    let face = kept("face", 4, 2, CELL);
+
+    let sent = written(&turned(
+        &mut held,
+        &face,
+        Rect::new(2, 3, 4, 2),
+        Motion::Still,
+    ));
+
+    assert_eq!(
+        sent.matches("a=T").count(),
+        1,
+        "a picture the terminal turns nothing of is the one image it is: {sent:?}"
+    );
+    assert!(
+        !sent.contains("a=f") && !sent.contains("a=a"),
+        "and neither frame data nor a loop travels with it: {sent:?}"
+    );
+}
+
+#[test]
+fn a_picture_that_stopped_turning_is_told_to_hold_its_frame_and_sends_no_pixel() {
+    let mut held = Held::default();
+    let face = kept("face", 4, 2, CELL);
+    let cells = Rect::new(2, 3, 4, 2);
+    turned(
+        &mut held,
+        &face,
+        cells,
+        Motion::Turning(Some(Turning::FLIGHT)),
+    );
+
+    let sent = written(&turned(&mut held, &face, cells, Motion::Turning(None)));
+
+    assert_eq!(
+        sent.matches("a=a").count(),
+        1,
+        "a picture whose turning stopped is told one thing: {sent:?}"
+    );
+    assert!(
+        sent.contains("s=1"),
+        "that it holds the frame it is on: {sent:?}"
+    );
+    assert!(
+        !sent.contains("a=T") && !sent.contains("a=f") && !sent.contains("a=p"),
+        "and it neither travels again nor is placed again where it stood: {sent:?}"
+    );
+}
+
+#[test]
+fn a_picture_held_turning_is_given_back_with_every_other_it_holds() {
+    let mut held = Held::default();
+    let face = kept("face", 4, 2, CELL);
+    let band = kept("band", 4, 4, CELL);
+    held.hold(&face, || Some(frame(&face, Motion::Turning(None))));
+    held.turn(&face, Motion::Turning(Some(Turning::FLIGHT)));
+    stood(
+        &mut held,
+        &[(face, Rect::new(2, 3, 4, 2)), (band, Rect::new(0, 0, 4, 4))],
+    );
+
+    let given = written(&held.forget());
+
+    assert_eq!(
+        given.matches("a=d").count(),
+        2,
+        "the picture the terminal was sent, and the one it was turned through, are given back \
+         together: {given:?}"
+    );
+    assert!(held.forget().is_empty(), "and none is held after");
+}
+
+#[test]
+fn the_frames_and_turning_of_a_picture_are_asked_under_an_identity_no_picture_is_held_by() {
+    let asked = written(&frames_asked());
+
+    assert!(
+        asked.contains("e=f,c=1,X=1") && asked.contains("e=a"),
+        "the two features asked for are the frames a picture is kept in and the animation of \
+         them: {asked:?}"
+    );
+    assert_eq!(
+        asked.matches(&format!("i={ASKED}")).count(),
+        2,
+        "and both are asked under one identity, which no picture a frame stands is ever held by: \
+         {asked:?}"
+    );
+}
+
+#[test]
+fn a_loop_that_flashes_is_turned_by_its_own_cycles_and_left_standing() {
+    let mut held = Held::default();
+    let face = kept("face", 4, 2, CELL);
+
+    let sent = written(&turned(
+        &mut held,
+        &face,
+        Rect::new(2, 3, 4, 2),
+        Motion::Turning(Some(Turning::FLASH)),
+    ));
+
+    assert!(
+        sent.contains(&format!("z={}", Turning::FLASH.gap_ms())),
+        "a failed run's picture turns at the gap it flashes in: {sent:?}"
+    );
+    assert!(
+        sent.contains("s=3,v=2"),
+        "and the terminal is told to turn it two cycles and then leave it standing: {sent:?}"
     );
 }

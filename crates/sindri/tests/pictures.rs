@@ -281,24 +281,20 @@ fn the_face_is_four_frames_of_one_picture_and_the_shape_of_it_never_moves() {
 
     assert_eq!(
         frames.len(),
-        4,
-        "the breath is the picture, its light turned down twice and back up: four frames"
+        3,
+        "the breath is the picture's light turned down twice and back up: three frames past the \
+         one the picture is carried as"
     );
-    assert!(
-        frames[0] == root,
-        "and the first of them is the picture as it is carried, which is the one every later \
-         frame is composed against"
-    );
-    for (at, frame) in frames.iter().enumerate().skip(1) {
+    for (at, frame) in frames.iter().enumerate() {
         assert_eq!(
             frame.dimensions(),
             root.dimensions(),
-            "frame {at} is the root's own size, so the shape never moves"
+            "frame {at} past the root is the root's own size, so the shape never moves"
         );
         for (lit, dimmed) in root.pixels().zip(frame.pixels()) {
             assert_eq!(
                 dimmed[3], lit[3],
-                "frame {at} keeps the alpha the root carries at every pixel"
+                "frame {at} past the root keeps the alpha the root carries at every pixel"
             );
             assert!(
                 (0..3).all(|channel| dimmed[channel] <= lit[channel]),
@@ -309,7 +305,8 @@ fn the_face_is_four_frames_of_one_picture_and_the_shape_of_it_never_moves() {
             root.pixels()
                 .zip(frame.pixels())
                 .any(|(lit, dimmed)| lit != dimmed),
-            "frame {at} is a different light from the root's, or the terminal has nothing to turn"
+            "frame {at} past the root is a different light from it, or the terminal has nothing \
+             to turn"
         );
     }
 }
@@ -2886,7 +2883,7 @@ fn composer_plane(drawn: &frame::Frame) -> image::RgbaImage {
 
 /// One pass of a frame: every picture it draws stood through the terminal's account of them, and
 /// the bytes it is written for them.
-fn stood(held: &mut Held<Shade>, placements: &[Placement]) -> Vec<u8> {
+fn stood(held: &mut Held, placements: &[Placement]) -> Vec<u8> {
     for at in placements {
         at.stand(held);
     }

@@ -22,6 +22,7 @@ use crate::face;
 use crate::facts::{Facts, Focus};
 use crate::files::Files;
 use crate::graphics::CellSize;
+use crate::held::Motion;
 use crate::ink::{Ink, Look};
 use crate::kept::{Kept, Move};
 use crate::keys::{self, Act, Body, Mode, Stack};
@@ -521,11 +522,11 @@ impl View {
         )
     }
 
-    fn motion(&self) -> face::Motion {
+    fn motion(&self) -> Motion {
         if !self.capabilities.animates() {
-            return face::Motion::Still;
+            return Motion::Still;
         }
-        face::Motion::Turning(pulse::turning(self.facts.pulse()))
+        Motion::Turning(pulse::turning(self.facts.pulse()))
     }
 
     fn face_surface(&self) -> Surface {

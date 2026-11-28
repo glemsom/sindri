@@ -2,9 +2,8 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Color;
 
-use crate::face::Motion;
 use crate::graphics::CellSize;
-use crate::held::{DEPTH, Held, Kept, PLACEMENT, encoded, transmit};
+use crate::held::{Held, Kept, Pixels};
 use crate::ink::Ink;
 use crate::instrument;
 use crate::ledger::{Rail, RailBand};
@@ -21,11 +20,6 @@ pub const LIGHT_COLS: u16 = 25;
 /// The cells either side of the caret the light it casts is spent over: the fall is gone by the
 /// box it is drawn in, so the box leaves no step of its own.
 const LIGHT_REACH: u16 = 12;
-
-/// The identity Sindri's face is held under: the top of the range a picture is held in, because two
-/// images at the frame's one depth stand in the order of their identities, and the face must stand
-/// over the rail's picture rather than under it.
-const FACE: u32 = 0x7FFF_FFFF;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Bar {
@@ -1064,13 +1058,13 @@ impl Placement {
 
     /// Holds the picture this placement stands and puts it on the cells it claims, through the
     /// terminal's own account of what it keeps.
-    pub fn stand(&self, held: &mut Held<Shade>) {
+    pub fn stand(&self, held: &mut Held) {
         let Some(cell) = self.shade.cell() else {
             return;
         };
         let size = self.shade.size();
         let kept = Kept::of(self.shade, size.cols, size.rows, cell);
-        held.hold(&kept, || self.pixels());
+        held.hold(&kept, || self.pixels().map(Pixels::Still));
         held.place(&kept, self.cells, self.shows);
     }
 }
@@ -1085,111 +1079,6 @@ fn seam_of(shape: Rail, palette: &Palette) -> Option<Seam> {
         }),
         Rail::Strip => None,
     }
-}
-
-/// The face's picture sent at `at`, each frame past the root composed against it in the overwrite
-/// mode and cropped to the pixels that differ, and how many frames the terminal is left keeping.
-pub fn face_sent(
-    at: Rect,
-    root: &image::RgbaImage,
-    frames: &[image::RgbaImage],
-) -> (Vec<u8>, usize) {
-    let head = format!(
-        "a=T,f=100,i={},p={},q=2,z={},C=1,c={},r={}",
-        FACE, PLACEMENT, DEPTH, at.width, at.height
-    );
-    let mut sent = format!("\x1b7\x1b[{};{}H", at.y + 1, at.x + 1).into_bytes();
-    transmit(&mut sent, &head, &encoded(root));
-    sent.extend_from_slice(b"\x1b8");
-    let mut kept = 1;
-    for frame in frames.iter().skip(1) {
-        let Some((left, top, width, height)) = differing(root, frame) else {
-            continue;
-        };
-        let head = format!(
-            "a=f,f=100,i={},q=2,c=1,X=1,x={left},y={top},s={width},v={height}",
-            FACE
-        );
-        let shown = image::imageops::crop_imm(frame, left, top, width, height).to_image();
-        transmit(&mut sent, &head, &encoded(&shown));
-        kept += 1;
-    }
-    (sent, kept)
-}
-
-/// The bare placement of a face the terminal already holds: no pixel of it travels, and the cells
-/// it stands on now are the ones it is put on.
-pub fn face_placed(at: Rect) -> Vec<u8> {
-    let head = format!(
-        "a=p,i={},p={},q=2,z={},C=1,c={},r={}",
-        FACE, PLACEMENT, DEPTH, at.width, at.height
-    );
-    let mut sent = format!("\x1b7\x1b[{};{}H", at.y + 1, at.x + 1).into_bytes();
-    sent.extend_from_slice(format!("\x1b_G{head}\x1b\\").as_bytes());
-    sent.extend_from_slice(b"\x1b8");
-    sent
-}
-
-/// The loop the motion asks for over the frames the terminal keeps, or the frame it holds where
-/// the motion has stopped.
-pub fn face_turned(motion: Motion, frames: usize) -> Vec<u8> {
-    let mut sent = Vec::new();
-    match motion {
-        Motion::Still => {}
-        Motion::Turning(None) => {
-            let stopped = format!("a=a,i={},s=1,c=1,q=2", FACE);
-            sent.extend_from_slice(format!("\x1b_G{stopped}\x1b\\").as_bytes());
-        }
-        Motion::Turning(Some(turning)) => {
-            for frame in 1..=frames {
-                let looped = format!("a=a,i={},r={frame},z={},q=2", FACE, turning.gap_ms());
-                sent.extend_from_slice(format!("\x1b_G{looped}\x1b\\").as_bytes());
-            }
-            let cycles = turning.cycles().unwrap_or(1);
-            let spent = format!("a=a,i={},s=3,v={cycles},q=2", FACE);
-            sent.extend_from_slice(format!("\x1b_G{spent}\x1b\\").as_bytes());
-        }
-    }
-    sent
-}
-
-/// The bytes that give back the face's picture and the cells it stands on.
-pub fn face_back() -> Vec<u8> {
-    format!("\x1b_Ga=d,d=I,i={FACE},q=2\x1b\\").into_bytes()
-}
-
-/// The two features a terminal is asked about a picture's frames and their turning: frames composed
-/// onto a previous one in the overwrite mode, and the loop that turns them.
-pub fn frames_asked() -> Vec<u8> {
-    let mut asked = Vec::new();
-    for feature in ["e=f,c=1,X=1", "e=a"] {
-        let query = format!("a=q,i={},{feature}", FACE);
-        asked.extend_from_slice(format!("\x1b_G{query}\x1b\\").as_bytes());
-    }
-    asked
-}
-
-/// The rectangle of pixels a frame differs from the root in, and none where it differs in nothing.
-fn differing(root: &image::RgbaImage, frame: &image::RgbaImage) -> Option<(u32, u32, u32, u32)> {
-    let width = root.width();
-    let mut bounds: Option<(u32, u32, u32, u32)> = None;
-    for (at, (lit, dimmed)) in root.pixels().zip(frame.pixels()).enumerate() {
-        if lit == dimmed {
-            continue;
-        }
-        let at = u32::try_from(at).ok()?;
-        let (x, y) = (at % width, at / width);
-        bounds = Some(match bounds {
-            None => (x, y, x + 1, y + 1),
-            Some(bounds) => (
-                bounds.0.min(x),
-                bounds.1.min(y),
-                bounds.2.max(x + 1),
-                bounds.3.max(y + 1),
-            ),
-        });
-    }
-    bounds.map(|(left, top, right, bottom)| (left, top, right - left, bottom - top))
 }
 
 /// Whether a row of a band is the one the band closes on, drawn in the tone of the band it meets.

@@ -18,8 +18,8 @@ use crate::composer::{AIR_ROWS, MAX_ROWS, MIN_ROWS, PLACEHOLDER};
 use crate::ledger::Boot;
 
 use crate::capability::caps::{animating, inked, pictured, pointing, sized};
-use crate::face::Motion;
 use crate::graphics::CellSize;
+use crate::held::Motion;
 use crate::ink::{Face, Look};
 use crate::palette::channels;
 use crate::palette::{Band, Palette};

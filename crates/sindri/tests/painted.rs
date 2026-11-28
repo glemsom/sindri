@@ -24,10 +24,7 @@ use sindri_core::redact::SecretSet;
 
 /// One pass of a frame: every picture it draws stood through the terminal's account of them, and
 /// the bytes it is written for them.
-fn stood(
-    held: &mut sindri::held::Held<sindri::plane::Shade>,
-    placements: &[sindri::plane::Placement],
-) -> Vec<u8> {
+fn stood(held: &mut sindri::held::Held, placements: &[sindri::plane::Placement]) -> Vec<u8> {
     for at in placements {
         at.stand(held);
     }
