@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -110,11 +111,21 @@ impl Footprint {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Svg {
-    tree: usvg::Tree,
-    rasterises: AtomicUsize,
+    tree: Arc<usvg::Tree>,
+    rasterises: Arc<AtomicUsize>,
 }
+
+/// One parse is one drawing: two handles to the same tree are the same drawing, so a picture
+/// copied for every row it stands on is one picture and not a second parse.
+impl PartialEq for Svg {
+    fn eq(&self, other: &Svg) -> bool {
+        Arc::ptr_eq(&self.tree, &other.tree)
+    }
+}
+
+impl Eq for Svg {}
 
 impl Svg {
     pub fn parse(svg: &str) -> Result<Svg, Refusal> {
@@ -122,8 +133,8 @@ impl Svg {
             reason: error.to_string(),
         })?;
         Ok(Svg {
-            tree,
-            rasterises: AtomicUsize::new(0),
+            tree: Arc::new(tree),
+            rasterises: Arc::new(AtomicUsize::new(0)),
         })
     }
 
