@@ -43,8 +43,8 @@ pub fn pad(text: &str, columns: u16) -> String {
     padded
 }
 
-/// Writes the spans into the row and answers the columns it clipped them to, so a copy of the row
-/// stops where the pen stopped.
+/// Answers the columns it clipped the row to, so what a copy of that row holds stops where its glyphs
+/// stop.
 pub fn write<S: AsRef<str>, D: Copy + Into<Look>>(
     buffer: &mut Buffer,
     row: Rect,
