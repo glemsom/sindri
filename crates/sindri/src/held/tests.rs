@@ -32,6 +32,71 @@ fn stood(held: &mut Held<&'static str>, frame: &[(Kept<&'static str>, Rect)]) ->
 }
 
 #[test]
+fn a_picture_the_frame_speaks_for_stands_under_one_identity_and_sends_no_byte() {
+    let mut held = Held::default();
+    let band = kept("band", 4, 2, CELL);
+    let cells = Rect::new(2, 3, 4, 2);
+
+    held.hold(&band, |_| Some(Told::Cells));
+    let first = held
+        .place(&band, cells, None)
+        .expect("the identity it stands under");
+    assert!(
+        held.pass().is_empty(),
+        "a picture the frame tells of in its own cells is no byte of the pass"
+    );
+
+    let again = held
+        .place(&band, cells, None)
+        .expect("the identity it stands under");
+    assert_eq!(
+        first, again,
+        "the terminal holds it under one identity, pass after pass"
+    );
+    assert!(held.pass().is_empty(), "and a repaint of it sends nothing");
+    assert_eq!(
+        (held.rastered(), held.sent()),
+        (1, 0),
+        "it is made into pixels once, and the holder never sends an image of it"
+    );
+
+    let moved = kept("band", 4, 2, CellSize::new(20, 40));
+    held.hold(&moved, |_| Some(Told::Cells));
+    let other = held
+        .place(&moved, cells, None)
+        .expect("the identity it stands under");
+    assert_ne!(
+        first, other,
+        "and a picture at another cell size is another picture: {first} and {other}"
+    );
+    assert_eq!(held.rastered(), 2, "made again at the cell it is drawn at");
+}
+
+#[test]
+fn forget_gives_back_the_pictures_the_holder_told_the_terminal_of_and_no_other() {
+    let mut held = Held::default();
+    let band = kept("band", 4, 2, CELL);
+    let light = kept("light", 2, 1, CELL);
+    held.hold(&band, |_| Some(Told::Pixels(made(&band))));
+    held.hold(&light, |_| Some(Told::Cells));
+    held.place(&band, Rect::new(2, 3, 4, 2), None);
+    held.place(&light, Rect::new(3, 4, 2, 1), None);
+    held.pass();
+
+    let given = written(&held.forget());
+
+    assert_eq!(
+        given.matches("a=d").count(),
+        1,
+        "one picture was sent under an identity, and one image is given back: {given:?}"
+    );
+    assert!(
+        held.forget().is_empty(),
+        "and the ask after it holds nothing left to give back"
+    );
+}
+
+#[test]
 fn a_pass_sends_the_pictures_the_frame_stands_and_a_second_pass_sends_nothing() {
     let mut held = Held::default();
     let band = kept("band", 4, 2, CELL);

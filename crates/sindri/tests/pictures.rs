@@ -1046,6 +1046,63 @@ fn a_picture_painted_a_second_time_carries_no_transmission_header() {
     );
 }
 
+/// The ink a picture's placeholders name the image by, which is the identity the terminal reads
+/// the cells of it as one picture by.
+fn identity(symbol: &str) -> Option<&str> {
+    let start = symbol.find("\x1b[38;2;")?;
+    let end = start + symbol[start..].find('m')?;
+    Some(&symbol[start..=end])
+}
+
+#[test]
+fn a_picture_drawn_again_is_the_one_image_the_terminal_already_holds() {
+    let (_root, workspace) = workspace(400, 200);
+    let measured = surface(&workspace)
+        .across(60)
+        .picture("shot.png")
+        .expect("a picture inside the workspace");
+    let mut pictures = Pictures::kitty(cell());
+    let block = Rect {
+        x: 0,
+        y: 2,
+        width: measured.cells().cols(),
+        height: measured.cells().rows(),
+    };
+
+    let mut first = Buffer::empty(Rect::new(0, 0, 80, 30));
+    pictures.place(&measured, cell(), block, &mut first);
+    let mut again = Buffer::empty(Rect::new(0, 0, 80, 30));
+    pictures.place(&measured, cell(), block, &mut again);
+
+    let (before, after) = (
+        first
+            .cell((0, 2))
+            .expect("the first cell of the block")
+            .symbol(),
+        again
+            .cell((0, 2))
+            .expect("the first cell of the block")
+            .symbol(),
+    );
+    assert_ne!(
+        before, after,
+        "the transmission rides on the first row of the block, and a repaint writes no second one"
+    );
+    assert_eq!(
+        identity(before),
+        identity(after),
+        "and both rows name the one image the terminal already holds: {before:?} and {after:?}"
+    );
+
+    for y in 3..block.height + 2 {
+        assert_eq!(
+            first.cell((0, y)).unwrap().symbol(),
+            again.cell((0, y)).unwrap().symbol(),
+            "row {y} of the block is the picture it was, and a repaint of it writes no byte"
+        );
+    }
+}
+
 #[test]
 fn a_picture_placed_again_after_a_scroll_carries_no_transmission_header() {
     let (_root, workspace) = workspace(400, 200);
