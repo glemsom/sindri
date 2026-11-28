@@ -734,7 +734,10 @@ impl Room {
             match mermaid::block(&mermaid.source, mermaid.fence) {
                 mermaid::Block::Refused { caption } => self.caption(&caption),
                 mermaid::Block::Picture(diagram) if self.surface.draws() => {
-                    match self.pictured_on().drawing(diagram.source(), diagram.svg()) {
+                    match self
+                        .pictured_on()
+                        .drawing(diagram.source(), diagram.picture().clone())
+                    {
                         Ok(measured) => self.pictured(mermaid.at, &measured),
                         Err(refusal) => self.caption(&refusal.message()),
                     }

@@ -11,7 +11,7 @@ use sindri::capability::Capabilities;
 use sindri::composer::Outcome;
 use sindri::face;
 use sindri::facts;
-use sindri::graphics::CellSize;
+use sindri::graphics::{CellSize, Svg};
 use sindri::held::Held;
 use sindri::ledger::{Boot, Ctx, Facts, Rail};
 use sindri::mark::Cell;
@@ -385,18 +385,19 @@ fn a_drawing_inside_the_workspace_is_measured_by_the_size_it_declares() {
     );
 }
 
-fn drawn(width: u32, height: u32) -> String {
-    format!(
+fn drawing(width: u32, height: u32) -> Svg {
+    let text = format!(
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}">
              <rect x="0" y="0" width="{width}" height="{height}" fill="#ffffff"/>
            </svg>"##
-    )
+    );
+    Svg::parse(&text).expect("a drawing of that size is one an SVG parser reads")
 }
 
 #[test]
 fn a_surface_answers_the_cells_a_drawing_takes_and_shrinks_it_into_the_columns_it_has() {
     let whole = carried(true)
-        .drawing("plan.svg", &drawn(400, 200))
+        .drawing("plan.svg", drawing(400, 200))
         .expect("a drawing is a picture");
 
     assert_eq!(
@@ -407,7 +408,7 @@ fn a_surface_answers_the_cells_a_drawing_takes_and_shrinks_it_into_the_columns_i
 
     let narrow = carried(true)
         .across(20)
-        .drawing("plan.svg", &drawn(400, 200))
+        .drawing("plan.svg", drawing(400, 200))
         .expect("a wide drawing is fitted, not refused");
 
     assert_eq!(
@@ -423,7 +424,7 @@ fn a_surface_never_grows_a_picture_to_fill_the_room_it_is_given() {
     let small = carried(true)
         .across(80)
         .band(40)
-        .drawing("plan.svg", &drawn(40, 40))
+        .drawing("plan.svg", drawing(40, 40))
         .expect("a drawing is a picture");
 
     assert_eq!(
@@ -438,7 +439,7 @@ fn a_surface_never_grows_a_picture_to_fill_the_room_it_is_given() {
 fn a_surface_keeps_a_picture_s_shape_until_the_band_is_the_one_place_it_gives_it_up() {
     let long = carried(true)
         .across(80)
-        .drawing("plan.svg", &drawn(30, 5_000))
+        .drawing("plan.svg", drawing(30, 5_000))
         .expect("a drawing is a picture");
     assert_eq!(
         (long.cells().cols(), long.cells().rows()),
@@ -450,7 +451,7 @@ fn a_surface_keeps_a_picture_s_shape_until_the_band_is_the_one_place_it_gives_it
 
     let beyond = carried(true)
         .across(80)
-        .drawing("plan.svg", &drawn(100, 100_000))
+        .drawing("plan.svg", drawing(100, 100_000))
         .expect("a drawing is a picture");
     assert_eq!(
         (beyond.cells().cols(), beyond.cells().rows()),
@@ -461,7 +462,7 @@ fn a_surface_keeps_a_picture_s_shape_until_the_band_is_the_one_place_it_gives_it
 
     let flat = carried(true)
         .across(80)
-        .drawing("plan.svg", &drawn(10_000, 20))
+        .drawing("plan.svg", drawing(10_000, 20))
         .expect("a drawing is a picture");
     assert_eq!(
         (flat.cells().cols(), flat.cells().rows()),
@@ -476,7 +477,7 @@ fn a_surface_gives_a_picture_the_rows_its_band_has_and_never_a_row_more() {
     let banded = carried(true)
         .across(116)
         .band(8)
-        .drawing("plan.svg", &drawn(100, 2_000))
+        .drawing("plan.svg", drawing(100, 2_000))
         .expect("a drawing is a picture");
 
     assert_eq!(
@@ -484,6 +485,31 @@ fn a_surface_gives_a_picture_the_rows_its_band_has_and_never_a_row_more() {
         (1, 8),
         "ten cells by a hundred fitted into a band of eight rows is one cell by eight: a picture \
          gives way on its rows to the band it is read in"
+    );
+}
+
+#[test]
+fn a_drawing_pays_for_one_parse_and_its_pixels_are_made_from_that_same_tree() {
+    let svg = drawing(400, 200);
+    let picture = carried(true)
+        .drawing("plan.svg", svg.clone())
+        .expect("a drawing already parsed is a picture");
+
+    let pixels = picture
+        .rasterise(cell())
+        .expect("the drawing draws at the cells it was measured into");
+
+    assert_eq!(
+        svg.rasterises(),
+        1,
+        "the picture's pixels came from the very tree the drawing was parsed into, and one pass \
+         of the renderer is all they cost: a picture that parsed the text again would spend its \
+         pixels on a tree of its own and leave this one untouched"
+    );
+    assert_eq!(
+        pixels.dimensions(),
+        (400, 200),
+        "forty cells by ten at a ten by twenty cell: the pixels are the size the cells bought"
     );
 }
 
@@ -505,6 +531,34 @@ fn a_picture_outside_the_workspace_is_refused_with_the_reason_the_caption_prints
             refusal.message()
         );
     }
+}
+
+#[test]
+fn a_drawing_that_will_not_parse_is_refused_in_the_surface_s_own_words() {
+    let (_root, workspace) = workspace(40, 40);
+    std::fs::write(
+        workspace.join("plan.svg"),
+        "<html><body>not a picture</body></html>",
+    )
+    .expect("a file that is not a drawing");
+
+    let refusal = surface(&workspace)
+        .across(80)
+        .picture("plan.svg")
+        .expect_err("a file no SVG parser reads is not drawn");
+    let message = refusal.message();
+
+    assert_eq!(
+        message.matches("could not be read").count(),
+        1,
+        "the surface words the refusal once and does not stack its sentence on the parser's: \
+         {message}"
+    );
+    assert!(
+        message.len() > "the picture could not be read: ".len(),
+        "and it still carries the parser's own reason, which is the only thing that tells a \
+         writer which line was wrong: {message}"
+    );
 }
 
 #[test]

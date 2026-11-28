@@ -2,6 +2,7 @@ use std::time::{Duration, Instant};
 
 use sindri::graphics::CellSize;
 use sindri::mermaid::{self, Block, Diagram, Fence, Refusal};
+use sindri::picture::Surface;
 
 const FLOWCHART: &str =
     "flowchart TD\n  A[Start] --> B{Ready?}\n  B -->|yes| C[Ship]\n  B -->|no| A";
@@ -57,6 +58,35 @@ fn a_real_fence_renders_to_a_picture_measured_before_a_pixel_is_spent() {
         inked(&image) > 1000,
         "the diagram's ink is in the picture: {} pixels of it",
         inked(&image)
+    );
+}
+
+#[test]
+fn a_fence_pays_for_one_parse_all_the_way_to_its_pixels() {
+    let diagram = Diagram::of(FLOWCHART).expect("a fence a reader writes is drawn");
+    let cell = CellSize::NOMINAL;
+    let picture = Surface::of(None, cell, true, false)
+        .drawing(diagram.source(), diagram.picture().clone())
+        .expect("the render of a fence is a picture");
+
+    assert!(
+        picture.cells().cols() > 1 && picture.cells().rows() > 1,
+        "the picture the fence stands in takes cells: {:?}",
+        picture.cells()
+    );
+
+    let image = picture.rasterise(cell).expect("the picture draws");
+    assert_eq!(
+        image.dimensions(),
+        picture.cells().pixels(cell),
+        "and it is drawn at the pixels its cells bought"
+    );
+    assert_eq!(
+        diagram.picture().rasterises(),
+        1,
+        "the pixels came from the very tree the fence was parsed into, at the one raster pass a \
+         measure spends none of: a picture that parsed the SVG again would spend its pixels on a \
+         tree of its own"
     );
 }
 

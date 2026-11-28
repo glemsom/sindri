@@ -1,7 +1,7 @@
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
-use crate::graphics::{CellSize, Footprint, Svg};
+use crate::graphics::{self, CellSize, Footprint, Svg};
 use crate::link;
 
 /// The ground a picture is drawn over and the room it may take: the workspace a target is read
@@ -54,11 +54,11 @@ impl Surface {
     }
 
     pub fn picture(&self, source: &str) -> Result<Picture, Refusal> {
-        self.answered(source, Drawn::File(resolve(source, self.workspace())?))
+        self.answered(source, material(resolve(source, self.workspace())?)?)
     }
 
-    pub fn drawing(&self, source: &str, svg: &str) -> Result<Picture, Refusal> {
-        self.answered(source, Drawn::Drawing(svg.to_owned()))
+    pub fn drawing(&self, source: &str, svg: Svg) -> Result<Picture, Refusal> {
+        self.answered(source, Drawn::Drawing(svg))
     }
 
     pub fn carried(&self, source: &str, bytes: &'static [u8]) -> Result<Picture, Refusal> {
@@ -66,7 +66,7 @@ impl Surface {
     }
 
     fn answered(&self, source: &str, drawn: Drawn) -> Result<Picture, Refusal> {
-        let (width, height) = extent(&drawn)?;
+        let (width, height) = drawn.size()?;
         let cells = Footprint::of(width, height, self.cell)
             .map_err(Refusal::unreadable)?
             .fitted(self.room);
@@ -103,9 +103,20 @@ pub struct Picture {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Drawn {
+    Drawing(Svg),
     File(PathBuf),
-    Drawing(String),
     Carried(&'static [u8]),
+}
+
+impl Drawn {
+    /// The size the material states before a pixel of it is made.
+    fn size(&self) -> Result<(u32, u32), Refusal> {
+        match self {
+            Drawn::Drawing(svg) => Ok(svg.size()),
+            Drawn::File(path) => image::image_dimensions(path).map_err(Refusal::unreadable),
+            Drawn::Carried(bytes) => header(bytes),
+        }
+    }
 }
 
 impl Picture {
@@ -119,24 +130,15 @@ impl Picture {
 
     pub fn rasterise(&self, cell: CellSize) -> Option<image::RgbaImage> {
         let (width, height) = self.cells.pixels(cell);
-        let drawing = match &self.drawn {
-            Drawn::Drawing(svg) => svg.clone(),
-            Drawn::File(path) if is_svg(path) => std::fs::read_to_string(path).ok()?,
-            Drawn::File(path) => {
-                return Some(raster(image::open(path).ok()?, (width, height), cell));
-            }
-            Drawn::Carried(bytes) => {
-                return Some(raster(
-                    image::load_from_memory(bytes).ok()?,
-                    (width, height),
-                    cell,
-                ));
-            }
-        };
-        Svg::parse(&drawing)
-            .ok()?
-            .rasterise_at((width, height))
-            .ok()
+        match &self.drawn {
+            Drawn::Drawing(svg) => svg.rasterise_at((width, height)).ok(),
+            Drawn::File(path) => Some(raster(image::open(path).ok()?, (width, height), cell)),
+            Drawn::Carried(bytes) => Some(raster(
+                image::load_from_memory(bytes).ok()?,
+                (width, height),
+                cell,
+            )),
+        }
     }
 }
 
@@ -208,15 +210,16 @@ fn resolve(source: &str, workspace: Option<&Path>) -> Result<PathBuf, Refusal> {
     }
 }
 
-fn extent(drawn: &Drawn) -> Result<(u32, u32), Refusal> {
-    match drawn {
-        Drawn::Drawing(svg) => measured(svg),
-        Drawn::File(path) if is_svg(path) => {
-            let svg = std::fs::read_to_string(path).map_err(Refusal::unreadable)?;
-            measured(&svg)
-        }
-        Drawn::File(path) => image::image_dimensions(path).map_err(Refusal::unreadable),
-        Drawn::Carried(bytes) => header(bytes),
+/// The material a file gives: an SVG parsed once here, or the file whose header states its size.
+fn material(path: PathBuf) -> Result<Drawn, Refusal> {
+    if !is_svg(&path) {
+        return Ok(Drawn::File(path));
+    }
+    let text = std::fs::read_to_string(&path).map_err(Refusal::unreadable)?;
+    match Svg::parse(&text) {
+        Ok(svg) => Ok(Drawn::Drawing(svg)),
+        Err(graphics::Refusal::Unreadable { reason }) => Err(Refusal::Unreadable { reason }),
+        Err(refusal) => Err(Refusal::unreadable(refusal)),
     }
 }
 
@@ -265,12 +268,6 @@ fn feather(cell: u32, extent: u32) -> u32 {
 fn fade(at: u32, extent: u32, span: u32) -> f32 {
     let distance = at.min(extent.saturating_sub(1).saturating_sub(at));
     distance.min(span) as f32 / span as f32
-}
-
-fn measured(svg: &str) -> Result<(u32, u32), Refusal> {
-    Svg::parse(svg)
-        .map(|drawing| drawing.size())
-        .map_err(Refusal::unreadable)
 }
 
 fn is_svg(path: &Path) -> bool {
