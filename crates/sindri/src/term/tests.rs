@@ -1104,12 +1104,6 @@ fn the_words_a_launch_says_between_two_frames_keep_the_order_they_were_said_in()
     );
 }
 
-fn held(placements: &[Placement]) -> Planes {
-    let mut images = Planes::default();
-    images.hold(placements);
-    images
-}
-
 fn composer_placement(area: Rect) -> Placement {
     Placement::composer(area, Some(CellSize::NOMINAL), &Palette::TRUECOLOR)
         .expect("a band to shade")
@@ -1310,15 +1304,14 @@ fn a_fullscreen_resize_clear_releases_the_face_and_rail_before_drawing_them_agai
     let mut canvas = canvas_over(&writes, Rect::new(0, 0, 160, 50));
     let face = a_face(Motion::Turning(Some(Turning::FLIGHT)));
     let rail = rail_placement();
-    let images = held(&[rail]);
     canvas.backend_mut().face(Some(&face)).unwrap();
-    canvas.backend_mut().placements(&[rail], &images).unwrap();
+    canvas.backend_mut().placements(&[rail]).unwrap();
     canvas.backend_mut().flush().unwrap();
     let before = writes.kept().len();
 
     canvas.backend_mut().clear_region(ClearType::All).unwrap();
     canvas.backend_mut().face(Some(&face)).unwrap();
-    canvas.backend_mut().placements(&[rail], &images).unwrap();
+    canvas.backend_mut().placements(&[rail]).unwrap();
     canvas.backend_mut().flush().unwrap();
     let drawn = carried(&writes.kept()[before..]).concat();
 
@@ -1372,7 +1365,7 @@ fn the_end_of_a_launch_gives_the_face_back_with_every_other_image() {
     let drawn = pty.drawn();
     drop(screen);
 
-    let given = String::from_utf8(plane::give_back()).expect("the sequences are printable");
+    let given = String::from_utf8(held::give_back()).expect("the sequences are printable");
     assert!(
         drawn.contains(&given),
         "a launch that ends gives back every picture the frame can hold, the face among them, \
@@ -1440,10 +1433,9 @@ fn a_whole_frame_clear_drops_every_plane_before_it_clears_the_screen() {
         composer_placement(Rect::new(2, 3, 2, 1)),
         light_placement(Rect::new(2, 3, 2, 2), 2),
     ];
-    let images = held(&placements);
-    backend.placements(&placements, &images).unwrap();
+    backend.placements(&placements).unwrap();
     RatatuiBackend::clear(&mut backend).unwrap();
-    backend.placements(&placements, &images).unwrap();
+    backend.placements(&placements).unwrap();
     drop(backend);
     let wire = String::from_utf8(wire).unwrap();
     assert_eq!(
@@ -1458,7 +1450,7 @@ fn a_whole_frame_clear_drops_every_plane_before_it_clears_the_screen() {
     );
     assert!(
         wire.match_indices("_Ga=d")
-            .all(|(at, _)| wire[at..].starts_with("_Ga=d,d=i,")),
+            .all(|(at, _)| wire[at..].starts_with("_Ga=d,d=I,i=")),
         "and each is dropped by an identity of its own: {wire:?}"
     );
     let dropped = wire.rfind("_Ga=d").unwrap();
@@ -1586,7 +1578,11 @@ fn illuminated_prompts_are_written_under_native_text_in_the_frame_bracket_and_re
     RatatuiBackend::clear(canvas.backend_mut()).unwrap();
     drop(canvas);
     let wire = carried(&writes.kept()).concat();
-    assert_eq!(wire.matches("a=d,d=I").count(), 2);
+    assert_eq!(
+        wire.matches("a=d,d=I,i=").count(),
+        uploads,
+        "every picture the frame stood is given back when the screen is cleared: {wire:?}"
+    );
 }
 
 #[test]

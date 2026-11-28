@@ -35,7 +35,7 @@ use crate::pen::{self, Clip};
 use crate::picker::Picker;
 use crate::picture::Surface;
 use crate::pictures::Pictures;
-use crate::plane::{Placement, Planes};
+use crate::plane::Placement;
 use crate::pointer::{self, Notch, Pointer};
 use crate::pulse::{self, Pulse};
 use crate::queue::Queue;
@@ -339,7 +339,6 @@ pub struct View {
     landed: u32,
     fold_top: Option<u32>,
     drawn: Drawn,
-    planes: Planes,
     composer: Composer,
     queue: Queue,
     walk: Walk,
@@ -404,7 +403,6 @@ impl View {
             landed: 0,
             fold_top: None,
             drawn: Drawn::none(),
-            planes: Planes::default(),
             composer: Composer::new(),
             queue: Queue::default(),
             walk: Walk::default(),
@@ -496,10 +494,6 @@ impl View {
     pub fn card(&mut self) -> Option<&commands::Card> {
         let card = self.cards.prepare(self.composer.text(), &self.facts)?;
         Some(card)
-    }
-
-    pub fn planes(&self) -> &Planes {
-        &self.planes
     }
 
     pub fn capabilities(&self) -> &Capabilities {
@@ -1199,9 +1193,7 @@ impl View {
     }
 
     pub fn paint(&mut self, area: Rect, buffer: &mut Buffer) -> Painted {
-        let painted = self.draw(area, buffer);
-        self.planes.hold(painted.placements());
-        painted
+        self.draw(area, buffer)
     }
 
     fn draw(&mut self, area: Rect, buffer: &mut Buffer) -> Painted {

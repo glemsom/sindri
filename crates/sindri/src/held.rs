@@ -14,8 +14,8 @@ const MOST: u32 = 0x8000_0000;
 /// The identity every picture is placed under, and the depth it is placed at. Kitty draws an image
 /// under a cell that carries a background only below `INT32_MIN / 2`, and a seam's edge ink is one
 /// such cell; two images at the frame's one depth stand in the order of their identities.
-const PLACEMENT: u32 = 1;
-const DEPTH: i64 = i32::MIN as i64 / 2 - 1;
+pub(crate) const PLACEMENT: u32 = 1;
+pub(crate) const DEPTH: i64 = i32::MIN as i64 / 2 - 1;
 
 /// The most a chunk of a picture carries, and the one chunk no more follows.
 const CHUNK: usize = 4096;
@@ -223,7 +223,7 @@ fn given(id: u32) -> Vec<u8> {
 
 /// The pixels as a PNG in base64: the encoder writes into a buffer in memory, and a picture a
 /// frame holds is inside the format's bounds, so no step here can fail.
-fn encoded(pixels: &image::RgbaImage) -> String {
+pub(crate) fn encoded(pixels: &image::RgbaImage) -> String {
     let mut png = Vec::new();
     image::DynamicImage::ImageRgba8(pixels.clone())
         .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
@@ -233,7 +233,7 @@ fn encoded(pixels: &image::RgbaImage) -> String {
 
 /// One image, in the chunks the protocol allows: the first chunk carries the head, and each chunk
 /// after it says only whether another follows.
-fn transmit(sent: &mut Vec<u8>, head: &str, encoded: &str) {
+pub(crate) fn transmit(sent: &mut Vec<u8>, head: &str, encoded: &str) {
     for (index, chunk) in encoded.as_bytes().chunks(CHUNK).enumerate() {
         let more = usize::from((index + 1) * CHUNK < encoded.len());
         match index {

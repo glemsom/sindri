@@ -15,9 +15,10 @@ use rustix::termios::{
 use sindri::capability::{Asked, Question};
 use sindri::face::{self, Motion};
 use sindri::graphics::CellSize;
+use sindri::held::{self, Held};
 use sindri::link::Links;
 use sindri::picture::Picture;
-use sindri::plane::{self, Held, Placement, Planes};
+use sindri::plane::{self, Placement, Shade};
 use sindri::size::{Laid, Sizes};
 use sindri::view::{Painted, View};
 
@@ -200,7 +201,7 @@ pub(crate) struct Backend<W: Write> {
     links: Links,
     sizes: Sizes,
     places: bool,
-    held: Held,
+    held: Held<Shade>,
     faced: Animated,
     framed: bool,
 }
@@ -234,8 +235,11 @@ impl<W: Write> Backend<W> {
         holding(&mut self.screen, &mut self.writing).write_all(OPEN_FRAME)
     }
 
-    fn placements(&mut self, placements: &[Placement], images: &Planes) -> io::Result<()> {
-        let sent = self.held.pass(placements, images);
+    fn placements(&mut self, placements: &[Placement]) -> io::Result<()> {
+        for at in placements {
+            at.stand(&mut self.held);
+        }
+        let sent = self.held.pass();
         if sent.is_empty() {
             return Ok(());
         }
@@ -534,9 +538,7 @@ pub(crate) fn paint<W: Write>(canvas: &mut CanvasOver<W>, view: &mut View) -> io
     let painted = view.paint(area, canvas.current_buffer_mut());
     canvas.backend_mut().links(painted.links());
     canvas.backend_mut().sizes(painted.sizes());
-    canvas
-        .backend_mut()
-        .placements(painted.placements(), view.planes())?;
+    canvas.backend_mut().placements(painted.placements())?;
     canvas.backend_mut().face(painted.face())?;
     let caret = painted.caret();
     canvas.draw(|frame| {
@@ -566,7 +568,7 @@ impl Restore {
     /// is drawn on a screen about to be somebody else's, and then raw mode and the signals return.
     fn put_back(self) {
         let mut giving = CLOSE_FRAME.to_vec();
-        giving.extend(plane::give_back());
+        giving.extend(held::give_back());
         giving.extend_from_slice(GIVE_BACK_SCREEN);
         if self.window {
             giving.extend_from_slice(GIVE_UP_FOCUS);

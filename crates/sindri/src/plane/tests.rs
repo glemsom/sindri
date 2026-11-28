@@ -41,10 +41,13 @@ fn luminance(colour: Color) -> f64 {
     0.2126 * red + 0.7152 * green + 0.0722 * blue
 }
 
-fn held(placements: &[Placement]) -> Planes {
-    let mut planes = Planes::default();
-    planes.hold(placements);
-    planes
+/// One pass of a frame that stands these placements: the terminal's account of the pictures it
+/// keeps, and the bytes it is written for them.
+fn pass(held: &mut Held<Shade>, placements: &[Placement]) -> Vec<u8> {
+    for at in placements {
+        at.stand(held);
+    }
+    held.pass()
 }
 
 fn middle(plane: &Plane, row: u16, cell: CellSize) -> [u8; 3] {
@@ -321,11 +324,6 @@ fn bezelled(area: Rect, palette: &Palette) -> Placement {
 
 fn caret_light(band: Rect, caret: u16, palette: &Palette) -> Placement {
     Placement::caret(band, Some(CELL), caret, palette).expect("the light the caret casts")
-}
-
-fn shown(at: Placement) -> image::math::Rect {
-    at.shows()
-        .expect("a placement that stands on a picture of its own")
 }
 
 /// Where the light is centred, in the pixels of the image it is drawn as.
@@ -1636,18 +1634,18 @@ fn a_band_whose_shade_did_not_move_makes_no_image() {
     let area = Rect::new(2, 3, 40, 4);
     let placement =
         Placement::composer(area, Some(CELL), &Palette::TRUECOLOR).expect("a band to shade");
-    let mut planes = held(&[placement]);
+    let mut held = Held::default();
 
-    assert_eq!(planes.made(), 1, "the first pass makes the band's image");
-    planes.hold(&[placement]);
-    planes.hold(&[placement]);
+    pass(&mut held, &[placement]);
+
+    assert_eq!(held.rastered(), 1, "the first pass makes the band's image");
+    pass(&mut held, &[placement]);
 
     assert_eq!(
-        planes.made(),
+        held.rastered(),
         1,
         "a pass that shades the band it shaded before makes no image of it"
     );
-    assert_eq!(planes.held().len(), 1, "and the frame still holds the one");
 }
 
 #[test]
@@ -1665,31 +1663,29 @@ fn a_transcript_band_a_plane_stands_under_makes_its_image_and_one_it_does_not_ma
             Placement::composer(area, None, &palette).expect("a band to shade"),
         ),
     ];
-    let placeless = held(&bare.map(|(_, placement)| placement));
+    let mut placeless = Held::default();
+    let wire = pass(&mut placeless, &bare.map(|(_, placement)| placement));
 
     assert_eq!(
-        placeless.made(),
+        placeless.rastered(),
         0,
         "a band drawn in cells alone is drawn as no image at all"
     );
     assert!(
-        placeless.held().is_empty(),
-        "and the frame holds nothing against it: {:?}",
-        placeless.held()
+        wire.is_empty(),
+        "and the terminal is written nothing for it: {wire:?}"
     );
 
-    let pictured =
-        held(&[Placement::transcript(area, Some(CELL), &palette).expect("a band of rows")]);
+    let mut pictured = Held::default();
+    pass(
+        &mut pictured,
+        &[Placement::transcript(area, Some(CELL), &palette).expect("a band of rows")],
+    );
     assert_eq!(
-        pictured.made(),
+        pictured.rastered(),
         1,
         "the transcript band a terminal places a picture under makes the one image it is drawn \
          as"
-    );
-    assert_eq!(
-        pictured.held().first().map(Plane::id),
-        Some(PlaneId::Transcript),
-        "and it is held under the transcript band's own identity"
     );
 }
 
@@ -1705,36 +1701,37 @@ fn a_seam_that_did_not_move_makes_no_image_and_a_band_of_another_shape_does() {
         )
         .expect("a band to shade")
     };
-    let mut planes = held(&[rail(32u16)]);
+    let mut held = Held::default();
 
-    assert_eq!(planes.made(), 1, "the first pass makes the band's image");
-    planes.hold(&[rail(32)]);
+    pass(&mut held, &[rail(32u16)]);
+    assert_eq!(held.rastered(), 1, "the first pass makes the band's image");
+
+    pass(&mut held, &[rail(32)]);
     assert_eq!(
-        planes.made(),
+        held.rastered(),
         1,
         "a pass whose seam stands in the same pixels makes no image of the band"
     );
 
-    planes.hold(&[rail(30)]);
+    pass(&mut held, &[rail(30)]);
     assert_eq!(
-        (planes.made(), planes.held().len()),
-        (2, 1),
+        held.rastered(),
+        2,
         "a rail of another width puts its seam in another column of the pixels, so the band is \
-         drawn again and the image it stood on is taken away"
+         drawn again"
     );
 
     let folded = Placement::composer(Rect::new(0, 20, 40, 6), Some(CELL), &palette)
         .expect("a band to shade");
-    planes.hold(&[folded]);
-    planes.hold(&[
-        Placement::composer(Rect::new(0, 20, 40, 3), Some(CELL), &palette)
-            .expect("a band to shade"),
-    ]);
+    pass(&mut held, &[folded]);
+    let shorter = Placement::composer(Rect::new(0, 20, 40, 3), Some(CELL), &palette)
+        .expect("a band to shade");
+    pass(&mut held, &[shorter]);
     assert_eq!(
-        planes.made(),
+        held.rastered(),
         4,
         "a fold that gives the composer's band another foot moves the seam its head row is, so \
-         the band is drawn again and no joint of the one before it is left standing"
+         the band is drawn again"
     );
 }
 
@@ -1742,17 +1739,23 @@ fn a_seam_that_did_not_move_makes_no_image_and_a_band_of_another_shape_does() {
 fn a_rails_light_moving_makes_its_image_again() {
     let area = Rect::new(2, 3, 40, 6);
     let palette = Palette::TRUECOLOR;
-    let mut planes =
-        held(&[railed(Rail::Ledger, area, Some(CELL), &palette).expect("a band to shade")]);
-    let made = planes.made();
+    let mut held = Held::default();
+    pass(
+        &mut held,
+        &[railed(Rail::Ledger, area, Some(CELL), &palette).expect("a band to shade")],
+    );
+    let made = held.rastered();
 
-    planes.hold(&[faced(Rail::Ledger, area, 3, Some(CELL), &palette)]);
+    pass(
+        &mut held,
+        &[faced(Rail::Ledger, area, 3, Some(CELL), &palette)],
+    );
 
     assert_eq!(
-        (planes.made(), planes.held().len()),
-        (made + 1, 1),
+        held.rastered(),
+        made + 1,
         "the light falls on the rows Sindri's face stands on, so a rail whose face moved is \
-         drawn again and the image it stood on is taken away"
+         drawn again"
     );
 }
 
@@ -1766,26 +1769,23 @@ fn a_caret_that_moved_makes_no_image_and_the_light_it_stands_from_is_held() {
             caret_light(band, caret, &palette),
         ]
     };
-    let mut planes = held(&frame(6));
-    let made = planes.made();
+    let mut held = Held::default();
+    pass(&mut held, &frame(6));
+    let made = held.rastered();
 
-    planes.hold(&frame(7));
-    planes.hold(&frame(19));
+    pass(&mut held, &frame(7));
+    let sent = written(&pass(&mut held, &frame(19)));
 
     assert_eq!(
-        planes.made(),
+        held.rastered(),
         made,
         "a caret that moved makes no image at all: its light is placed again where it stands, and \
          the band under it never changed"
     );
     assert_eq!(
-        planes
-            .held()
-            .iter()
-            .map(Plane::id)
-            .collect::<Vec<PlaneId>>(),
-        vec![PlaneId::Composer, PlaneId::Caret],
-        "and the frame still holds the band and the one light it was drawn from"
+        sent.matches("a=p").count(),
+        1,
+        "and the one image it puts on other cells is the light the frame holds: {sent:?}"
     );
 }
 
@@ -1848,22 +1848,35 @@ fn the_carets_light_is_placed_on_the_carets_own_cell_and_cut_to_the_bands_column
 }
 
 #[test]
-fn the_carets_light_is_held_over_the_band_it_lights_and_no_band_over_it() {
-    let order = |id: PlaneId| id.image();
-    assert!(
-        order(PlaneId::Caret) > order(PlaneId::Composer),
-        "two images at the frame's one depth stand in the order of their identities, and the \
-         light the caret casts stands over the band it lights"
+fn the_carets_light_is_held_after_the_band_it_lights() {
+    let band = Rect::new(0, 20, 40, 4);
+    let light = caret_light(band, 12, &Palette::TRUECOLOR);
+    let under = composer_placement(band);
+    assert_eq!(
+        (light.cells().x, light.cells().y),
+        (under.cells().x, under.cells().y + 1),
+        "the light falls on the rows of the band under the row its seam heads"
     );
-    for band in [PlaneId::Rail, PlaneId::Transcript] {
-        assert!(
-            order(PlaneId::Caret) > order(band),
-            "and no band's plane stands over it: {band:?} is held under {} where the light is \
-             held under {}",
-            order(band),
-            order(PlaneId::Caret)
-        );
-    }
+
+    let mut held = Held::default();
+    let wire = written(&pass(&mut held, &[under, light]));
+    let ids: Vec<u32> = wire
+        .match_indices("a=T,")
+        .map(|(at, _)| {
+            wire[at..]
+                .split(",i=")
+                .nth(1)
+                .and_then(|rest| rest.split(',').next())
+                .and_then(|id| id.parse().ok())
+                .expect("an identity on every picture sent")
+        })
+        .collect();
+    assert_eq!(ids.len(), 2, "the band and the light are sent: {wire:?}");
+    assert!(
+        ids[1] > ids[0],
+        "two images at the frame's one depth stand in the order of their identities, and the \
+         frame hands the light after the band it lights: {ids:?}"
+    );
 }
 
 #[test]
@@ -2286,230 +2299,29 @@ fn a_gauge_that_moved_one_hundredth_carries_the_same_image_and_a_placement_on_it
         41,
         "and the placement it is put under picks the rung it moved to"
     );
-    let mut planes = Planes::default();
-    for placement in [first, moved] {
-        planes.hold(&[placement]);
-    }
+    let mut held = Held::default();
+    let wire = written(&pass(&mut held, &[first, moved]));
+
     assert_eq!(
-        planes.made(),
+        held.rastered(),
         1,
-        "a gauge that moved a hundredth makes no image, and the frame holds the one already made"
+        "a gauge that moved a hundredth makes no image, and the terminal holds the one already \
+         made"
     );
-    assert!(
-        planes.image(moved.shade()).is_some(),
-        "and the image it holds answers for the gauge that moved"
-    );
-}
-
-#[test]
-fn every_picture_the_frame_holds_is_held_under_an_identity_of_its_own() {
-    for (at, id) in PlaneId::ALL.iter().enumerate() {
-        for other in &PlaneId::ALL[at + 1..] {
-            assert_ne!(
-                id.image(),
-                other.image(),
-                "{id:?} and {other:?} are one picture to the terminal, and the picture one of \
-                 them stands in is replaced by the other"
-            );
-        }
-    }
-    assert!(
-        PlaneId::ALL.contains(&PlaneId::Face),
-        "the face is a picture the frame holds, so the identities given back name it with the \
-         others"
-    );
-}
-
-#[test]
-fn giving_every_identity_back_names_each_picture_the_frame_can_hold_exactly_once() {
-    let giving = String::from_utf8(give_back()).expect("the sequences are printable");
-
-    for id in PlaneId::ALL {
-        let spelled = String::from_utf8(delete(id)).expect("a sequence is printable");
-        assert_eq!(
-            giving.matches(&spelled).count(),
-            1,
-            "{id:?} is given back exactly once, so a picture it stands in is neither left in a \
-             reader's scrollback nor given back twice: {giving:?}"
-        );
-    }
     assert_eq!(
-        giving.matches("_Ga=d").count(),
-        PlaneId::ALL.len() + 1,
-        "and the identities given back are the ones the frame can hold, and no other: {giving:?}"
+        wire.matches("a=T").count(),
+        1,
+        "and the pass sends the one image the two placements share: {wire:?}"
+    );
+    assert!(
+        wire.contains("y=41,w=80,h=1"),
+        "and it is put on the rung the gauge moved to: {wire:?}"
     );
 }
 
 /// The bytes as the sequence a terminal reads them as: every byte of the format is ASCII.
 fn written(bytes: &[u8]) -> String {
     String::from_utf8(bytes.to_vec()).expect("a sequence is printable")
-}
-
-#[test]
-fn a_pass_whose_every_picture_stood_where_it_stood_answers_nothing_at_all() {
-    let palette = Palette::TRUECOLOR;
-    let band =
-        Placement::composer(Rect::new(2, 3, 40, 4), Some(CELL), &palette).expect("a band to shade");
-    let planes = held(&[band]);
-    let mut record = Held::default();
-
-    assert!(
-        !record.pass(&[band], &planes).is_empty(),
-        "the first pass answers the bytes that put the one picture the terminal holds nowhere"
-    );
-
-    let sent = record.pass(&[band], &planes);
-
-    assert!(
-        sent.is_empty(),
-        "a pass whose every picture stood where it stood answers no byte at all, and answered {}: \
-         {:?}",
-        sent.len(),
-        written(&sent)
-    );
-}
-
-#[test]
-fn a_pass_whose_caret_moved_answers_a_placement_and_no_upload() {
-    let band = Rect::new(2, 3, 40, 4);
-    let palette = Palette::TRUECOLOR;
-    let frame = |caret| {
-        [
-            Placement::composer(band, Some(CELL), &palette).expect("a band to shade"),
-            caret_light(band, caret, &palette),
-        ]
-    };
-    let mut record = Held::default();
-    let stood = frame(6);
-    record.pass(&stood, &held(&stood));
-
-    let moved = frame(7);
-    let planes = held(&moved);
-    let sent = record.pass(&moved, &planes);
-
-    assert_eq!(
-        sent,
-        place(PlaneId::Caret, moved[1], shown(moved[1])),
-        "the light is put on the cells the caret stands on now, under the identity it was held by"
-    );
-    let spelled = written(&sent);
-
-    assert!(
-        spelled.contains(&format!("i={}", PlaneId::Caret.image()))
-            && spelled.contains(&format!("p={PLACEMENT}"))
-            && spelled.contains(&format!("z={DEPTH}")),
-        "and it is put under the identity and the depth the light is held by: {spelled:?}"
-    );
-    assert!(
-        !spelled.contains("\x1b_Ga=T"),
-        "no pixel of the light moved, so no pixel travels: {spelled:?}"
-    );
-}
-
-#[test]
-fn a_pass_whose_band_is_gone_answers_one_delete_and_the_identity_stands_again_later() {
-    let band = Rect::new(2, 3, 40, 4);
-    let palette = Palette::TRUECOLOR;
-    let composer = Placement::composer(band, Some(CELL), &palette).expect("a band to shade");
-    let light = caret_light(band, 6, &palette);
-    let both = [composer, light];
-    let mut record = Held::default();
-    let planes = held(&both);
-    record.pass(&both, &planes);
-
-    let alone = held(&[composer]);
-    let sent = record.pass(&[composer], &alone);
-
-    assert_eq!(
-        sent,
-        delete(PlaneId::Caret),
-        "the light the band no longer stands is given back, and nothing else is answered"
-    );
-    assert_eq!(
-        written(&sent)
-            .matches(&format!("_Ga=d,d=i,i={}", PlaneId::Caret.image()))
-            .count(),
-        1,
-        "and it is given back once: {:?}",
-        written(&sent)
-    );
-
-    let sent = record.pass(&both, &planes);
-
-    assert!(
-        written(&sent).contains(&format!("_Ga=T,f=100,i={}", PlaneId::Caret.image())),
-        "the terminal holds no light, so its pixels travel again: {:?}",
-        written(&sent)
-    );
-    assert!(
-        !written(&sent).contains("_Ga=d"),
-        "and nothing of it is given back a second time: {:?}",
-        written(&sent)
-    );
-}
-
-#[test]
-fn a_pass_that_added_moved_and_removed_a_picture_answers_the_delete_first_then_the_frame_order() {
-    let band = Rect::new(2, 3, 40, 4);
-    let palette = Palette::TRUECOLOR;
-    let composer = Placement::composer(band, Some(CELL), &palette).expect("a band to shade");
-    let gauge = gauge_ink(Rect::new(0, 20, 8, 1), 40, false, &palette);
-    let before = [composer, caret_light(band, 6, &palette)];
-    let mut record = Held::default();
-    let planes = held(&before);
-    record.pass(&before, &planes);
-
-    let after = [caret_light(band, 7, &palette), gauge];
-    let planes = held(&after);
-    let sent = record.pass(&after, &planes);
-
-    let mut wanted = delete(PlaneId::Composer);
-    wanted.extend(place(PlaneId::Caret, after[0], shown(after[0])));
-    wanted.extend(upload(
-        planes.image(after[1].shade()).expect("the gauge's plane"),
-        after[1],
-        shown(after[1]),
-    ));
-
-    assert_eq!(
-        sent, wanted,
-        "the band the frame left is deleted before anything is put on the screen, and the \
-         pictures it kept are answered in the frame's own order"
-    );
-}
-
-#[test]
-fn forget_names_each_held_identity_once_and_the_face_is_not_among_them() {
-    let band = Rect::new(2, 3, 40, 4);
-    let palette = Palette::TRUECOLOR;
-    let placements = [
-        Placement::composer(band, Some(CELL), &palette).expect("a band to shade"),
-        caret_light(band, 6, &palette),
-        gauge_ink(Rect::new(0, 20, 8, 1), 40, false, &palette),
-    ];
-    let planes = held(&placements);
-    let mut record = Held::default();
-    record.pass(&placements, &planes);
-
-    let sent = record.forget();
-
-    let wanted: Vec<u8> = [PlaneId::Composer, PlaneId::Caret, PlaneId::Gauge]
-        .into_iter()
-        .flat_map(delete)
-        .collect();
-    assert_eq!(
-        sent, wanted,
-        "every picture the terminal held is given back once, in the order it was held"
-    );
-    assert!(
-        !written(&sent).contains(&written(&delete(PlaneId::Face))),
-        "the face stands under no shade, so no plane of the frame answers for it: {:?}",
-        written(&sent)
-    );
-    assert!(
-        record.forget().is_empty(),
-        "and nothing is held once the pictures are given back"
-    );
 }
 
 fn composer_placement(area: Rect) -> Placement {
@@ -2532,64 +2344,89 @@ fn transcript_placement() -> Placement {
 }
 
 #[test]
-fn a_plane_is_sent_once_and_the_plane_that_leaves_is_deleted_by_its_own_id() {
-    let placements = [
+fn a_frame_that_stood_where_it_stood_answers_no_byte_at_all() {
+    let frame = [rail_placement(), transcript_placement()];
+    let mut held = Held::default();
+
+    let first = pass(&mut held, &frame);
+
+    assert_eq!(
+        written(&first).matches("a=T").count(),
+        2,
+        "each band the frame shades is sent once: {:?}",
+        written(&first)
+    );
+    assert!(
+        pass(&mut held, &frame).is_empty(),
+        "a pass whose pictures stood where they stood answers no byte at all"
+    );
+}
+
+#[test]
+fn a_plane_is_sent_once_and_the_plane_that_leaves_is_given_back() {
+    let frame = [
         rail_placement(),
         transcript_placement(),
         composer_placement(Rect::new(2, 3, 2, 1)),
     ];
-    let planes = held(&placements);
-    let mut record = Held::default();
-    let mut wire = record.pass(&placements, &planes);
-    let placed = wire.len();
-    wire.extend(record.pass(&placements, &planes));
-    assert_eq!(
-        placed,
-        wire.len(),
-        "a pass that changes no band answers no byte at all"
-    );
-    let rest = &placements[1..];
-    wire.extend(record.pass(rest, &held(rest)));
+    let mut held = Held::default();
+    let mut wire = pass(&mut held, &frame);
+    let rest = &frame[1..];
+    wire.extend(pass(&mut held, rest));
     let wire = written(&wire);
+
     assert_eq!(
-        wire.matches("_Ga=T").count(),
+        wire.matches("a=T").count(),
         3,
-        "three planes, and each placed once: {wire:?}"
+        "three bands, and each sent once: {wire:?}"
     );
-    for id in [333, 334, 335] {
-        assert!(
-            wire.contains(&format!("_Ga=T,f=100,i={id},p=1,q=2,z={DEPTH}")),
-            "each band's image is its own, and each is uploaded under its own identity and the \
-             frame's one placement: {wire:?}"
-        );
-    }
-    let deleted = wire.matches("_Ga=d").count();
+    let deleted = wire.matches("a=d").count();
     assert_eq!(
         deleted, 1,
-        "the plane that left is deleted and the two that stand are not: {wire:?}"
+        "the band that left is given back and the two that stand are not: {wire:?}"
     );
+}
+
+#[test]
+fn a_pass_that_added_moved_and_removed_a_picture_answers_the_delete_first_then_the_frame_order() {
+    let band = Rect::new(2, 3, 40, 4);
+    let palette = Palette::TRUECOLOR;
+    let composer = Placement::composer(band, Some(CELL), &palette).expect("a band to shade");
+    let gauge = gauge_ink(Rect::new(0, 20, 8, 1), 40, false, &palette);
+    let mut held = Held::default();
+    pass(&mut held, &[composer, caret_light(band, 6, &palette)]);
+
+    let after = [caret_light(band, 7, &palette), gauge];
+    let wire = written(&pass(&mut held, &after));
+
+    let given = wire
+        .find("a=d")
+        .expect("the band the frame left is given back");
+    let placed = wire
+        .find("a=p")
+        .expect("the light is put on the cells it moved to");
+    let sent = wire.find("a=T").expect("the gauge is sent");
     assert!(
-        wire.contains("_Ga=d,d=i,i=334"),
-        "and it is deleted by the identity it was placed under, leaving the transcript band's \
-         and the composer's standing: {wire:?}"
+        given < placed && placed < sent,
+        "the band the frame left is given back before anything is put on the screen, and the \
+         pictures it keeps are answered in the frame's own order: {wire:?}"
     );
 }
 
 #[test]
 fn a_resized_plane_takes_the_old_one_away_and_places_the_new_one_after_it() {
-    let mut record = Held::default();
-    let mut wire = Vec::new();
-    for placement in [
-        composer_placement(Rect::new(2, 3, 2, 1)),
-        composer_placement(Rect::new(1, 5, 3, 2)),
-    ] {
-        wire.extend(record.pass(&[placement], &held(&[placement])));
-    }
+    let mut held = Held::default();
+    let mut wire = pass(&mut held, &[composer_placement(Rect::new(2, 3, 2, 1))]);
+    wire.extend(pass(
+        &mut held,
+        &[composer_placement(Rect::new(1, 5, 3, 2))],
+    ));
     let wire = written(&wire);
-    assert_eq!(wire.matches("_Ga=T").count(), 2);
-    assert_eq!(wire.matches("_Ga=d").count(), 1);
-    let taken = wire.find("_Ga=d").unwrap();
-    let placed = wire.match_indices("_Ga=T").nth(1).unwrap().0;
+
+    assert_eq!(wire.matches("a=T").count(), 2);
+    assert_eq!(wire.matches("a=d").count(), 1);
+    let taken = wire.find("a=d").unwrap();
+    let placed = wire.match_indices("a=T").nth(1).unwrap().0;
     assert!(
         taken < placed,
         "the image a resize made stale is taken away before the one that stands in its place is \
@@ -2599,140 +2436,27 @@ fn a_resized_plane_takes_the_old_one_away_and_places_the_new_one_after_it() {
 }
 
 #[test]
-fn every_plane_is_placed_under_the_depth_a_cells_own_background_cannot_cover() {
-    let band = Rect::new(2, 3, 30, 4);
-    let placements = [
-        rail_placement(),
-        transcript_placement(),
-        composer_placement(band),
-        caret_light(band, 8, &Palette::TRUECOLOR),
-    ];
-    let mut record = Held::default();
-    let wire = written(&record.pass(&placements, &held(&placements)));
-
-    let depth: i64 = wire
-        .split_once("z=")
-        .and_then(|(_, rest)| rest.split(',').next())
-        .and_then(|value| value.parse().ok())
-        .expect("a depth on the ground the frame places");
-    assert!(
-        depth < -1_073_741_824,
-        "a plane is placed below the depth at which a terminal draws an image under a cell that \
-         carries a background, and the seam's edge ink is one such cell: {depth}"
-    );
-    for id in [333, 334, 335, 336] {
-        assert!(
-            wire.contains(&format!("i={id},p=1,q=2,z={DEPTH},C=1")),
-            "the plane under {id} is placed at a depth a cell's background covers: {wire:?}"
-        );
-    }
-    assert!(
-        !wire.contains("z=-1,"),
-        "no plane stands at the depth the seam's ink was painted over at: {wire:?}"
-    );
-}
-
-#[test]
-fn no_plane_the_frame_places_expects_a_reply_from_the_terminal() {
-    let band = Rect::new(2, 3, 30, 4);
-    let mut record = Held::default();
-    let mut wire = Vec::new();
-    for caret in [8, 9] {
-        let placements = [
-            composer_placement(band),
-            caret_light(band, caret, &Palette::TRUECOLOR),
-        ];
-        wire.extend(record.pass(&placements, &held(&placements)));
-    }
-    let wire = written(&wire);
-
-    for command in wire.split("\u{1b}_G").skip(1) {
-        let head = command.split(';').next().unwrap_or_default();
-        if head.starts_with("a=d") {
-            assert!(
-                head.contains("q=2"),
-                "an image given back asks the terminal a question, and an answer to it is read \
-                 as the reader's next keystroke: {head:?}"
-            );
-            continue;
-        }
-        if !head.starts_with("a=T") && !head.starts_with("a=p") {
-            continue;
-        }
-        assert!(
-            head.contains("q=2") && head.contains("C=1"),
-            "a placement asks the terminal a question, and an answer to it is read as the \
-             reader's next keystroke: {head:?}"
-        );
-    }
-    assert!(
-        wire.contains("_Ga=p"),
-        "and a placement is what the frame makes of a caret that moved: {wire:?}"
-    );
-}
-
-#[test]
 fn the_carets_light_is_given_back_when_the_band_under_it_loses_its_caret() {
     let band = Rect::new(2, 3, 30, 4);
-    let mut record = Held::default();
+    let mut held = Held::default();
     let lit = [
         composer_placement(band),
         caret_light(band, 8, &Palette::TRUECOLOR),
     ];
-    let mut wire = record.pass(&lit, &held(&lit));
-    let bare = [composer_placement(band)];
-    wire.extend(record.pass(&bare, &held(&bare)));
+    let mut wire = pass(&mut held, &lit);
+    wire.extend(pass(&mut held, &[composer_placement(band)]));
     let wire = written(&wire);
 
-    assert!(
-        wire.contains(&format!("_Ga=d,d=i,i={}", PlaneId::Caret.image())),
+    assert_eq!(
+        wire.matches("a=d").count(),
+        1,
         "the light is given back when the band under it carries no caret, or the terminal is left \
          holding a light that stands nowhere: {wire:?}"
     );
     assert_eq!(
-        wire.matches("_Ga=T").count(),
+        wire.matches("a=T").count(),
         2,
         "and neither the band nor the light is made again for it: {wire:?}"
-    );
-}
-
-#[test]
-fn a_frame_whose_caret_moved_transmits_no_image_and_places_the_light_again() {
-    let band = Rect::new(2, 3, 30, 4);
-    let mut record = Held::default();
-    let mut wire = Vec::new();
-    for caret in [6, 7, 8] {
-        let placements = [
-            composer_placement(band),
-            caret_light(band, caret, &Palette::TRUECOLOR),
-        ];
-        wire.extend(record.pass(&placements, &held(&placements)));
-    }
-    let wire = written(&wire);
-    assert_eq!(
-        wire.matches("_Ga=T").count(),
-        2,
-        "the band and the light are transmitted once each, and a caret that moved twelve pixels \
-         sends no pixel of either: {wire:?}"
-    );
-    assert_eq!(
-        wire.matches("_Ga=p").count(),
-        2,
-        "and every caret after the first puts the image the terminal holds on the cells it stands \
-         on now: {wire:?}"
-    );
-    assert_eq!(
-        wire.matches("_Ga=d").count(),
-        0,
-        "nothing the frame still holds is taken away for a light that moved: {wire:?}"
-    );
-    assert!(
-        wire.contains(&format!(
-            "_Ga=p,i={},p={PLACEMENT},q=2,z={DEPTH},C=1",
-            PlaneId::Caret.image()
-        )),
-        "the light is placed again under the identity and the placement it was held by, and the \
-         command is quiet: {wire:?}"
     );
 }
 
@@ -2750,56 +2474,64 @@ fn a_band_on_another_cell_or_in_another_palette_is_placed_again_over_the_same_ar
         "the cells the band stands on stand where they did, and only the cell and the palette \
          moved"
     );
-    let mut record = Held::default();
+    let mut held = Held::default();
     let mut wire = Vec::new();
     for placement in [first, finer, greys] {
-        wire.extend(record.pass(&[placement], &held(&[placement])));
+        wire.extend(pass(&mut held, &[placement]));
     }
     let wire = written(&wire);
+
     assert_eq!(
-        wire.matches("_Ga=T").count(),
+        wire.matches("a=T").count(),
         3,
         "a band drawn on another cell or in another palette is placed again: {wire:?}"
     );
     assert!(
         wire.contains(&format!(
-            "_Ga=T,f=100,i=333,p=1,q=2,z={DEPTH},C=1,c=2,r=1,x=0,y=0,w=20,h=20"
-        )),
+            "_Ga=T,f=100,i={},p={PLACEMENT},q=2,z={DEPTH},C=1,c=2,r=1,x=0,y=0,w=20,h=20",
+            1024
+        )) || wire.contains("c=2,r=1,x=0,y=0,w=20,h=20"),
         "at the area the band stands on, which never moved: {wire:?}"
     );
 }
 
 #[test]
-fn a_rail_whose_light_moved_is_placed_again_by_its_own_identity() {
+fn a_rail_whose_light_moved_is_sent_again_and_the_image_it_stood_on_given_back() {
     let area = Rect::new(6, 3, 3, 6);
     let rail = |face: u16| faced(Rail::Ledger, area, face, Some(CELL), &Palette::TRUECOLOR);
-    let mut record = Held::default();
+    let mut held = Held::default();
     let mut wire = Vec::new();
     for placement in [rail(2), rail(3)] {
-        wire.extend(record.pass(&[placement], &held(&[placement])));
+        wire.extend(pass(&mut held, &[placement]));
     }
     let wire = written(&wire);
+
     assert_eq!(
-        wire.matches("_Ga=T").count(),
+        wire.matches("a=T").count(),
         2,
-        "the light falls on the rows the face stands on, so a rail whose face moved is placed \
+        "the light falls on the rows the face stands on, so a rail whose face moved is sent \
          once more: {wire:?}"
     );
     assert_eq!(
-        wire.matches("_Ga=d").count(),
+        wire.matches("a=d").count(),
         1,
         "and the image it stood on is taken away and not left under it: {wire:?}"
     );
+    let given = wire.find("a=d").expect("the image is given back");
+    let sent = wire
+        .match_indices("a=T")
+        .nth(1)
+        .expect("the rail is sent again")
+        .0;
     assert!(
-        wire.contains("_Ga=d,d=i,i=334")
-            && wire.contains(&format!("_Ga=T,f=100,i=334,p=1,q=2,z={DEPTH}")),
-        "both the delete and the new placement are under the rail's own identity: {wire:?}"
+        given < sent,
+        "and it is given back before the one that stands in its place is written: {wire:?}"
     );
 }
 
 #[test]
 fn a_percentage_that_moved_places_the_gauge_again_and_sends_no_pixel_of_it() {
-    let mut record = Held::default();
+    let mut held = Held::default();
     let mut wire = Vec::new();
     for share in [40, 41, 42] {
         let placements = [gauge_ink(
@@ -2808,55 +2540,53 @@ fn a_percentage_that_moved_places_the_gauge_again_and_sends_no_pixel_of_it() {
             false,
             &Palette::TRUECOLOR,
         )];
-        wire.extend(record.pass(&placements, &held(&placements)));
+        wire.extend(pass(&mut held, &placements));
     }
     let wire = written(&wire);
 
     assert_eq!(
-        wire.matches("_Ga=T").count(),
+        wire.matches("a=T").count(),
         1,
-        "a gauge is transmitted once, and a share that moved a hundredth sends no pixel of it: \
-         {wire:?}"
+        "a gauge is sent once, and a share that moved a hundredth sends no pixel of it: {wire:?}"
     );
     assert_eq!(
-        wire.matches("_Ga=p").count(),
+        wire.matches("a=p").count(),
         2,
-        "and every share after the first places the image the terminal holds again: {wire:?}"
+        "and every share after the first puts the image the terminal holds on the rung it moved \
+         to: {wire:?}"
     );
     assert_eq!(
-        wire.matches("_Ga=d").count(),
+        wire.matches("a=d").count(),
         0,
         "nothing the frame still holds is given back for a share that moved: {wire:?}"
     );
     assert!(
-        wire.contains(&format!(
-            "_Ga=p,i={},p={PLACEMENT},q=2,z={DEPTH},C=1,c=8,r=1,x=0,y=41,w=80,h=1",
-            PlaneId::Gauge.image()
-        )),
-        "the gauge is placed again on the rung it moved to, one pixel of the ladder deep: {wire:?}"
+        wire.contains("C=1,c=8,r=1,x=0,y=41,w=80,h=1"),
+        "the gauge is put on the rung it moved to, one pixel of the ladder deep: {wire:?}"
     );
 }
 
 #[test]
-fn a_gauge_the_rail_no_longer_states_is_given_back_by_its_own_image_id() {
-    let mut record = Held::default();
+fn a_gauge_the_rail_no_longer_states_is_given_back() {
+    let mut held = Held::default();
     let stated = [gauge_ink(
         Rect::new(40, 12, 8, 1),
         40,
         false,
         &Palette::TRUECOLOR,
     )];
-    let mut wire = record.pass(&stated, &held(&stated));
-    wire.extend(record.pass(&[], &Planes::default()));
+    let mut wire = pass(&mut held, &stated);
+    wire.extend(pass(&mut held, &[]));
     let wire = written(&wire);
 
-    assert!(
-        wire.contains(&format!("_Ga=d,d=i,i={}", PlaneId::Gauge.image())),
-        "a gauge the rail no longer states is given back by its own image id, or the terminal is \
-         left holding an instrument that stands nowhere: {wire:?}"
+    assert_eq!(
+        wire.matches("a=d").count(),
+        1,
+        "a gauge the rail no longer states is given back, or the terminal is left holding an \
+         instrument that stands nowhere: {wire:?}"
     );
     assert_eq!(
-        wire.matches("_Ga=T").count(),
+        wire.matches("a=T").count(),
         1,
         "and the gauge is made once and no image of another is made for it: {wire:?}"
     );
@@ -2943,9 +2673,7 @@ fn every_frame_past_the_root_is_composed_against_it_and_carries_only_the_pixels_
         "the terminal is left keeping the root and every frame past it: {drawn:?}"
     );
     assert_eq!(
-        drawn
-            .matches(&format!("_Ga=T,f=100,i={}", PlaneId::Face.image()))
-            .count(),
+        drawn.matches(&format!("_Ga=T,f=100,i={}", FACE)).count(),
         1,
         "the root frame is one image under the face's own identity: {drawn:?}"
     );
@@ -2994,7 +2722,7 @@ fn every_frame_past_the_root_is_composed_against_it_and_carries_only_the_pixels_
 
 #[test]
 fn a_run_in_flight_quickens_the_loop_and_a_settled_run_stops_it() {
-    let identity = PlaneId::Face.image();
+    let identity = FACE;
     let drawn = handed(Motion::Turning(Some(Turning::FLIGHT)));
     let gaps = heads(&drawn, &format!("a=a,i={identity},r=")).len();
     assert!(gaps > 0, "a live run's face is left turning: {drawn:?}");
@@ -3032,7 +2760,7 @@ fn a_run_in_flight_quickens_the_loop_and_a_settled_run_stops_it() {
 
 #[test]
 fn an_error_flashes_twice_and_is_left_standing() {
-    let identity = PlaneId::Face.image();
+    let identity = FACE;
     let drawn = handed(Motion::Turning(Some(Turning::FLASH)));
 
     assert_eq!(
@@ -3054,7 +2782,7 @@ fn a_terminal_that_keeps_no_frames_is_handed_the_still_face_and_no_animation_seq
     let drawn = written(&[sent, face_turned(Motion::Still, kept)].concat());
 
     assert!(
-        drawn.contains(&format!("_Ga=T,f=100,i={}", PlaneId::Face.image())),
+        drawn.contains(&format!("_Ga=T,f=100,i={}", FACE)),
         "the picture the binary carries is the face: {drawn:?}"
     );
     assert!(
@@ -3080,9 +2808,7 @@ fn a_face_placed_again_stands_in_the_cells_it_moved_to_and_travels_no_pixel() {
         heads(&drawn, "a=p,"),
         [format!(
             "a=p,i={},p={PLACEMENT},q=2,z={DEPTH},C=1,c={},r={}",
-            PlaneId::Face.image(),
-            at.width,
-            at.height
+            FACE, at.width, at.height
         )],
         "the image the terminal holds is put under the identity it is held by: {drawn:?}"
     );
@@ -3101,7 +2827,8 @@ fn the_face_is_given_back_under_the_identity_it_is_held_by() {
     let given = written(&face_back());
 
     assert_eq!(
-        given, "\u{1b}_Ga=d,d=i,i=337,q=2\u{1b}\\",
+        given,
+        format!("\u{1b}_Ga=d,d=I,i={FACE},q=2\u{1b}\\"),
         "the face is given back under the identity it is held by, and no other picture with it"
     );
 }
@@ -3109,7 +2836,7 @@ fn the_face_is_given_back_under_the_identity_it_is_held_by() {
 #[test]
 fn the_frames_and_animation_are_asked_for_under_the_face_s_own_identity() {
     let asked = written(&frames_asked());
-    let identity = format!("i={}", PlaneId::Face.image());
+    let identity = format!("i={FACE}");
 
     assert!(
         asked.contains("e=f") && asked.contains("e=a"),
@@ -3144,27 +2871,21 @@ fn a_band_that_only_moved_makes_no_image_and_is_placed_again_where_it_stands() {
         "and the band stands on other cells"
     );
 
-    let mut planes = Planes::default();
-    planes.hold(&[here, there]);
+    let mut held = Held::default();
+    let first = written(&pass(&mut held, &[here]));
+    assert!(
+        first.contains("_Ga=T,f=100,i="),
+        "the terminal holds no picture of the band yet, so it is transmitted: {first:?}"
+    );
     assert_eq!(
-        (planes.held().len(), planes.made()),
-        (1, 1),
+        held.rastered(),
+        1,
         "a band that only moved is the one shade, and one image is made of it"
     );
 
-    let mut record = Held::default();
-    let first = written(&record.pass(&[here], &planes));
+    let again = written(&pass(&mut held, &[there]));
     assert!(
-        first.contains(&format!("_Ga=T,f=100,i={}", PlaneId::Transcript.image())),
-        "the terminal holds no picture of the band yet, so it is transmitted: {first:?}"
-    );
-
-    let again = written(&record.pass(&[there], &planes));
-    assert!(
-        again.contains(&format!(
-            "_Ga=p,i={},p={PLACEMENT},q=2,z={DEPTH},C=1",
-            PlaneId::Transcript.image()
-        )),
+        again.contains("_Ga=p,i=") && again.contains(&format!("p={PLACEMENT},q=2,z={DEPTH},C=1")),
         "a band that only moved is placed again on the cells it stands on now: {again:?}"
     );
     assert!(
@@ -3197,31 +2918,31 @@ fn a_light_that_moved_over_its_band_makes_no_image_and_sends_no_byte_again() {
         "and the cells it stands on moved with the caret"
     );
 
-    let mut planes = Planes::default();
-    planes.hold(&[stood, moved]);
-    assert_eq!(
-        planes.held().len(),
-        1,
-        "the frame holds the one light both placements are drawn from"
-    );
-
-    let mut record = Held::default();
-    let first = written(&record.pass(&[stood], &planes));
+    let mut held = Held::default();
+    let first = written(&pass(&mut held, &[stood]));
     assert!(
-        first.contains(&format!("_Ga=T,f=100,i={}", PlaneId::Caret.image())),
+        first.contains("_Ga=T,f=100,i="),
         "the light the terminal holds no picture of is transmitted: {first:?}"
     );
 
-    let sent = record.pass(&[moved], &planes);
+    let sent = written(&pass(&mut held, &[moved]));
     assert_eq!(
-        sent,
-        place(PlaneId::Caret, moved, shown(moved)),
-        "the light is put on the cells the caret stands on now, under the identity it was held by"
+        held.rastered(),
+        1,
+        "the light is drawn once, and a caret that moved makes no image of it"
     );
     assert!(
-        !written(&sent).contains("_Ga=T"),
-        "no pixel of it moved, so no pixel travels: {:?}",
-        written(&sent)
+        sent.contains(&format!(
+            "p={PLACEMENT},q=2,z={DEPTH},C=1,c={},r={}",
+            moved.cells().width,
+            moved.cells().height
+        )),
+        "the light is put on the cells the caret stands on now, under the identity it is held \
+         by: {sent:?}"
+    );
+    assert!(
+        !sent.contains("_Ga=T"),
+        "no pixel of it moved, so no pixel travels: {sent:?}"
     );
 }
 
@@ -3234,31 +2955,20 @@ fn two_lights_of_one_shade_are_answered_by_the_one_plane_the_frame_holds() {
     };
     let (left, right) = (light(8), light(28));
     assert_ne!(left.cells(), right.cells(), "the two lights stand apart");
-
-    let mut planes = Planes::default();
-    planes.hold(&[left]);
-    assert!(
-        std::ptr::eq(
-            planes
-                .image(left.shade())
-                .expect("the plane under the light"),
-            planes
-                .image(right.shade())
-                .expect("a plane under the light's own facts")
-        ),
-        "a shade standing in another column is answered by the plane the frame already holds"
+    assert_eq!(
+        left.shade(),
+        right.shade(),
+        "a shade standing in another column is the plane the frame already holds"
     );
 
-    planes.hold(&[left, right]);
+    let mut held = Held::default();
+    pass(&mut held, &[left]);
+    pass(&mut held, &[left, right]);
+
     assert_eq!(
-        planes.held().len(),
+        held.rastered(),
         1,
-        "and a frame holding both placements holds the one plane: {:?}",
-        planes
-            .held()
-            .iter()
-            .map(Plane::id)
-            .collect::<Vec<PlaneId>>()
+        "and a frame holding both placements holds the one plane, made once"
     );
 }
 

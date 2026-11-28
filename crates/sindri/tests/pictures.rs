@@ -12,6 +12,7 @@ use sindri::composer::Outcome;
 use sindri::face;
 use sindri::facts;
 use sindri::graphics::{Ceiling, CellSize};
+use sindri::held::Held;
 use sindri::ledger::{Boot, Ctx, Facts, Rail};
 use sindri::mark::Cell;
 use sindri::markdown;
@@ -1642,7 +1643,7 @@ fn a_picture_ground_follows_the_band_and_leaves_words_intact() {
     view.paste("forge");
     let frame = frame::painted(&mut view, 80, 24);
     let band = frame.told().layout().expect("a laid out frame").composer;
-    let ground = composer_plane(&view);
+    let ground = composer_plane(&frame);
     assert_eq!(placement_of(&frame, PlaneId::Composer).cells(), band);
     assert_eq!(
         ground.pixels().dimensions(),
@@ -1716,7 +1717,7 @@ fn no_pixel_of_the_composers_band_is_a_blend_of_the_two_tones_it_closes_through(
     let painted = frame::painted(&mut view, 80, 24);
     let palette = *painted.palette();
     let shade = shade_of(&painted, PlaneId::Composer);
-    let ground = composer_plane(&view);
+    let ground = composer_plane(&painted);
     let down = cell().height();
     let (prompt, rail) = (
         channels(palette.band(Band::Prompt)).expect("the prompt's band in pixels"),
@@ -1761,7 +1762,7 @@ fn the_frame_a_launch_opens_on_stands_on_the_bands_own_pixel_ground() {
     let mut view = splash(true);
     let frame = frame::painted(&mut view, 120, 40);
     let band = frame.told().layout().expect("a laid out frame").composer;
-    let ground = composer_plane(&view);
+    let ground = composer_plane(&frame);
     assert_eq!(
         placement_of(&frame, PlaneId::Composer).cells(),
         band,
@@ -1804,7 +1805,7 @@ fn a_256_colour_palette_draws_the_bands_ground_in_its_own_greys() {
         Palette::ANSI,
         "a terminal that names no twenty-four-bit colour draws the design in its greys"
     );
-    let ground = composer_plane(&view);
+    let ground = composer_plane(&frame);
     let (width, height) = ground.pixels().dimensions();
     let well = channels(palette.band(Band::Well)).expect("the band's well in pixels");
     let shade = shade_of(&frame, PlaneId::Composer);
@@ -1874,7 +1875,7 @@ fn a_truecolour_frames_band_is_drawn_in_the_two_tones_the_palette_gives_it() {
     let mut view = frame(caps::at(cell()), &workspace, "hello");
     let frame = frame::painted(&mut view, 80, 24);
     let band = frame.told().layout().expect("a laid out frame").composer;
-    let ground = composer_plane(&view);
+    let ground = composer_plane(&frame);
     let (width, height) = ground.pixels().dimensions();
     assert_eq!(
         (width, height),
@@ -1919,7 +1920,7 @@ fn the_bands_ground_is_the_shade_sampled_row_by_row_from_the_prompt_band_to_the_
     let frame = frame::painted(&mut view, 80, 24);
     let palette = *frame.palette();
     let band = frame.told().layout().expect("a laid out frame").composer;
-    let ground = composer_plane(&view);
+    let ground = composer_plane(&frame);
     let (width, height) = ground.pixels().dimensions();
     let column = width - 1;
     let shade = shade_of(&frame, PlaneId::Composer);
@@ -1961,7 +1962,7 @@ fn the_bands_head_row_is_the_frames_seam_claimed_over_its_plane() {
     let frame = frame::painted(&mut view, 80, 24);
     let palette = *frame.palette();
     let band = frame.told().layout().expect("a laid out frame").composer;
-    let ground = composer_plane(&view);
+    let ground = composer_plane(&frame);
     assert_eq!(
         placement_of(&frame, PlaneId::Composer).cells(),
         band,
@@ -1978,7 +1979,7 @@ fn the_bands_head_row_is_the_frames_seam_claimed_over_its_plane() {
             tone[channel]
         );
     }
-    let spent = middle_of(ground, 0);
+    let spent = middle_of(&ground, 0);
     for channel in 0..3 {
         assert!(
             spent[channel].abs_diff(tone[channel]) <= 1,
@@ -2038,7 +2039,7 @@ fn a_rails_band_is_a_plane_of_its_own_beside_the_composers() {
          beside the transcript band's and the composer's, each under \
          its own identity"
     );
-    let band = plane_of(&view, PlaneId::Rail);
+    let band = plane_of(&frame, PlaneId::Rail);
     assert_eq!(
         placement_of(&frame, PlaneId::Rail).cells(),
         rail,
@@ -2103,7 +2104,7 @@ fn a_frames_rail_stands_its_gauge_on_the_row_the_ctx_fact_is_stated_on() {
         .expect("a rail")
         .1;
     let at = placement_of(&frame, PlaneId::Gauge);
-    let plane = plane_of(&view, PlaneId::Gauge);
+    let plane = plane_of(&frame, PlaneId::Gauge);
     let stated: Vec<u16> = (rail.area.y..rail.area.bottom())
         .filter(|y| {
             rail_row(frame.cells(), rail.area, *y)
@@ -2196,7 +2197,7 @@ fn a_frames_three_bands_are_three_planes_of_their_own() {
          identity, in the order it paints them"
     );
     for (id, area) in bands {
-        let plane = plane_of(&view, id);
+        let plane = plane_of(&frame, id);
         assert_eq!(
             placement_of(&frame, id).cells(),
             area,
@@ -2213,7 +2214,7 @@ fn a_frames_three_bands_are_three_planes_of_their_own() {
     }
 
     let well = channels(palette.band(Band::Well)).expect("a band in pixels");
-    let band = plane_of(&view, PlaneId::Transcript);
+    let band = plane_of(&frame, PlaneId::Transcript);
     let (width, height) = band.pixels().dimensions();
     for y in 0..height {
         for x in 0..width {
@@ -2229,7 +2230,7 @@ fn a_frames_three_bands_are_three_planes_of_their_own() {
 
     let tone = channels(palette.band(Band::Rail)).expect("a band in pixels");
     let peak = palette.peak(Band::Rail);
-    let band = plane_of(&view, PlaneId::Rail);
+    let band = plane_of(&frame, PlaneId::Rail);
     let (across, down) = (cell().width(), cell().height());
     let lit = |column: u32, row: u32| {
         let pixel = band
@@ -2321,11 +2322,11 @@ fn every_ink_a_frame_draws_keeps_its_floor_on_the_pixel_its_cell_stands_on() {
     // Each plane is read through the cells it stands on and the rect of itself it shows there, so
     // the light the caret casts and the hundredth an instrument is cropped to answer for their own
     // pixels and not for a band's.
-    let planes: Vec<(Placement, &Plane)> = frame
+    let planes: Vec<(Placement, Plane)> = frame
         .told()
         .placements()
         .iter()
-        .map(|placement| (*placement, plane_of(&view, placement.shade().id())))
+        .map(|placement| (*placement, plane_of(&frame, placement.shade().id())))
         .collect();
     let mut read = 0;
     let mut lit = 0;
@@ -2351,7 +2352,7 @@ fn every_ink_a_frame_draws_keeps_its_floor_on_the_pixel_its_cell_stands_on() {
             let pixel = plane.pixels().get_pixel(pixel_x, pixel_y);
             let under = [pixel[0], pixel[1], pixel[2]];
             let kept = ratio(colour, under);
-            let rung = channels(shade_of(&frame, plane.id()).row(row))
+            let rung = channels(shade_of(&frame, at.shade().id()).row(row))
                 .expect("the band's own row in pixels");
             read += 1;
             lit += usize::from(under != rung);
@@ -2524,14 +2525,17 @@ fn a_pass_that_shades_the_same_bands_makes_no_band_image() {
     let (_root, workspace) = workspace(10, 20);
     let mut view = frame(caps::at(cell()), &workspace, "hello");
     let first = frame::painted(&mut view, 80, 24);
-    let made = view.planes().made();
+    let mut held = Held::default();
+    stood(&mut held, first.told().placements());
+    let made = held.rastered();
     assert!(
         made > 0,
         "the first pass makes the images its bands stand on"
     );
     let again = frame::painted(&mut view, 80, 24);
+    stood(&mut held, again.told().placements());
     assert_eq!(
-        view.planes().made(),
+        held.rastered(),
         made,
         "a pass that shades the same bands makes no band image"
     );
@@ -2550,7 +2554,9 @@ fn moving_the_caret_keeps_the_composer_planes_unchanged_without_a_glow() {
     let mut view = frame(caps::at(cell()), &workspace, "hello");
     view.paste("forge");
     let first = frame::painted(&mut view, 80, 24);
-    let made = view.planes().made();
+    let mut held = Held::default();
+    stood(&mut held, first.told().placements());
+    let made = held.rastered();
     assert!(
         first
             .told()
@@ -2561,7 +2567,11 @@ fn moving_the_caret_keeps_the_composer_planes_unchanged_without_a_glow() {
     view.paste(" more");
     let again = frame::painted(&mut view, 80, 24);
     assert_ne!(first.caret(), again.caret());
-    assert_eq!(view.planes().made(), made);
+    assert!(
+        stood(&mut held, again.told().placements()).is_empty(),
+        "a caret that moved sends no byte of the band it stands on"
+    );
+    assert_eq!(held.rastered(), made);
     assert_eq!(first.told().placements(), again.told().placements());
 }
 
@@ -2569,11 +2579,14 @@ fn moving_the_caret_keeps_the_composer_planes_unchanged_without_a_glow() {
 fn a_window_whose_cell_changed_is_drawn_at_the_cell_it_now_reports() {
     let (_root, workspace) = workspace(400, 200);
     let mut view = frame(caps::at(cell()), &workspace, "![a purple field](shot.png)");
-    frame::painted(&mut view, SCREEN.0, SCREEN.1);
-    let made = view.planes().made();
+    let mut held = Held::default();
+    let first = frame::painted(&mut view, SCREEN.0, SCREEN.1);
+    stood(&mut held, first.told().placements());
+    let made = held.rastered();
 
     view.celled(Some(CellSize::new(20, 40)));
     let crossed = frame::painted(&mut view, SCREEN.0, SCREEN.1);
+    stood(&mut held, crossed.told().placements());
 
     assert_eq!(
         view.capabilities().cell(),
@@ -2591,12 +2604,12 @@ fn a_window_whose_cell_changed_is_drawn_at_the_cell_it_now_reports() {
         "and the terminal, holding the old raster, is sent the new one"
     );
     assert!(
-        view.planes().made() > made,
+        held.rastered() > made,
         "and the bands' images are made again at the new cell: {made} images before the pass"
     );
     let band = crossed.told().layout().expect("a laid out frame").composer;
     assert_eq!(
-        composer_plane(&view).pixels().dimensions(),
+        composer_plane(&crossed).pixels().dimensions(),
         (u32::from(band.width) * 20, u32::from(band.height) * 40),
         "the composer's plane is drawn at the pixels of the cell the window now has"
     );
@@ -2607,10 +2620,13 @@ fn a_window_whose_cell_stood_is_drawn_as_it_was_with_no_header_and_no_band_image
     let (_root, workspace) = workspace(400, 200);
     let mut view = frame(caps::at(cell()), &workspace, "![a purple field](shot.png)");
     let before = frame::painted(&mut view, SCREEN.0, SCREEN.1);
-    let made = view.planes().made();
+    let mut held = Held::default();
+    stood(&mut held, before.told().placements());
+    let made = held.rastered();
 
     view.celled(Some(cell()));
     let kept = frame::painted(&mut view, SCREEN.0, SCREEN.1);
+    stood(&mut held, kept.told().placements());
 
     assert_eq!(
         view.capabilities().pictures().rasterises("shot.png"),
@@ -2623,7 +2639,7 @@ fn a_window_whose_cell_stood_is_drawn_as_it_was_with_no_header_and_no_band_image
         "and sends the terminal no header it already holds"
     );
     assert_eq!(
-        view.planes().made(),
+        held.rastered(),
         made,
         "and makes no band image whose shading stood"
     );
@@ -2638,11 +2654,14 @@ fn a_window_whose_cell_stood_is_drawn_as_it_was_with_no_header_and_no_band_image
 fn a_terminal_that_reports_no_pixels_keeps_the_cell_it_was_given() {
     let (_root, workspace) = workspace(400, 200);
     let mut view = frame(caps::at(cell()), &workspace, "![a purple field](shot.png)");
-    frame::painted(&mut view, SCREEN.0, SCREEN.1);
-    let made = view.planes().made();
+    let first = frame::painted(&mut view, SCREEN.0, SCREEN.1);
+    let mut held = Held::default();
+    stood(&mut held, first.told().placements());
+    let made = held.rastered();
 
     view.celled(None);
     let again = frame::painted(&mut view, SCREEN.0, SCREEN.1);
+    stood(&mut held, again.told().placements());
 
     assert_eq!(
         view.capabilities().cell(),
@@ -2659,7 +2678,7 @@ fn a_terminal_that_reports_no_pixels_keeps_the_cell_it_was_given() {
         0,
         "and sends no header"
     );
-    assert_eq!(view.planes().made(), made, "and makes no band image");
+    assert_eq!(held.rastered(), made, "and makes no band image");
 }
 
 #[test]
@@ -2667,10 +2686,13 @@ fn a_pass_drawn_at_a_new_size_makes_the_bands_images_again() {
     let (_root, workspace) = workspace(10, 20);
     let mut view = frame(caps::at(cell()), &workspace, "hello");
     let small = frame::painted(&mut view, 80, 24);
-    let made = view.planes().made();
+    let mut held = Held::default();
+    stood(&mut held, small.told().placements());
+    let made = held.rastered();
     let large = frame::painted(&mut view, 120, 40);
+    stood(&mut held, large.told().placements());
     assert!(
-        view.planes().made() > made,
+        held.rastered() > made,
         "a pass drawn at a new size makes the bands' images again: {made} images before it"
     );
     assert_ne!(
@@ -2689,41 +2711,44 @@ fn a_frame_whose_marker_has_stepped_makes_no_band_image() {
     let mut view = frame(caps::at(cell()), &workspace, "hello");
     view.handed(view.facts().clone().pulsed(Some(Pulse::live(0))));
     let turned = frame::painted(&mut view, 80, 24);
-    let made = view.planes().made();
+    let mut held = Held::default();
+    stood(&mut held, turned.told().placements());
+    let made = held.rastered();
     view.handed(view.facts().clone().pulsed(Some(Pulse::live(80))));
     let stepped = frame::painted(&mut view, 80, 24);
+    stood(&mut held, stepped.told().placements());
     assert_ne!(
         turned.words(),
         stepped.words(),
         "the marker turned between the two passes"
     );
     assert_eq!(
-        view.planes().made(),
+        held.rastered(),
         made,
         "a frame whose marker has stepped makes no band image"
     );
 }
 
-fn plane_of(view: &View, id: PlaneId) -> &Plane {
-    view.planes()
-        .held()
-        .iter()
-        .find(|plane| plane.id() == id)
-        .unwrap_or_else(|| {
-            panic!(
-                "the frame holds no image under {id:?}, and a terminal that places pictures is \
-             handed its bands' shading from every paint: {:?}",
-                view.planes()
-                    .held()
-                    .iter()
-                    .map(Plane::id)
-                    .collect::<Vec<PlaneId>>()
-            )
-        })
+fn plane_of(drawn: &frame::Frame, id: PlaneId) -> Plane {
+    Plane::draw(*placement_of(drawn, id).shade()).unwrap_or_else(|| {
+        panic!(
+            "the frame draws no picture under {id:?}, and a terminal that places pictures is \
+             handed its bands' shading from every paint"
+        )
+    })
 }
 
-fn composer_plane(view: &View) -> &Plane {
-    plane_of(view, PlaneId::Composer)
+fn composer_plane(drawn: &frame::Frame) -> Plane {
+    plane_of(drawn, PlaneId::Composer)
+}
+
+/// One pass of a frame: every picture it draws stood through the terminal's account of them, and
+/// the bytes it is written for them.
+fn stood(held: &mut Held<Shade>, placements: &[Placement]) -> Vec<u8> {
+    for at in placements {
+        at.stand(held);
+    }
+    held.pass()
 }
 
 fn placement_of(drawn: &frame::Frame, id: PlaneId) -> Placement {
