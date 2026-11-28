@@ -575,6 +575,7 @@ fn painted_shape(facts: &Facts, shape: Shape, area: Rect, marker: Option<&Pulse>
     draw(
         &rows(facts, shape, area, marker),
         area,
+        false,
         &mut buffer,
         &palette,
     );
@@ -629,15 +630,6 @@ fn the_rail_s_first_row_says_the_run_is_running_and_steps_with_the_marker() {
     );
 }
 
-fn label_span(at: u16, words: &str) -> Span {
-    Span {
-        at,
-        words: words.to_owned(),
-        ink: Ink::Dim,
-        big: Big::Label,
-    }
-}
-
 fn word_span(at: u16, words: &str, ink: Ink) -> Span {
     Span {
         at,
@@ -648,31 +640,29 @@ fn word_span(at: u16, words: &str, ink: Ink) -> Span {
 }
 
 #[test]
-fn a_live_run_states_its_word_where_it_opens_past_the_marker_glyph() {
+fn a_live_run_lays_its_word_past_the_marker_glyph() {
     let area = band(COLUMNS, 19);
-    let big = |marker: Option<&Pulse>| {
+    let laid = |marker: Option<&Pulse>| {
         rows(&live(), Shape::Ledger, area, marker)
             .into_iter()
             .next()
             .expect("the rail's first row")
-            .big()
-            .to_vec()
+    };
+    let covers = |marker: Option<&Pulse>, column: u16| {
+        let row = laid(marker);
+        row.runs()
+            .iter()
+            .find(|run| run.words() == "running")
+            .unwrap_or_else(|| panic!("the state's row lays no word: {:?}", row.runs()))
+            .covers(column)
     };
 
-    assert_eq!(
-        big(Some(&Pulse::live(0))),
-        [
-            label_span(0, "state"),
-            word_span(FIELD + 2, "running", Ink::Accent)
-        ],
+    assert!(
+        !covers(Some(&Pulse::live(0)), FIELD) && covers(Some(&Pulse::live(0)), FIELD + 2),
         "the word opens past the glyph and the space the row draws in front of it"
     );
-    assert_eq!(
-        big(None),
-        [
-            label_span(0, "state"),
-            word_span(FIELD, "running", Ink::Accent)
-        ],
+    assert!(
+        covers(None, FIELD),
         "and a row handed no marker draws nothing in front of its word to open past"
     );
 }
@@ -690,7 +680,7 @@ fn a_stopped_run_s_row_is_the_stop_s_own_word_under_the_mark_that_stop_earns() {
             state: Some(RunState::Stopped(stop.clone())),
             ..frame()
         };
-        let area = band(COLUMNS, 19);
+        let area = band(COLUMNS + 8, 19);
         let value = format!("{glyph} {}", stop.word());
 
         assert_eq!(
@@ -709,13 +699,24 @@ fn a_stopped_run_s_row_is_the_stop_s_own_word_under_the_mark_that_stop_earns() {
             Some(ink),
             "and the mark is read in the ink that stop earns"
         );
+        let row = rows(&facts, Shape::Ledger, area, None)
+            .into_iter()
+            .next()
+            .expect("the rail's first row");
+        let run = row
+            .runs()
+            .iter()
+            .find(|run| run.words() == stop.word())
+            .unwrap_or_else(|| panic!("the row lays no {:?} run: {:?}", stop.word(), row.runs()));
         assert_eq!(
-            rows(&facts, Shape::Ledger, area, None)[0].big(),
-            [
-                label_span(0, "state"),
-                word_span(FIELD + 2, stop.word(), ink)
-            ],
-            "and the row states that word big, opening past the mark and the space in front of it"
+            run.scale(),
+            2,
+            "and the row lays that word big, past the mark and the space in front of it: {:?}",
+            run
+        );
+        assert!(
+            !run.covers(FIELD) && run.covers(FIELD + 2),
+            "the word opens past the mark and no cell of it lands over the label"
         );
     }
 }
@@ -914,6 +915,7 @@ fn painted(facts: &Facts, area: Rect) -> Buffer {
     draw(
         &rows(facts, Shape::Screen, area, None),
         area,
+        false,
         &mut buffer,
         &palette,
     );
@@ -1158,7 +1160,7 @@ fn a_band_s_rows_are_drawn_at_the_origin_it_is_handed() {
     let palette = Palette::TRUECOLOR;
     let mut buffer = Buffer::empty(area);
 
-    draw(&laid, at, &mut buffer, &palette);
+    draw(&laid, at, false, &mut buffer, &palette);
 
     assert_eq!(
         (laid[0].y(), laid[0].parts()[0].0),
@@ -1194,7 +1196,7 @@ fn the_door_draws_no_row_past_the_rows_the_band_gives_it() {
     let palette = Palette::TRUECOLOR;
     let mut buffer = Buffer::empty(area);
 
-    draw(&laid, band(81, 1), &mut buffer, &palette);
+    draw(&laid, band(81, 1), false, &mut buffer, &palette);
 
     assert_eq!(
         glyphs(&buffer, 0).trim_end(),
@@ -2259,45 +2261,36 @@ fn a_row_states_the_kind_of_the_fact_it_lays_and_the_air_between_blocks_states_n
     );
 }
 
+fn run_of<'a>(row: &'a Row, words: &str) -> &'a Sized {
+    row.runs()
+        .iter()
+        .find(|run| run.words() == words)
+        .unwrap_or_else(|| panic!("the row lays no {words:?} run: {:?}", row.runs()))
+}
+
 #[test]
-fn a_row_states_the_label_it_sets_big() {
+fn a_row_lays_its_label_as_a_quarter_cell_wide_run() {
     let laid = rows(&frame(), Shape::Ledger, band(COLUMNS, 19), None);
     let model = laid
         .iter()
         .find(|row| row.kind() == Some(Kind::Model))
         .expect("the rail lays the model under its label");
 
+    let label = run_of(model, "model");
     assert_eq!(
-        model.big(),
-        [Span {
-            at: 0,
-            words: String::from("model"),
-            ink: Ink::Dim,
-            big: Big::Label,
-        }],
-        "the model's row states its label as a span: it opens on the rail's first column, says \
-         the label, is inked dim and is a label"
+        (label.scale(), label.fraction()),
+        (1, Some((3, 4, 2, 0))),
+        "the model's row lays its label three quarters of a cell wide: one recipe turns a span \
+         into the run the terminal sizes"
     );
-    for row in &laid {
-        for (at, part) in row.parts() {
-            let Part::Run(text, Ink::Dim) = part else {
-                continue;
-            };
-            assert!(
-                row.big().contains(&Span {
-                    at: *at,
-                    words: text.trim_end().to_owned(),
-                    ink: Ink::Dim,
-                    big: Big::Label,
-                }),
-                "every label a ledger row sets dim is a span that row states: {row:?}"
-            );
-        }
-    }
+    assert!(
+        label.covers(0),
+        "and it opens on the rail's first column, where the label is drawn"
+    );
 }
 
 #[test]
-fn a_fact_with_no_label_states_no_span_of_its_own() {
+fn a_fact_with_no_label_lays_no_run_of_its_own() {
     let row = ledger_row(band(COLUMNS, 1), &Fact::bare(Kind::Skills, "bash"));
 
     assert_eq!(
@@ -2306,31 +2299,26 @@ fn a_fact_with_no_label_states_no_span_of_its_own() {
         "a bare fact opens on the row with no field before it"
     );
     assert!(
-        row.big().is_empty(),
-        "a fact with no label states no span: there is no label to set big"
+        row.runs().is_empty(),
+        "a fact with no label states no span, so its row lays no run"
     );
 }
 
 #[test]
-fn a_strip_and_a_screen_state_no_span() {
-    for (shape, area) in [
-        (Shape::Strip, band(COLUMNS, 1)),
-        (Shape::Screen, band(SCREEN, 40)),
-    ] {
-        let laid = rows(&spent(), shape, area, None);
-        assert!(
-            laid.iter().any(|row| !row.parts().is_empty()),
-            "a {shape:?} lays the facts it holds"
-        );
-        assert!(
-            laid.iter().all(|row| row.big().is_empty()),
-            "a {shape:?} states no span: only a ledger-shaped rail sets its text big"
-        );
-    }
+fn a_screen_lays_no_run() {
+    let laid = rows(&spent(), Shape::Screen, band(SCREEN, 40), None);
+    assert!(
+        laid.iter().any(|row| !row.parts().is_empty()),
+        "a screen lays the facts it holds"
+    );
+    assert!(
+        laid.iter().all(|row| row.runs().is_empty()),
+        "a screen lays no run: only a ledger-shaped rail sets its text big"
+    );
 }
 
 #[test]
-fn a_value_states_where_its_own_big_text_stands() {
+fn a_value_s_own_span_is_laid_where_the_value_opens() {
     let mut stated = Value::new("48.2k");
     stated.big.push(Span {
         at: 3,
@@ -2339,7 +2327,7 @@ fn a_value_states_where_its_own_big_text_stands() {
         big: Big::Figure,
     });
 
-    let row = ledger_row(band(COLUMNS, 1), &Fact::valued(Kind::Input, stated));
+    let row = ledger_row(band(COLUMNS, 3), &Fact::valued(Kind::Input, stated));
     let opens = row
         .parts()
         .iter()
@@ -2350,24 +2338,85 @@ fn a_value_states_where_its_own_big_text_stands() {
         opens, FIELD,
         "a ledger opens the value on the field its label is set in"
     );
+    let run = run_of(&row, "2k");
     assert_eq!(
-        row.big(),
-        [
-            Span {
-                at: 0,
-                words: String::from("input"),
-                ink: Ink::Dim,
-                big: Big::Label,
-            },
-            Span {
-                at: opens + 3,
-                words: String::from("2k"),
-                ink: Ink::Accent,
-                big: Big::Figure,
-            },
-        ],
-        "a value's own span stands where the value opens, shifted by the column the span names, \
-         and keeps the ink and kind it was stated in"
+        run.scale(),
+        2,
+        "a figure is drawn at the scale the row allows"
+    );
+    assert!(
+        !run.covers(opens + 2) && run.covers(opens + 3),
+        "a value's own span is laid where the value opens, shifted by the column the span names"
+    );
+}
+
+#[test]
+fn a_row_states_that_the_value_under_its_figure_is_blanked() {
+    let laid = rows(&spent(), Shape::Ledger, band(COLUMNS, 21), None);
+    let figure = spent_figure(&laid);
+    assert!(
+        figure.blanks(),
+        "the spend's figure stands over the plain text of its value, so its row states that \
+         text goes"
+    );
+
+    let state = rows(&live(), Shape::Ledger, band(COLUMNS, 21), None);
+    let first = &state[0];
+    assert!(
+        !first.blanks(),
+        "the state's word is set big past the cells drawn in front of it, and those cells stay \
+         drawn"
+    );
+}
+
+#[test]
+fn the_spend_figure_and_its_unit_are_laid_at_the_scale_the_block_s_rows_allow() {
+    let laid = rows(&spent(), Shape::Ledger, band(COLUMNS, 21), None);
+    let figure = spent_figure(&laid);
+
+    let one = run_of(figure, "48.2");
+    assert_eq!(
+        one.scale(),
+        2,
+        "the foot's figure is laid at twice the scale the block's rows allow"
+    );
+    assert!(
+        one.covers(FIELD),
+        "and it opens on the field its label is set in"
+    );
+    let unit = run_of(figure, "k");
+    assert_eq!(unit.fraction(), Some((1, 4, 1, 0)));
+    assert!(
+        one.covers(FIELD + 7) && unit.covers(FIELD + 8),
+        "and the unit stands just past the columns the figure is drawn at"
+    );
+}
+
+#[test]
+fn a_foot_figure_with_no_unit_lays_no_run_beside_it() {
+    let facts = Facts {
+        spend: Usage {
+            input: Some(500),
+            ..spent().spend
+        },
+        ..spent()
+    };
+    let laid = rows(&facts, Shape::Ledger, band(COLUMNS, 21), None);
+    let figure = spent_figure(&laid);
+
+    let one = run_of(figure, "500");
+    assert_eq!(
+        one.scale(),
+        2,
+        "a figure under a thousand spells digits and is still the foot's figure, so it is still \
+         set big"
+    );
+    assert!(one.covers(FIELD));
+    assert_eq!(
+        figure.runs().len(),
+        2,
+        "a figure with no unit lays nothing that stands beside it: {:?}",
+        figure.runs()
     );
 }
 
@@ -2500,71 +2549,6 @@ fn spent_figure(laid: &[Row]) -> &Row {
     laid.iter()
         .find(|row| row.kind() == Some(Kind::Input))
         .expect("the ledger lays the spend's input in its foot")
-}
-
-#[test]
-fn a_ledger_row_states_the_spend_figure_and_the_unit_that_stands_beside_it() {
-    let laid = rows(&spent(), Shape::Ledger, band(COLUMNS, 21), None);
-    let figure = spent_figure(&laid);
-
-    assert_eq!(
-        figure.big(),
-        [
-            Span {
-                at: 0,
-                words: String::from("input"),
-                ink: Ink::Dim,
-                big: Big::Label,
-            },
-            Span {
-                at: FIELD,
-                words: String::from("48.2"),
-                ink: Ink::Plain,
-                big: Big::Figure,
-            },
-            Span {
-                at: FIELD + 8,
-                words: String::from("k"),
-                ink: Ink::Plain,
-                big: Big::Unit,
-            },
-        ],
-        "the foot's spend figure is the one figure the rail sets big, so its row states it where \
-         the value opens and states its unit just past the width the figure is drawn at"
-    );
-}
-
-#[test]
-fn a_foot_figure_with_no_unit_states_the_one_span_it_is_drawn_at() {
-    let facts = Facts {
-        spend: Usage {
-            input: Some(500),
-            ..spent().spend
-        },
-        ..spent()
-    };
-    let laid = rows(&facts, Shape::Ledger, band(COLUMNS, 21), None);
-    let figure = spent_figure(&laid);
-
-    assert_eq!(
-        figure.big(),
-        [
-            Span {
-                at: 0,
-                words: String::from("input"),
-                ink: Ink::Dim,
-                big: Big::Label,
-            },
-            Span {
-                at: FIELD,
-                words: String::from("500"),
-                ink: Ink::Plain,
-                big: Big::Figure,
-            },
-        ],
-        "a figure under a thousand spells digits and states no unit, so its row states the figure \
-         and nothing that stands beside it"
-    );
 }
 
 #[test]
