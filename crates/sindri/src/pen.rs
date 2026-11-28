@@ -43,15 +43,17 @@ pub fn pad(text: &str, columns: u16) -> String {
     padded
 }
 
+/// Writes the spans into the row and answers the columns it clipped them to, so a copy of the row
+/// stops where the pen stopped.
 pub fn write<S: AsRef<str>, D: Copy + Into<Look>>(
     buffer: &mut Buffer,
     row: Rect,
     spans: &[(S, D)],
     clip: Clip,
     palette: &Palette,
-) {
+) -> u16 {
     if clip == Clip::Whole && width(spans) > row.width {
-        return;
+        return 0;
     }
     let mut x = row.x;
     for (text, look) in spans {
@@ -76,6 +78,7 @@ pub fn write<S: AsRef<str>, D: Copy + Into<Look>>(
         }
         x = next;
     }
+    row.width
 }
 
 pub fn run(

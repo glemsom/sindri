@@ -394,7 +394,7 @@ impl Row {
             pen::claim(buffer, plate(area), palette.ground(Some(band)));
         }
         let spans = self.written();
-        pen::write(buffer, area, &spans, Clip::Edge, palette);
+        let clip = pen::write(buffer, area, &spans, Clip::Edge, palette);
         if area.width > 0 && self.cut(area.width) {
             pen::glyph(
                 buffer,
@@ -407,7 +407,7 @@ impl Row {
         }
         links.lay(area.y, area.x, &self.links);
         sizes.lay(area.y, area.x, &self.sizes);
-        self.line(&spans, area.width)
+        self.line(&spans, clip)
     }
 
     fn written(&self) -> Cow<'_, [(String, Look)]> {
@@ -422,7 +422,7 @@ impl Row {
 
     /// The glyphs a paint leaves to be copied: the words drawn, with the band's margin, the
     /// fence's gutter and the guide a fence's indentation is drawn as taken back out.
-    fn line(&self, spans: &[(String, Look)], width: u16) -> mark::Line {
+    fn line(&self, spans: &[(String, Look)], clip: u16) -> mark::Line {
         let gutter = self.fence.map_or(MARGIN, Fence::gutter);
         let indentation = self.source.as_deref().map_or(0, |source| {
             source
@@ -430,7 +430,7 @@ impl Row {
                 .take_while(|glyph| glyph.is_whitespace())
                 .count()
         });
-        let room = width.saturating_sub(MARGIN);
+        let room = clip.saturating_sub(MARGIN);
         let mut glyphs: Vec<mark::Glyph> = Vec::new();
         let mut column = 0u16;
         for (text, _) in spans {
