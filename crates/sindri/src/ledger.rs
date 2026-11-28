@@ -660,6 +660,13 @@ impl RailBand {
         }
     }
 
+    /// The row under the face, where the frame draws the hairline that closes it.
+    pub fn ruled(self) -> Option<u16> {
+        let picture = self.picture?;
+        let y = picture.y.saturating_add(picture.height);
+        (y >= self.facts.y && y < self.area.bottom()).then(|| y.saturating_sub(self.facts.y))
+    }
+
     pub fn with_picture(mut self, cells: Footprint) -> RailBand {
         let opened = self.area.x.saturating_add(1);
         let across = self.area.width.saturating_sub(1);
@@ -836,6 +843,39 @@ fn rail_rows(facts: &Facts, rail: Rail, area: Rect, marker: Option<&Pulse>) -> V
         }
         Rail::Strip => vec![strip(&kept, area)],
     }
+}
+
+// A State's word stands two rows tall, so it is laid only where no word of another row stands in
+// the columns it claims: a run set over a word already written draws two in one cell.
+pub(crate) fn withheld_state_word(rows: &mut [Row], ruled: Option<u16>) {
+    let claimed: Vec<(usize, usize)> = {
+        let laid: &[Row] = rows;
+        laid.iter()
+            .enumerate()
+            .filter(|(_, row)| row.kind == Some(Kind::State))
+            .flat_map(|(at, row)| {
+                let under = row.y().saturating_add(1);
+                let claimed = row.runs.iter().enumerate().filter(move |(_, run)| {
+                    run.scale() > 1 && written_under(laid, ruled, under, run)
+                });
+                claimed.map(move |(which, _)| (at, which))
+            })
+            .collect()
+    };
+    for (at, which) in claimed.into_iter().rev() {
+        rows[at].runs.remove(which);
+    }
+}
+
+fn written_under(rows: &[Row], ruled: Option<u16>, y: u16, run: &Sized) -> bool {
+    ruled == Some(y)
+        || rows
+            .iter()
+            .filter(|row| row.y() == y)
+            .flat_map(|row| row.parts())
+            .any(|(at, part)| {
+                (*at..at.saturating_add(part.columns())).any(|column| run.covers(column))
+            })
 }
 
 fn skill_rows(names: &[String], area: Rect, room: usize) -> Vec<Row> {

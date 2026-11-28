@@ -2017,6 +2017,50 @@ fn the_states_word_is_set_big_past_the_mark_in_front_of_it() {
 }
 
 #[test]
+fn a_states_word_is_laid_nowhere_over_a_row_already_written() {
+    let facts = Facts {
+        state: Some(sindri_core::run::State::Running),
+        ..Facts::default()
+    };
+    let area = band(COLUMNS, 8);
+    let face = RailBand {
+        picture: Some(Rect { height: 1, ..area }),
+        ..RailBand::of(area)
+    };
+    let mut sized = Buffer::empty(area);
+    let mut sizes = Sizes::none();
+    super::paint(
+        &facts,
+        Rail::Ledger,
+        face,
+        None,
+        (None, Some(&mut sizes)),
+        &mut sized,
+        &PALETTE,
+    );
+
+    assert!(
+        sizes
+            .laid()
+            .iter()
+            .all(|one| one.run().words() != "running"),
+        "a State's word stands two rows tall, so it is laid only where the row under it is blank \
+         on every column the run claims: {:?}",
+        sizes.laid().iter().map(Laid::run).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        glyphs(&sized, area.y).trim_end(),
+        format!("{}{}running", pen::blank(MARGIN), pen::pad("state", FIELD)),
+        "and the word is left as the cells it is read as"
+    );
+    assert_eq!(
+        glyphs(&sized, area.y + 1),
+        format!(" {}", pen::filled(area.width - 1, '─')),
+        "the rule the face closes on stands as the frame drew it"
+    );
+}
+
+#[test]
 fn a_rail_with_no_big_text_lays_nothing_a_terminal_scales() {
     let area = band(COLUMNS, 8);
     let mut plain = Buffer::empty(area);
