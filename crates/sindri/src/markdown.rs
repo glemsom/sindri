@@ -1556,3 +1556,6 @@ fn measured(cell: &[Said]) -> usize {
     }
     widest.max(line)
 }
+
+#[cfg(test)]
+mod tests;

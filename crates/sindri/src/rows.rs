@@ -307,7 +307,7 @@ impl Row {
         )
     }
 
-    pub fn spans(&self) -> &[(String, Look)] {
+    pub(crate) fn spans(&self) -> &[(String, Look)] {
         &self.spans
     }
 
