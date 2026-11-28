@@ -2571,7 +2571,7 @@ fn the_two_highest_headings_are_drawn_at_twice_the_cell_and_a_lower_level_is_not
              {row:?}"
         );
         assert_eq!(
-            row.glyphs(),
+            words(row),
             word,
             "the row is written as its words and drawn as the cells around them: {row:?}"
         );

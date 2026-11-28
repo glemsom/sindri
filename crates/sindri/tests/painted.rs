@@ -2763,3 +2763,84 @@ fn a_laid_call_path_press_leaves_the_fold_to_the_heads_other_columns() {
     );
     frame::painted(&mut view, 80, 24).drawn_at("opened");
 }
+
+const FENCED: &str = "```rust\nfn main() {\n    let answer = 1;\n}\n```";
+
+const LONG_FENCE: &str = "```rust\nlet a_fence_line_wider_than_the_band_it_is_drawn_in_is_kept_in_the_shape_the_model_wrote_it_in = 1;\n```";
+
+fn copied_over(view: &mut View, cols: u16, rows: u16, said: &str) -> (Frame, String) {
+    let frame = frame::painted(view, cols, rows);
+    let (at, _) = frame.drawn_at(said);
+    view.drag(Cell::new(at, 0), Cell::new(at, cols - 1));
+    let frame = frame::painted(view, cols, rows);
+    let text = frame.told().drawn().span().text();
+    (frame, text)
+}
+
+fn asking_answer(text: &str) -> View {
+    View::of(
+        Capabilities::default(),
+        Facts::default().asked(),
+        Transcript::of(answer(text)),
+    )
+}
+
+#[test]
+fn a_drag_over_a_fenced_row_copies_its_words_and_neither_its_bar_nor_its_indent_guide() {
+    let mut view = asking_answer(FENCED);
+    let (frame, text) = copied_over(&mut view, 60, 24, "let answer");
+    let (at, _) = frame.drawn_at("let answer");
+
+    assert_eq!(
+        frame.row(at).trim_end(),
+        "▏    │let answer = 1;",
+        "the row draws the block's bar in the answer's gutter and the guide its indentation is \
+         read by"
+    );
+    assert_eq!(
+        text, "    let answer = 1;",
+        "and the words a drag over that row hands the clipboard are the code as it was written: \
+         no bar of the block, no guide standing in the indentation"
+    );
+}
+
+#[test]
+fn a_drag_over_a_row_the_band_cut_copies_every_word_it_draws_and_no_cut_mark() {
+    let mut view = asking_answer(LONG_FENCE);
+    let (frame, text) = copied_over(&mut view, 40, 24, "let a_fence_line");
+
+    assert!(
+        frame.rows().iter().any(|row| row.ends_with('…')),
+        "a fence line wider than the band ends on the mark that says it was cut: {:?}",
+        frame.rows()
+    );
+    assert_eq!(
+        text, "let a_fence_line_wider_than_the_band",
+        "and what a drag over that row copies is the words drawn on it, with no cut mark of the \
+         band's own among them"
+    );
+    assert!(
+        !text.contains('…'),
+        "the mark is the band's, so it never reaches the clipboard: {text:?}"
+    );
+}
+
+#[test]
+fn a_drag_over_a_row_drawn_in_a_narrow_band_copies_only_the_words_the_band_holds() {
+    let mut view = asking_answer(FENCED);
+    let (frame, text) = copied_over(&mut view, 20, 24, "let answer");
+
+    let (at, _) = frame.drawn_at("let answer");
+    assert_eq!(
+        frame.row(at).trim_end(),
+        "▏    │let answer = …",
+        "twenty columns cut the line the model wrote at the last one they hold"
+    );
+    assert_eq!(
+        text,
+        "    let answer =",
+        "and a copy of that row is the words the band drew, stopping where the band stops rather \
+         than reaching into the model's line for the rest: {:?}",
+        frame.rows()
+    );
+}

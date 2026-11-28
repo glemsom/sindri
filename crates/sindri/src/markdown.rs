@@ -29,7 +29,7 @@ const BOLD_PLAIN: Look = Look::plain(Ink::Plain).wearing(Faces::BOLD);
 
 const HAIRLINE: char = '─';
 
-const GUIDE: char = '│';
+pub(crate) const GUIDE: char = '│';
 
 const SUPERSCRIPT: [char; 10] = ['⁰', '¹', '²', '³', '⁴', '⁵', '⁶', '⁷', '⁸', '⁹'];
 

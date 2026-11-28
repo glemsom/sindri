@@ -74,12 +74,11 @@ impl Marked {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Line {
     glyphs: Vec<Glyph>,
-    cut: bool,
 }
 
 impl Line {
-    pub fn of(glyphs: Vec<Glyph>, cut: bool) -> Line {
-        Line { glyphs, cut }
+    pub fn of(glyphs: Vec<Glyph>) -> Line {
+        Line { glyphs }
     }
 }
 

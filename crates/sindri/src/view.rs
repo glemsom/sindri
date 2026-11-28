@@ -1452,7 +1452,7 @@ impl View {
                 painted.shaded(placement);
             }
             for (offset, row) in shown.iter().enumerate() {
-                row.paint(
+                let line = row.paint(
                     Rect {
                         height: 1,
                         y,
@@ -1477,32 +1477,7 @@ impl View {
                 if row.picture().is_some() {
                     placed.push((piece.entry, first + offset, y));
                 }
-                let gutter = row.fence().map_or(MARGIN, |fence| fence.gutter());
-                let indentation = row.source().map_or(0, |source| {
-                    source
-                        .chars()
-                        .take_while(|glyph| glyph.is_whitespace())
-                        .count()
-                });
-                let glyphs = row
-                    .glyph_columns()
-                    .into_iter()
-                    .map(|(column, glyph, width)| {
-                        let glyph = if glyph == '│'
-                            && usize::from(column.saturating_sub(gutter)) < indentation
-                        {
-                            ' '
-                        } else {
-                            glyph
-                        };
-                        (column, glyph, width)
-                    })
-                    .filter(|(column, _, width)| {
-                        *column >= gutter
-                            && column.saturating_add(*width) <= area.width.saturating_sub(MARGIN)
-                    })
-                    .collect();
-                lines.push(Line::of(glyphs, false));
+                lines.push(line);
                 y += 1;
             }
             drawn.push(Laid {
