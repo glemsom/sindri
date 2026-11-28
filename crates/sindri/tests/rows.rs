@@ -162,7 +162,7 @@ fn a_surface_that_changed_relays_the_band_once_and_one_that_did_not_relays_nothi
         .rows(0)
         .iter()
         .find_map(|row| row.picture())
-        .map(|picture| picture.rows());
+        .map(|picture| picture.cells().rows());
     let block = rows.rows(0).len();
     let picture = picture.expect("the fence is a diagram on a terminal that places pictures");
     assert!(
@@ -4069,6 +4069,7 @@ fn a_fence_that_opens_a_live_answer_keeps_its_picture_under_the_marker() {
     let picture = laid[0]
         .picture()
         .expect("the fence opens the marked answer, so its picture stands under the marker")
+        .cells()
         .rows();
     assert!(
         laid.len() >= usize::from(picture),

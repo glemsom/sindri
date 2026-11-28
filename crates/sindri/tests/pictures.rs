@@ -11,7 +11,7 @@ use sindri::capability::Capabilities;
 use sindri::composer::Outcome;
 use sindri::face;
 use sindri::facts;
-use sindri::graphics::{Ceiling, CellSize};
+use sindri::graphics::CellSize;
 use sindri::ledger::{Boot, Ctx, Facts, Rail};
 use sindri::mark::Cell;
 use sindri::markdown;
@@ -106,21 +106,25 @@ fn margins_clear(drawn: &RgbaImage, head: Rect, cell: CellSize) -> bool {
     })
 }
 
+const FACE: &[u8] = include_bytes!("../face.png");
+
 #[test]
-fn a_face_that_travels_in_the_binary_is_measured_from_its_own_header() {
-    let measured = face::measure(Ceiling::across(80), &carried(true))
-        .expect("a terminal that places pictures is given the face");
+fn a_picture_the_binary_carries_is_measured_from_its_own_header() {
+    let measured = carried(true)
+        .across(80)
+        .carried("face.png", FACE)
+        .expect("a terminal that places pictures is given the picture it carries");
 
     assert_eq!(
-        (measured.cols(), measured.rows()),
+        (measured.cells().cols(), measured.cells().rows()),
         (80, 50),
         "795 by 989 pixels at a 10 by 20 cell is eighty cells by fifty, read off its header \
          with no workspace and no file to look in"
     );
     assert_eq!(
-        measured.pixels(CellSize::new(10, 20)),
+        measured.cells().pixels(CellSize::new(10, 20)),
         (800, 1000),
-        "and the pixels it is drawn at are the footprint it was measured into"
+        "and the pixels it is drawn at are the cells it takes times the cell"
     );
     assert_eq!(
         measured.source(),
@@ -131,19 +135,19 @@ fn a_face_that_travels_in_the_binary_is_measured_from_its_own_header() {
 
 #[test]
 fn a_face_too_tall_for_its_band_gives_way_on_rows_and_never_on_shape() {
-    let measured = face::measure(Ceiling::new(40, 12), &carried(true))
+    let measured = face::over_rail(40, &carried(true))
         .expect("a band too short for the face's own height is still a band it is drawn in");
 
     assert_eq!(
-        (measured.cols(), measured.rows()),
+        (measured.cells().cols(), measured.cells().rows()),
         (19, 11),
         "eighty cells by fifty fitted under forty columns and twelve rows is nineteen by eleven"
     );
     assert!(
-        measured.cols() < 80,
+        measured.cells().cols() < 80,
         "the columns give way with the rows, because one scale is spent on both axes"
     );
-    let (width, height) = measured.pixels(CellSize::new(10, 20));
+    let (width, height) = measured.cells().pixels(CellSize::new(10, 20));
     let shape = f64::from(width) / f64::from(height);
     assert!(
         (shape - 795.0 / 989.0).abs() < 0.1,
@@ -154,9 +158,9 @@ fn a_face_too_tall_for_its_band_gives_way_on_rows_and_never_on_shape() {
 
 #[test]
 fn a_decoded_picture_is_transparent_on_every_side_of_its_footprint() {
-    let measured = face::measure(Ceiling::new(40, 12), &carried(true))
+    let measured = face::over_rail(40, &carried(true))
         .expect("a terminal that places pictures is given the face");
-    let (width, height) = measured.pixels(cell());
+    let (width, height) = measured.cells().pixels(cell());
 
     let face = measured
         .rasterise(cell())
@@ -214,7 +218,7 @@ fn a_face_made_into_the_footprint_the_rail_gives_it_carries_its_light_in_the_hea
     let drawn = measured
         .rasterise(cell())
         .expect("the face travels in the binary, so it decodes");
-    let (cols, rows) = (measured.cols(), measured.rows());
+    let (cols, rows) = (measured.cells().cols(), measured.cells().rows());
     let head = head(&drawn).expect("the picture still keeps light inside the head");
 
     assert!(
@@ -237,7 +241,9 @@ fn a_picture_loses_the_plate_it_was_made_on_and_keeps_the_light_it_carries() {
     lit.save(root.path().join("shot.png"))
         .expect("a picture on disk");
 
-    let measured = picture::measure("shot.png", Ceiling::across(80), &surface(root.path()))
+    let measured = surface(root.path())
+        .across(80)
+        .picture("shot.png")
         .expect("a picture inside the workspace is one the reader may point at");
     let drawn = measured
         .rasterise(cell())
@@ -266,7 +272,7 @@ fn a_picture_loses_the_plate_it_was_made_on_and_keeps_the_light_it_carries() {
 
 #[test]
 fn the_face_is_four_frames_of_one_picture_and_the_shape_of_it_never_moves() {
-    let root = face::measure(Ceiling::new(40, 12), &carried(true))
+    let root = face::over_rail(40, &carried(true))
         .expect("a terminal that places pictures is given the face")
         .rasterise(cell())
         .expect("the face travels in the binary, so it decodes");
@@ -310,7 +316,7 @@ fn the_face_is_four_frames_of_one_picture_and_the_shape_of_it_never_moves() {
 #[test]
 fn a_terminal_that_places_no_picture_is_given_no_cells_and_no_words_for_the_face() {
     assert!(
-        face::measure(Ceiling::new(40, 12), &carried(false)).is_none(),
+        face::over_rail(40, &carried(false)).is_none(),
         "the face is decoration, so a frame that places no picture reserves no cell for it and \
          has no caption to say it is missing"
     );
@@ -320,11 +326,13 @@ fn a_terminal_that_places_no_picture_is_given_no_cells_and_no_words_for_the_face
 fn a_picture_inside_the_workspace_is_measured_as_the_cells_it_takes() {
     let (_root, workspace) = workspace(40, 40);
 
-    let measured = picture::measure("shot.png", Ceiling::across(80), &surface(&workspace))
+    let measured = surface(&workspace)
+        .across(80)
+        .picture("shot.png")
         .expect("a picture inside the workspace is one the reader may point at");
 
     assert_eq!(
-        (measured.cols(), measured.rows()),
+        (measured.cells().cols(), measured.cells().rows()),
         (4, 2),
         "40 by 40 pixels at a 10 by 20 cell is four cells by two"
     );
@@ -334,7 +342,7 @@ fn a_picture_inside_the_workspace_is_measured_as_the_cells_it_takes() {
         "and it is kept by the words the answer wrote, not by the path they resolved to"
     );
     assert_eq!(
-        measured.pixels(CellSize::new(10, 20)),
+        measured.cells().pixels(CellSize::new(10, 20)),
         (40, 40),
         "the pixels it is drawn at are the cells it takes times the cell"
     );
@@ -344,11 +352,13 @@ fn a_picture_inside_the_workspace_is_measured_as_the_cells_it_takes() {
 fn a_picture_wider_than_the_band_is_measured_into_the_columns_the_band_has() {
     let (_root, workspace) = workspace(400, 200);
 
-    let measured = picture::measure("shot.png", Ceiling::across(20), &surface(&workspace))
+    let measured = surface(&workspace)
+        .across(20)
+        .picture("shot.png")
         .expect("a wide picture is fitted, not refused");
 
     assert_eq!(
-        (measured.cols(), measured.rows()),
+        (measured.cells().cols(), measured.cells().rows()),
         (20, 5),
         "40 by 10 cells fitted into 20 columns is 20 by 5, and keeps its shape"
     );
@@ -365,13 +375,117 @@ fn a_drawing_inside_the_workspace_is_measured_by_the_size_it_declares() {
     )
     .expect("a drawing on disk");
 
-    let measured = picture::measure("plan.svg", Ceiling::across(80), &surface(&workspace))
+    let measured = surface(&workspace)
+        .across(80)
+        .picture("plan.svg")
         .expect("a drawing inside the workspace is a picture");
 
     assert_eq!(
-        (measured.cols(), measured.rows()),
+        (measured.cells().cols(), measured.cells().rows()),
         (20, 5),
         "200 by 100 pixels at a 10 by 20 cell is twenty cells by five"
+    );
+}
+
+fn drawn(width: u32, height: u32) -> String {
+    format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}">
+             <rect x="0" y="0" width="{width}" height="{height}" fill="#ffffff"/>
+           </svg>"##
+    )
+}
+
+#[test]
+fn a_surface_answers_the_cells_a_drawing_takes_and_shrinks_it_into_the_columns_it_has() {
+    let whole = carried(true)
+        .drawing("plan.svg", &drawn(400, 200))
+        .expect("a drawing is a picture");
+
+    assert_eq!(
+        (whole.cells().cols(), whole.cells().rows()),
+        (40, 10),
+        "400 by 200 pixels at a 10 by 20 cell is forty cells by ten, asked for no room in          particular"
+    );
+
+    let narrow = carried(true)
+        .across(20)
+        .drawing("plan.svg", &drawn(400, 200))
+        .expect("a wide drawing is fitted, not refused");
+
+    assert_eq!(
+        (narrow.cells().cols(), narrow.cells().rows()),
+        (20, 5),
+        "and given twenty columns it is twenty cells by five: one scale for both axes, so the \
+         shape it was drawn in is kept"
+    );
+}
+
+#[test]
+fn a_surface_never_grows_a_picture_to_fill_the_room_it_is_given() {
+    let small = carried(true)
+        .across(80)
+        .band(40)
+        .drawing("plan.svg", &drawn(40, 40))
+        .expect("a drawing is a picture");
+
+    assert_eq!(
+        (small.cells().cols(), small.cells().rows()),
+        (4, 2),
+        "40 by 40 pixels is four cells by two in a band eighty columns wide: it is shrunk to fit \
+         its room and never grown to fill it"
+    );
+}
+
+#[test]
+fn a_surface_keeps_a_picture_s_shape_until_the_band_is_the_one_place_it_gives_it_up() {
+    let long = carried(true)
+        .across(80)
+        .drawing("plan.svg", &drawn(30, 5_000))
+        .expect("a drawing is a picture");
+    assert_eq!(
+        (long.cells().cols(), long.cells().rows()),
+        (1, 83),
+        "three cells by two hundred and fifty fitted into eighty columns is one cell by the \
+         eighty-three rows the ratio asks for, and not the hundred rows the room would have \
+         spent on a picture squashed from three columns to one"
+    );
+
+    let beyond = carried(true)
+        .across(80)
+        .drawing("plan.svg", &drawn(100, 100_000))
+        .expect("a drawing is a picture");
+    assert_eq!(
+        (beyond.cells().cols(), beyond.cells().rows()),
+        (1, 100),
+        "and a picture whose one column would be five hundred rows takes the hundred rows a \
+         transcript has: the room is the one place the shape is not kept"
+    );
+
+    let flat = carried(true)
+        .across(80)
+        .drawing("plan.svg", &drawn(10_000, 20))
+        .expect("a drawing is a picture");
+    assert_eq!(
+        (flat.cells().cols(), flat.cells().rows()),
+        (80, 1),
+        "a picture flatter than one cell to the room's width keeps the columns it was given and \
+         takes the one row there is"
+    );
+}
+
+#[test]
+fn a_surface_gives_a_picture_the_rows_its_band_has_and_never_a_row_more() {
+    let banded = carried(true)
+        .across(116)
+        .band(8)
+        .drawing("plan.svg", &drawn(100, 2_000))
+        .expect("a drawing is a picture");
+
+    assert_eq!(
+        (banded.cells().cols(), banded.cells().rows()),
+        (1, 8),
+        "ten cells by a hundred fitted into a band of eight rows is one cell by eight: a picture \
+         gives way on its rows to the band it is read in"
     );
 }
 
@@ -383,7 +497,8 @@ fn a_picture_outside_the_workspace_is_refused_with_the_reason_the_caption_prints
         .expect("a link out of the workspace");
 
     for source in ["/etc/hostname", "../outside.png", "link.png"] {
-        let refusal = picture::measure(source, Ceiling::across(80), &surface(&workspace))
+        let refusal = surface(&workspace)
+            .picture(source)
             .expect_err("a picture outside the workspace is not drawn");
 
         assert!(
@@ -398,7 +513,9 @@ fn a_picture_outside_the_workspace_is_refused_with_the_reason_the_caption_prints
 fn a_picture_that_is_not_there_is_refused_with_the_reason_the_read_gave() {
     let (_root, workspace) = workspace(40, 40);
 
-    let refusal = picture::measure("absent.png", Ceiling::across(80), &surface(&workspace))
+    let refusal = surface(&workspace)
+        .across(80)
+        .picture("absent.png")
         .expect_err("a picture that is not there is not drawn");
 
     assert!(
@@ -410,7 +527,9 @@ fn a_picture_that_is_not_there_is_refused_with_the_reason_the_read_gave() {
 
 #[test]
 fn a_frame_with_no_workspace_refuses_the_picture_and_says_what_it_lacks() {
-    let refusal = picture::measure("shot.png", Ceiling::across(80), &Surface::none())
+    let refusal = Surface::none()
+        .across(80)
+        .picture("shot.png")
         .expect_err("a frame with no workspace has nowhere to look");
 
     assert!(
@@ -456,7 +575,7 @@ fn a_picture_is_laid_out_as_the_rows_it_takes_with_its_words_at_the_head() {
     );
     let measured = rows[at].picture().expect("the picture of that row");
     assert_eq!(
-        (measured.cols(), measured.rows()),
+        (measured.cells().cols(), measured.cells().rows()),
         (4, 2),
         "and the cells of it are the cells it was measured into"
     );
@@ -758,10 +877,13 @@ fn the_face_is_placed_over_the_footprint_the_rail_reserved_and_no_cell_carries_i
 
     assert_eq!(
         (usize::from(area.width), usize::from(area.height)),
-        (usize::from(face.cols()), usize::from(face.rows())),
+        (
+            usize::from(face.cells().cols()),
+            usize::from(face.cells().rows())
+        ),
         "the placement covers the footprint the face was measured into, {} by {}",
-        face.cols(),
-        face.rows()
+        face.cells().cols(),
+        face.cells().rows()
     );
     assert_eq!(
         transmission_headers(painted.cells()),
@@ -777,13 +899,15 @@ fn the_face_is_placed_over_the_footprint_the_rail_reserved_and_no_cell_carries_i
 
 fn a_picture_in_the_workspace() -> (tempfile::TempDir, picture::Picture, Rect) {
     let (root, workspace) = workspace(400, 200);
-    let measured = picture::measure("shot.png", Ceiling::across(80), &surface(&workspace))
+    let measured = surface(&workspace)
+        .across(80)
+        .picture("shot.png")
         .expect("a picture the workspace holds");
     let block = Rect {
         x: 0,
         y: 0,
-        width: measured.cols(),
-        height: measured.rows(),
+        width: measured.cells().cols(),
+        height: measured.cells().rows(),
     };
     (root, measured, block)
 }
@@ -904,14 +1028,16 @@ fn a_picture_painted_a_second_time_carries_no_transmission_header() {
 #[test]
 fn a_picture_placed_again_after_a_scroll_carries_no_transmission_header() {
     let (_root, workspace) = workspace(400, 200);
-    let measured = picture::measure("shot.png", Ceiling::across(60), &surface(&workspace))
+    let measured = surface(&workspace)
+        .across(60)
+        .picture("shot.png")
         .expect("a picture inside the workspace");
     let mut pictures = Pictures::kitty(cell());
     let block = Rect {
         x: 0,
         y: 2,
-        width: measured.cols(),
-        height: measured.rows(),
+        width: measured.cells().cols(),
+        height: measured.cells().rows(),
     };
 
     let mut first = Buffer::empty(Rect::new(0, 0, 80, 30));
@@ -931,7 +1057,7 @@ fn a_picture_placed_again_after_a_scroll_carries_no_transmission_header() {
     );
     assert_eq!(
         pictured_rows(&scrolled),
-        (8..8 + measured.rows()).collect::<Vec<_>>(),
+        (8..8 + measured.cells().rows()).collect::<Vec<_>>(),
         "the block is drawn where the reader scrolled to"
     );
     assert_eq!(
@@ -1163,16 +1289,16 @@ fn a_mermaid_fence_that_draws_is_a_block_the_diagram_is_placed_over() {
         "and the fence's own words stand under it, whole"
     );
     assert!(
-        diagram.rows() > 3,
+        diagram.cells().rows() > 3,
         "a flowchart is taller than the three rows its source was written on: {} rows",
-        diagram.rows()
+        diagram.cells().rows()
     );
     assert!(
-        rows.len() >= at + usize::from(diagram.rows()),
+        rows.len() >= at + usize::from(diagram.cells().rows()),
         "so the block is as tall as the picture placed over it: {} rows of the answer, {} of \
          the picture",
         rows.len() - at,
-        diagram.rows()
+        diagram.cells().rows()
     );
 }
 
@@ -1255,22 +1381,22 @@ fn the_face_is_placed_over_the_top_rows_of_the_rail_above_the_first_block() {
 
         assert_eq!(
             face_rows(&painted),
-            (rail.y..rail.y + face.rows()).collect::<Vec<u16>>(),
+            (rail.y..rail.y + face.cells().rows()).collect::<Vec<u16>>(),
             "the face is drawn in the {cols}-column frame's top rows, {} of them, from the rail's first \
              row",
-            face.rows()
+            face.cells().rows()
         );
-        for y in rail.y..rail.y + face.rows() {
+        for y in rail.y..rail.y + face.cells().rows() {
             let columns = face_cols(&painted, y);
             assert_eq!(
                 (columns.first().copied(), columns.len()),
                 (
-                    Some(rail.x + 1 + (rail.width - 1 - face.cols()) / 2),
-                    usize::from(face.cols())
+                    Some(rail.x + 1 + (rail.width - 1 - face.cells().cols()) / 2),
+                    usize::from(face.cells().cols())
                 ),
                 "row {y} of the face is {} columns centred in the rail's columns past the one the \
                  frame's seam stands in: {columns:?}",
-                face.cols()
+                face.cells().cols()
             );
             assert!(
                 !rail_row(painted.cells(), rail, y).contains('─'),
@@ -1281,15 +1407,15 @@ fn the_face_is_placed_over_the_top_rows_of_the_rail_above_the_first_block() {
         assert_eq!(
             face_area(&painted),
             Some(Rect {
-                x: rail.x + 1 + (rail.width - 1 - face.cols()) / 2,
+                x: rail.x + 1 + (rail.width - 1 - face.cells().cols()) / 2,
                 y: rail.y,
-                width: face.cols(),
-                height: face.rows(),
+                width: face.cells().cols(),
+                height: face.cells().rows(),
             }),
             "and the whole block it stands on is one placement, no cell of the rail outside it"
         );
 
-        let rule = rail.y + face.rows();
+        let rule = rail.y + face.cells().rows();
         assert_eq!(
             rail_row(painted.cells(), rail, rule).trim_end(),
             format!(" {}", "─".repeat(usize::from(rail.width) - 1)),
@@ -1408,10 +1534,10 @@ fn a_frame_the_face_is_turned_off_for_is_the_frame_a_terminal_that_places_no_pic
         assert_eq!(
             face_area(&back_on),
             Some(Rect {
-                x: rail.x + 1 + (rail.width - 1 - face.cols()) / 2,
+                x: rail.x + 1 + (rail.width - 1 - face.cells().cols()) / 2,
                 y: rail.y,
-                width: face.cols(),
-                height: face.rows(),
+                width: face.cells().cols(),
+                height: face.cells().rows(),
             }),
             "a frame the setting is turned back on for draws the face again, over the rows it \
              reserved before"
@@ -1439,26 +1565,26 @@ fn the_rail_beside_the_splash_screen_loses_no_fact_to_the_face_it_carries() {
         .collect();
     assert_eq!(
         rows,
-        (rail.y..rail.y + face.rows()).collect::<Vec<u16>>(),
+        (rail.y..rail.y + face.cells().rows()).collect::<Vec<u16>>(),
         "the face is drawn in the 120-column frame's top rows, {} of them, from the rail's first \
          row",
-        face.rows()
+        face.cells().rows()
     );
-    for y in rail.y..rail.y + face.rows() {
+    for y in rail.y..rail.y + face.cells().rows() {
         let columns = pictured_in_rail(y);
         assert_eq!(
             (columns.first().copied(), columns.len()),
             (
-                Some(rail.x + 1 + (rail.width - 1 - face.cols()) / 2),
-                usize::from(face.cols())
+                Some(rail.x + 1 + (rail.width - 1 - face.cells().cols()) / 2),
+                usize::from(face.cells().cols())
             ),
             "row {y} of the face is {} columns centred in the rail's columns past the one the \
              frame's seam stands in: {columns:?}",
-            face.cols()
+            face.cells().cols()
         );
     }
 
-    let hairline = rail.y + face.rows();
+    let hairline = rail.y + face.cells().rows();
     assert_eq!(
         rail_row(with.cells(), rail, hairline).trim_end(),
         format!(" {}", "─".repeat(usize::from(rail.width) - 1)),
@@ -1565,7 +1691,7 @@ fn the_face_is_capped_at_twelve_rows_and_keeps_its_shape() {
         let measured =
             face::over_rail(cols, &surface).expect("a rail a terminal places pictures in");
         assert_eq!(
-            (measured.cols(), measured.rows()),
+            (measured.cells().cols(), measured.cells().rows()),
             (19, 11),
             "a rail {cols} columns wide draws the face nineteen cells by eleven: the twelve rows \
              it may take are what binds, so a wider rail draws it no larger"
@@ -1574,7 +1700,7 @@ fn the_face_is_capped_at_twelve_rows_and_keeps_its_shape() {
 
     let narrow = face::over_rail(16, &surface).expect("a narrow rail draws it too");
     assert_eq!(
-        (narrow.cols(), narrow.rows()),
+        (narrow.cells().cols(), narrow.cells().rows()),
         (16, 10),
         "and a rail narrower than the face fits it into the sixteen columns it has"
     );
@@ -1582,11 +1708,11 @@ fn the_face_is_capped_at_twelve_rows_and_keeps_its_shape() {
     for cols in [8, 16, 32, 64, 200] {
         let measured = face::over_rail(cols, &surface).expect("a rail of any width draws the face");
         assert!(
-            measured.rows() <= face::CAP,
+            measured.cells().rows() <= face::CAP,
             "a {cols}-column rail draws the face in {} rows, over the twelve it is capped at",
-            measured.rows()
+            measured.cells().rows()
         );
-        let (width, height) = measured.pixels(cell());
+        let (width, height) = measured.cells().pixels(cell());
         let shape = f64::from(width) / f64::from(height);
         assert!(
             (shape - 795.0 / 989.0).abs() < 0.06,
@@ -1610,7 +1736,7 @@ fn the_placement_covers_the_band_the_ledger_reserved_for_it_and_no_cell_outside_
             .rail
             .expect("a frame this wide holds a ledger")
             .1
-            .with_picture(face.cols(), face.rows())
+            .with_picture(face.cells())
             .picture
             .expect("the cells the rail reserved for the face");
 
@@ -2817,18 +2943,18 @@ fn a_diagram_gives_way_on_its_rows_to_the_band_it_is_read_in() {
     let banded = of(&surface(&workspace).band(8));
 
     assert!(
-        unbounded.rows() > 8,
+        unbounded.cells().rows() > 8,
         "a diagram is taller than a band of eight rows: {} rows",
-        unbounded.rows()
+        unbounded.cells().rows()
     );
     assert!(
-        banded.rows() <= 8 && banded.cols() < unbounded.cols(),
+        banded.cells().rows() <= 8 && banded.cells().cols() < unbounded.cells().cols(),
         "so it is scaled to the band it is read in, keeping its shape: {} by {} cells against {} \
          by {}",
-        banded.cols(),
-        banded.rows(),
-        unbounded.cols(),
-        unbounded.rows()
+        banded.cells().cols(),
+        banded.cells().rows(),
+        unbounded.cells().cols(),
+        unbounded.cells().rows()
     );
 }
 
@@ -2858,14 +2984,16 @@ fn a_diagram_is_placed_over_the_rows_of_a_band_that_holds_its_block_alone() {
 #[test]
 fn a_picture_the_band_cuts_short_is_placed_over_the_rows_it_is_shown_in() {
     let (_root, workspace) = workspace(400, 200);
-    let measured = picture::measure("shot.png", Ceiling::across(60), &surface(&workspace))
+    let measured = surface(&workspace)
+        .across(60)
+        .picture("shot.png")
         .expect("a picture inside the workspace");
     let mut pictures = Pictures::kitty(cell());
     let block = Rect {
         x: 0,
         y: 2,
-        width: measured.cols(),
-        height: measured.rows(),
+        width: measured.cells().cols(),
+        height: measured.cells().rows(),
     };
     let shown = Rect { height: 2, ..block };
 

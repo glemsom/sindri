@@ -1,16 +1,25 @@
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
-use crate::graphics::{Ceiling, CellSize, Footprint, Svg};
+use crate::graphics::{CellSize, Footprint, Svg};
 use crate::link;
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// The ground a picture is drawn over and the room it may take: the workspace a target is read
+/// against, the cell it is measured in, the rows its band gives it and the columns its line gives
+/// it, and whether the terminal places pictures and sizes text at all.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Surface {
     workspace: Option<PathBuf>,
     cell: CellSize,
     draws: bool,
     sizing: bool,
-    band: Option<u16>,
+    room: Footprint,
+}
+
+impl Default for Surface {
+    fn default() -> Surface {
+        Surface::of(None, CellSize::NOMINAL, false, false)
+    }
 }
 
 impl Surface {
@@ -24,19 +33,48 @@ impl Surface {
             cell,
             draws,
             sizing,
-            band: None,
+            room: Footprint::MAX,
         }
     }
 
+    /// The rows the band a picture stands in gives it.
     pub fn band(self, rows: u16) -> Surface {
         Surface {
-            band: Some(rows),
+            room: Footprint::new(self.room.cols(), rows),
             ..self
         }
     }
 
-    pub fn rows(&self) -> u16 {
-        self.band.unwrap_or(u16::MAX)
+    /// The columns the line a picture stands on gives it.
+    pub fn across(self, cols: u16) -> Surface {
+        Surface {
+            room: Footprint::new(cols, self.room.rows()),
+            ..self
+        }
+    }
+
+    pub fn picture(&self, source: &str) -> Result<Picture, Refusal> {
+        self.answered(source, Drawn::File(resolve(source, self.workspace())?))
+    }
+
+    pub fn drawing(&self, source: &str, svg: &str) -> Result<Picture, Refusal> {
+        self.answered(source, Drawn::Drawing(svg.to_owned()))
+    }
+
+    pub fn carried(&self, source: &str, bytes: &'static [u8]) -> Result<Picture, Refusal> {
+        self.answered(source, Drawn::Carried(bytes))
+    }
+
+    fn answered(&self, source: &str, drawn: Drawn) -> Result<Picture, Refusal> {
+        let (width, height) = extent(&drawn)?;
+        let cells = Footprint::of(width, height, self.cell)
+            .map_err(Refusal::unreadable)?
+            .fitted(self.room);
+        Ok(Picture {
+            source: source.to_owned(),
+            drawn,
+            cells,
+        })
     }
 
     pub fn sizing(&self) -> bool {
@@ -60,8 +98,7 @@ impl Surface {
 pub struct Picture {
     source: String,
     drawn: Drawn,
-    cols: u16,
-    rows: u16,
+    cells: Footprint,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -76,23 +113,12 @@ impl Picture {
         &self.source
     }
 
-    pub fn cols(&self) -> u16 {
-        self.cols
-    }
-
-    pub fn rows(&self) -> u16 {
-        self.rows
-    }
-
-    pub fn pixels(&self, cell: CellSize) -> (u32, u32) {
-        (
-            u32::from(self.cols) * cell.width(),
-            u32::from(self.rows) * cell.height(),
-        )
+    pub fn cells(&self) -> Footprint {
+        self.cells
     }
 
     pub fn rasterise(&self, cell: CellSize) -> Option<image::RgbaImage> {
-        let (width, height) = self.pixels(cell);
+        let (width, height) = self.cells.pixels(cell);
         let drawing = match &self.drawn {
             Drawn::Drawing(svg) => svg.clone(),
             Drawn::File(path) if is_svg(path) => std::fs::read_to_string(path).ok()?,
@@ -121,40 +147,6 @@ pub fn words(source: &str, alt: &str) -> String {
     }
 }
 
-pub fn measure(source: &str, ceiling: Ceiling, surface: &Surface) -> Result<Picture, Refusal> {
-    let path = resolve(source, surface.workspace())?;
-    of(source, Drawn::File(path), ceiling, surface)
-}
-
-pub fn drawing(
-    source: &str,
-    svg: &str,
-    ceiling: Ceiling,
-    surface: &Surface,
-) -> Result<Picture, Refusal> {
-    of(source, Drawn::Drawing(svg.to_owned()), ceiling, surface)
-}
-
-pub fn carried(
-    source: &str,
-    bytes: &'static [u8],
-    ceiling: Ceiling,
-    surface: &Surface,
-) -> Result<Picture, Refusal> {
-    of(source, Drawn::Carried(bytes), ceiling, surface)
-}
-
-fn of(source: &str, drawn: Drawn, ceiling: Ceiling, surface: &Surface) -> Result<Picture, Refusal> {
-    let (width, height) = extent(&drawn)?;
-    let footprint = Footprint::fit(width, height, surface.cell(), ceiling).map_err(Refusal::of)?;
-    Ok(Picture {
-        source: source.to_owned(),
-        drawn,
-        cols: footprint.cols(),
-        rows: footprint.rows(),
-    })
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refusal {
     Nowhere,
@@ -170,12 +162,6 @@ impl Refusal {
                 "{source} is outside the workspace, and only a file the run could read is drawn"
             ),
             Refusal::Unreadable { reason } => format!("the picture could not be read: {reason}"),
-        }
-    }
-
-    fn of(refusal: crate::graphics::Refusal) -> Refusal {
-        Refusal::Unreadable {
-            reason: refusal.message(),
         }
     }
 
@@ -284,8 +270,7 @@ fn fade(at: u32, extent: u32, span: u32) -> f32 {
 fn measured(svg: &str) -> Result<(u32, u32), Refusal> {
     Svg::parse(svg)
         .map(|drawing| drawing.size())
-        .map_err(|refusal| refusal.message())
-        .map_err(|reason| Refusal::Unreadable { reason })
+        .map_err(Refusal::unreadable)
 }
 
 fn is_svg(path: &Path) -> bool {

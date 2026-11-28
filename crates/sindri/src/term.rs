@@ -14,7 +14,7 @@ use rustix::termios::{
 };
 use sindri::capability::{Asked, Question};
 use sindri::face::{self, Motion};
-use sindri::graphics::CellSize;
+use sindri::graphics::{CellSize, Footprint};
 use sindri::link::Links;
 use sindri::picture::Picture;
 use sindri::plane::{self, Held, Placement, Planes};
@@ -309,8 +309,7 @@ struct Facing {
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Made {
     source: String,
-    cols: u16,
-    rows: u16,
+    cells: Footprint,
     cell: CellSize,
 }
 
@@ -318,8 +317,7 @@ impl Made {
     fn of(picture: &Picture, cell: CellSize) -> Made {
         Made {
             source: picture.source().to_owned(),
-            cols: picture.cols(),
-            rows: picture.rows(),
+            cells: picture.cells(),
             cell,
         }
     }

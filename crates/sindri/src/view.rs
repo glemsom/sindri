@@ -1232,7 +1232,7 @@ impl View {
                 Rail::Strip => None,
             };
             let band = match &picture {
-                Some(picture) => band.with_picture(picture.cols(), picture.rows()),
+                Some(picture) => band.with_picture(picture.cells()),
                 None => band,
             };
             for placement in rail::paint(
@@ -1894,11 +1894,12 @@ fn place(
     let Some(picture) = row.picture() else {
         return;
     };
+    let cells = picture.cells();
     let block = Rect {
         x: area.x,
         y,
-        width: picture.cols(),
-        height: picture.rows(),
+        width: cells.cols(),
+        height: cells.rows(),
     };
     if block.right() > area.right() {
         return;
