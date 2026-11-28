@@ -899,7 +899,7 @@ fn a_launch_blocked_on_the_wire_leaves_the_face_turning_and_a_settled_run_stops_
 }
 
 /// The identity the face's picture is held under, read off the loop the terminal is told to turn it
-/// in: the one identity a launch's frames allocate rather than choose.
+/// in: the identity a launch's frames allocate.
 fn face_held(text: &str) -> String {
     let at = text
         .find("_Ga=a,i=")
