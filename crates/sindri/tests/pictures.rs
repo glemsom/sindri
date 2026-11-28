@@ -19,7 +19,7 @@ use sindri::markdown;
 use sindri::palette::{Band, Palette, channels};
 use sindri::picture::{self, Surface};
 use sindri::pictures::{PLACEHOLDER, Pictures};
-use sindri::plane::{Placement, Plane, PlaneId, Shade};
+use sindri::plane::{Placement, PlaneId, Shade};
 use sindri::pulse::Pulse;
 use sindri::rows::{MARGIN, Row};
 use sindri::view::{Transcript, View};
@@ -1645,10 +1645,7 @@ fn a_picture_ground_follows_the_band_and_leaves_words_intact() {
     let band = frame.told().layout().expect("a laid out frame").composer;
     let ground = composer_plane(&frame);
     assert_eq!(placement_of(&frame, PlaneId::Composer).cells(), band);
-    assert_eq!(
-        ground.pixels().dimensions(),
-        (800, u32::from(band.height) * 20)
-    );
+    assert_eq!(ground.dimensions(), (800, u32::from(band.height) * 20));
     assert!(
         (band.y..band.bottom())
             .any(|y| { (band.x..band.right()).any(|x| frame.cells()[(x, y)].symbol() == "f") })
@@ -1662,14 +1659,14 @@ fn a_picture_ground_follows_the_band_and_leaves_words_intact() {
         channels(shade.row(0)).expect("the band's first row in pixels"),
         channels(palette.band(Band::Rail)).expect("the tone it closes on"),
     );
-    let top = ground.pixels().get_pixel(400, 0).0;
+    let top = ground.get_pixel(400, 0).0;
     assert!(
         (0..3).all(|channel| top[channel] < prompt[channel]),
         "the ground starts on {:?} where the band the prompt is read on is {prompt:?}: the head \
          row is the seam, and it opens on the joint that parts the bands",
         &top[..3]
     );
-    let under = ground.pixels().get_pixel(400, cell().height()).0;
+    let under = ground.get_pixel(400, cell().height()).0;
     assert_eq!(
         under[..3],
         prompt,
@@ -1680,22 +1677,19 @@ fn a_picture_ground_follows_the_band_and_leaves_words_intact() {
     for row in 1..band.height - 1 {
         let y = u32::from(row) * down + down / 2;
         assert_eq!(
-            ground.pixels().get_pixel(400, y).0[..3],
+            ground.get_pixel(400, y).0[..3],
             prompt,
             "row {row} of the band is a whole row of the prompt's band, and no step between the \
              two tones"
         );
     }
     assert_eq!(
-        ground
-            .pixels()
-            .get_pixel(400, ground.pixels().height() - 1)
-            .0[..3],
+        ground.get_pixel(400, ground.height() - 1).0[..3],
         rail,
         "and it comes down to the rail's tone the band closes on"
     );
     assert_eq!(
-        ground.pixels().get_pixel(25, 30).0[..3],
+        ground.get_pixel(25, 30).0[..3],
         prompt,
         "the composer's band carries the prompt's own tone at every column of it, and the light \
          under the caret is a light of its own over the band"
@@ -1724,7 +1718,7 @@ fn no_pixel_of_the_composers_band_is_a_blend_of_the_two_tones_it_closes_through(
         channels(palette.band(Band::Rail)).expect("the rail's tone in pixels"),
     );
 
-    for y in 0..ground.pixels().height() {
+    for y in 0..ground.height() {
         let tone = channels(shade.row((y / down) as u16)).expect("a tone of the band in pixels");
         assert!(
             tone == prompt || tone == rail,
@@ -1732,8 +1726,8 @@ fn no_pixel_of_the_composers_band_is_a_blend_of_the_two_tones_it_closes_through(
              band is drawn in"
         );
         let seam = y < cell().height();
-        for x in 0..ground.pixels().width() {
-            let pixel = ground.pixels().get_pixel(x, y);
+        for x in 0..ground.width() {
+            let pixel = ground.get_pixel(x, y);
             let drawn = [pixel[0], pixel[1], pixel[2]];
             // The seam's cell is the frame's drawn line, and the shadow at its joint is no blend:
             // every channel is the rung with the one light of the joint on it.
@@ -1769,7 +1763,7 @@ fn the_frame_a_launch_opens_on_stands_on_the_bands_own_pixel_ground() {
         "the placement covers the band's own rect"
     );
     assert_eq!(
-        ground.pixels().dimensions(),
+        ground.dimensions(),
         (u32::from(band.width) * 10, u32::from(band.height) * 20),
         "at the pixels of the cell it is drawn on"
     );
@@ -1784,10 +1778,10 @@ fn the_frame_a_launch_opens_on_stands_on_the_bands_own_pixel_ground() {
              the plane's own pixels"
         );
     }
-    let (width, _) = ground.pixels().dimensions();
+    let (width, _) = ground.dimensions();
     let prompt = channels(palette.band(Band::Prompt)).expect("the prompt's band in pixels");
     assert_eq!(
-        ground.pixels().get_pixel(width - 1, cell().height()).0[..3],
+        ground.get_pixel(width - 1, cell().height()).0[..3],
         prompt,
         "and the band the prompt is read on is the pixel row under the seam's cell, which is how \
          it reads over the band's own ground"
@@ -1806,7 +1800,7 @@ fn a_256_colour_palette_draws_the_bands_ground_in_its_own_greys() {
         "a terminal that names no twenty-four-bit colour draws the design in its greys"
     );
     let ground = composer_plane(&frame);
-    let (width, height) = ground.pixels().dimensions();
+    let (width, height) = ground.dimensions();
     let well = channels(palette.band(Band::Well)).expect("the band's well in pixels");
     let shade = shade_of(&frame, PlaneId::Composer);
     let (prompt, rail) = (
@@ -1818,7 +1812,7 @@ fn a_256_colour_palette_draws_the_bands_ground_in_its_own_greys() {
         ([48, 48, 48], [38, 38, 38]),
         "the band this palette spells runs from the prompt's grey down to the rail's own"
     );
-    let joint = ground.pixels().get_pixel(width - 1, 0).0;
+    let joint = ground.get_pixel(width - 1, 0).0;
     assert!(
         (0..3).all(|channel| joint[channel] < prompt[channel]),
         "the plane's top row is {:?} where the band the prompt is read on is {prompt:?}: the \
@@ -1831,26 +1825,26 @@ fn a_256_colour_palette_draws_the_bands_ground_in_its_own_greys() {
         "and the joint is the band's own grey on every channel, with no colour of its own"
     );
     assert_eq!(
-        ground.pixels().get_pixel(width - 1, cell().height()).0[..3],
+        ground.get_pixel(width - 1, cell().height()).0[..3],
         channels(shade.row(1)).expect("the band's second row in pixels"),
         "and the row under the seam's cell is the prompt's band whole, where the shadow is spent"
     );
     assert_eq!(
-        ground.pixels().get_pixel(width - 1, height - 1).0[..3],
+        ground.get_pixel(width - 1, height - 1).0[..3],
         rail,
         "and its last is the rail's tone the band closes on"
     );
     assert_ne!(
-        ground.pixels().get_pixel(width - 1, 0).0[..3],
+        ground.get_pixel(width - 1, 0).0[..3],
         well,
         "and not the well of the transcript band, which the composer's band stands on"
     );
     assert_ne!(
-        ground.pixels().get_pixel(width - 1, 0).0[..3],
+        ground.get_pixel(width - 1, 0).0[..3],
         [22, 31, 42],
         "and not the band the design's truecolour prompt is read on"
     );
-    let bottom = ground.pixels().get_pixel(width - 1, height - 1);
+    let bottom = ground.get_pixel(width - 1, height - 1);
     for at in 0..3 {
         assert!(
             bottom.0[at].abs_diff(rail[at]) < bottom.0[at].abs_diff(prompt[at]),
@@ -1860,7 +1854,7 @@ fn a_256_colour_palette_draws_the_bands_ground_in_its_own_greys() {
         );
     }
     for y in 0..height {
-        let pixel = ground.pixels().get_pixel(width - 1, y);
+        let pixel = ground.get_pixel(width - 1, y);
         assert_eq!(
             (pixel[0], pixel[1], pixel[2]),
             (pixel[1], pixel[1], pixel[1]),
@@ -1876,7 +1870,7 @@ fn a_truecolour_frames_band_is_drawn_in_the_two_tones_the_palette_gives_it() {
     let frame = frame::painted(&mut view, 80, 24);
     let band = frame.told().layout().expect("a laid out frame").composer;
     let ground = composer_plane(&frame);
-    let (width, height) = ground.pixels().dimensions();
+    let (width, height) = ground.dimensions();
     assert_eq!(
         (width, height),
         (
@@ -1891,20 +1885,20 @@ fn a_truecolour_frames_band_is_drawn_in_the_two_tones_the_palette_gives_it() {
         channels(palette.band(Band::Rail)).expect("the rail's tone in pixels"),
     );
     let column = width - 1;
-    let top = ground.pixels().get_pixel(column, 0).0;
+    let top = ground.get_pixel(column, 0).0;
     assert!(
         (0..3).all(|channel| top[channel] < prompt[channel]),
         "the plane's top row is {:?} where the band the prompt is read on is {prompt:?}: the head \
          row is the seam, and it opens on the joint the bands are parted by",
         &top[..3]
     );
-    let bottom = ground.pixels().get_pixel(column, height - 1).0;
+    let bottom = ground.get_pixel(column, height - 1).0;
     assert_eq!(
         bottom[..3],
         rail,
         "and its bottom row is the rail's own tone, which is the row the band closes on"
     );
-    let mid = ground.pixels().get_pixel(column, height / 2).0;
+    let mid = ground.get_pixel(column, height / 2).0;
     assert_eq!(
         mid[..3],
         prompt,
@@ -1921,7 +1915,7 @@ fn the_bands_ground_is_the_shade_sampled_row_by_row_from_the_prompt_band_to_the_
     let palette = *frame.palette();
     let band = frame.told().layout().expect("a laid out frame").composer;
     let ground = composer_plane(&frame);
-    let (width, height) = ground.pixels().dimensions();
+    let (width, height) = ground.dimensions();
     let column = width - 1;
     let shade = shade_of(&frame, PlaneId::Composer);
     let first = channels(shade.row(0)).expect("the band's first row in pixels");
@@ -1929,7 +1923,7 @@ fn the_bands_ground_is_the_shade_sampled_row_by_row_from_the_prompt_band_to_the_
 
     for row in 0..band.height {
         let at = u32::from(row) * cell().height() + cell().height() / 2;
-        let pixel = ground.pixels().get_pixel(column, at).0;
+        let pixel = ground.get_pixel(column, at).0;
         let said = channels(shade.row(row)).expect("a row in pixels");
         for channel in 0..3 {
             assert!(
@@ -1941,7 +1935,7 @@ fn the_bands_ground_is_the_shade_sampled_row_by_row_from_the_prompt_band_to_the_
             );
         }
     }
-    let joint = ground.pixels().get_pixel(column, 0).0;
+    let joint = ground.get_pixel(column, 0).0;
     assert!(
         (0..3).all(|channel| joint[channel] < first[channel]),
         "the plane opens on {:?} where the band the prompt is read on is {first:?}: the head row \
@@ -1949,7 +1943,7 @@ fn the_bands_ground_is_the_shade_sampled_row_by_row_from_the_prompt_band_to_the_
         &joint[..3]
     );
     assert_eq!(
-        ground.pixels().get_pixel(column, height - 1).0[..3],
+        ground.get_pixel(column, height - 1).0[..3],
         last,
         "and closes on the rail's tone"
     );
@@ -1969,7 +1963,7 @@ fn the_bands_head_row_is_the_frames_seam_claimed_over_its_plane() {
         "the placement stands under the band's own head row"
     );
     let tone = channels(shade_of(&frame, PlaneId::Composer).row(0)).expect("the band in pixels");
-    let joint = ground.pixels().get_pixel(ground.pixels().width() / 2, 0).0;
+    let joint = ground.get_pixel(ground.width() / 2, 0).0;
     for channel in 0..3 {
         assert!(
             joint[channel] < tone[channel],
@@ -2047,16 +2041,16 @@ fn a_rails_band_is_a_plane_of_its_own_beside_the_composers() {
          back over are the transcript band's"
     );
     assert_eq!(
-        band.pixels().dimensions(),
+        band.dimensions(),
         (
             u32::from(rail.width) * cell().width(),
             u32::from(rail.height) * cell().height()
         ),
         "at the pixels of the cell it is drawn on"
     );
-    let (width, height) = band.pixels().dimensions();
+    let (width, height) = band.dimensions();
     let tone = channels(palette.band(Band::Rail)).expect("a band in pixels");
-    let joint = band.pixels().get_pixel(0, 0).0;
+    let joint = band.get_pixel(0, 0).0;
     assert!(
         (0..3).all(|channel| joint[channel] < tone[channel]),
         "the plane's head is {:?} where the rail's own tone is {tone:?}: the first column is the \
@@ -2064,16 +2058,16 @@ fn a_rails_band_is_a_plane_of_its_own_beside_the_composers() {
         &joint[..3]
     );
     assert_eq!(
-        band.pixels().get_pixel(cell().width(), 0).0[..3],
+        band.get_pixel(cell().width(), 0).0[..3],
         tone,
         "and the column under the seam's cell is the rail's own tone, with no pixel of it lit"
     );
     assert_eq!(
-        band.pixels().get_pixel(width - 1, height - 1).0[..3],
+        band.get_pixel(width - 1, height - 1).0[..3],
         tone,
         "and its foot is that same tone, so no pixel of the band is drawn on the shadow"
     );
-    let middle = band.pixels().get_pixel(width - 1, height / 2).0;
+    let middle = band.get_pixel(width - 1, height / 2).0;
     for channel in 0..3 {
         assert!(
             middle[channel].abs_diff(tone[channel]) <= 1,
@@ -2129,7 +2123,7 @@ fn a_frames_rail_stands_its_gauge_on_the_row_the_ctx_fact_is_stated_on() {
          200k window is 24 hundredths of its block"
     );
     assert_eq!(
-        plane.pixels().dimensions(),
+        plane.dimensions(),
         (2 * u32::from(at.cells().width) * cell().width(), 101),
         "a gauge's plane is two bands of the row's own pixels, one for every hundredth of the \
          block, and one pixel deep where it is placed"
@@ -2204,7 +2198,7 @@ fn a_frames_three_bands_are_three_planes_of_their_own() {
             "{id:?}'s placement covers a rect that is not its band's own"
         );
         assert_eq!(
-            plane.pixels().dimensions(),
+            plane.dimensions(),
             (
                 u32::from(area.width) * cell().width(),
                 u32::from(area.height) * cell().height()
@@ -2215,10 +2209,10 @@ fn a_frames_three_bands_are_three_planes_of_their_own() {
 
     let well = channels(palette.band(Band::Well)).expect("a band in pixels");
     let band = plane_of(&frame, PlaneId::Transcript);
-    let (width, height) = band.pixels().dimensions();
+    let (width, height) = band.dimensions();
     for y in 0..height {
         for x in 0..width {
-            let pixel = band.pixels().get_pixel(x, y).0;
+            let pixel = band.get_pixel(x, y).0;
             assert_eq!(
                 pixel[..3],
                 well,
@@ -2234,7 +2228,6 @@ fn a_frames_three_bands_are_three_planes_of_their_own() {
     let (across, down) = (cell().width(), cell().height());
     let lit = |column: u32, row: u32| {
         let pixel = band
-            .pixels()
             .get_pixel(column * across + across / 2, row * down + down / 2)
             .0;
         i32::from(pixel[0]) - i32::from(tone[0])
@@ -2322,7 +2315,7 @@ fn every_ink_a_frame_draws_keeps_its_floor_on_the_pixel_its_cell_stands_on() {
     // Each plane is read through the cells it stands on and the rect of itself it shows there, so
     // the light the caret casts and the hundredth an instrument is cropped to answer for their own
     // pixels and not for a band's.
-    let planes: Vec<(Placement, Plane)> = frame
+    let planes: Vec<(Placement, image::RgbaImage)> = frame
         .told()
         .placements()
         .iter()
@@ -2349,7 +2342,7 @@ fn every_ink_a_frame_draws_keeps_its_floor_on_the_pixel_its_cell_stands_on() {
             };
             let (pixel_x, pixel_y) = at.pixel(x, y).expect("the cell the placement stands on");
             let row = y - at.cells().y;
-            let pixel = plane.pixels().get_pixel(pixel_x, pixel_y);
+            let pixel = plane.get_pixel(pixel_x, pixel_y);
             let under = [pixel[0], pixel[1], pixel[2]];
             let kept = ratio(colour, under);
             let rung = channels(shade_of(&frame, at.shade().id()).row(row))
@@ -2609,7 +2602,7 @@ fn a_window_whose_cell_changed_is_drawn_at_the_cell_it_now_reports() {
     );
     let band = crossed.told().layout().expect("a laid out frame").composer;
     assert_eq!(
-        composer_plane(&crossed).pixels().dimensions(),
+        composer_plane(&crossed).dimensions(),
         (u32::from(band.width) * 20, u32::from(band.height) * 40),
         "the composer's plane is drawn at the pixels of the cell the window now has"
     );
@@ -2729,8 +2722,8 @@ fn a_frame_whose_marker_has_stepped_makes_no_band_image() {
     );
 }
 
-fn plane_of(drawn: &frame::Frame, id: PlaneId) -> Plane {
-    Plane::draw(*placement_of(drawn, id).shade()).unwrap_or_else(|| {
+fn plane_of(drawn: &frame::Frame, id: PlaneId) -> image::RgbaImage {
+    placement_of(drawn, id).pixels().unwrap_or_else(|| {
         panic!(
             "the frame draws no picture under {id:?}, and a terminal that places pictures is \
              handed its bands' shading from every paint"
@@ -2738,7 +2731,7 @@ fn plane_of(drawn: &frame::Frame, id: PlaneId) -> Plane {
     })
 }
 
-fn composer_plane(drawn: &frame::Frame) -> Plane {
+fn composer_plane(drawn: &frame::Frame) -> image::RgbaImage {
     plane_of(drawn, PlaneId::Composer)
 }
 
@@ -2764,9 +2757,9 @@ fn shade_of(drawn: &frame::Frame, id: PlaneId) -> Shade {
     *placement_of(drawn, id).shade()
 }
 
-fn middle_of(plane: &Plane, row: u16) -> [u8; 3] {
-    let pixel = plane.pixels().get_pixel(
-        plane.pixels().width() / 2,
+fn middle_of(picture: &image::RgbaImage, row: u16) -> [u8; 3] {
+    let pixel = picture.get_pixel(
+        picture.width() / 2,
         u32::from(row) * cell().height() + cell().height() / 2,
     );
     [pixel[0], pixel[1], pixel[2]]

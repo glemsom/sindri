@@ -50,10 +50,10 @@ fn pass(held: &mut Held<Shade>, placements: &[Placement]) -> Vec<u8> {
     held.pass()
 }
 
-fn middle(plane: &Plane, row: u16, cell: CellSize) -> [u8; 3] {
-    let x = plane.pixels().width() / 2;
+fn middle(picture: &image::RgbaImage, row: u16, cell: CellSize) -> [u8; 3] {
+    let x = picture.width() / 2;
     let y = u32::from(row) * cell.height() + cell.height() / 2;
-    let pixel = plane.pixels().get_pixel(x, y);
+    let pixel = picture.get_pixel(x, y);
     [pixel[0], pixel[1], pixel[2]]
 }
 
@@ -86,15 +86,21 @@ fn faced(
 }
 
 /// The light a pixel of a band's plane carries over the rung of the row it falls in.
-fn light_over(placement: &Placement, plane: &Plane, x: u32, y: u32) -> i32 {
-    lit_over(placement, plane, CELL, x, y)
+fn light_over(placement: &Placement, picture: &image::RgbaImage, x: u32, y: u32) -> i32 {
+    lit_over(placement, picture, CELL, x, y)
 }
 
 /// The same light, on a plane drawn at any size of cell: read on the channel the shadow has not
 /// drained to the floor, which is the one the light is whole in.
-fn lit_over(placement: &Placement, plane: &Plane, cell: CellSize, x: u32, y: u32) -> i32 {
+fn lit_over(
+    placement: &Placement,
+    picture: &image::RgbaImage,
+    cell: CellSize,
+    x: u32,
+    y: u32,
+) -> i32 {
     let rung = spelled(placement.shade().row((y / cell.height()) as u16));
-    let pixel = plane.pixels().get_pixel(x, y);
+    let pixel = picture.get_pixel(x, y);
     (0..3)
         .map(|channel| i32::from(pixel[channel]) - i32::from(rung[channel]))
         .min()
@@ -152,14 +158,14 @@ fn weight_of(palette: &Palette) -> i32 {
     i32::from(palette.seam())
 }
 
-fn drawn(placement: Placement) -> Plane {
-    Plane::draw(*placement.shade()).expect("a band a plane is drawn under")
+fn drawn(placement: Placement) -> image::RgbaImage {
+    placement.pixels().expect("a band a plane is drawn under")
 }
 
 /// The fall a seam draws, which stands in the seam's own cell whatever the band beside it is.
 fn keeps_its_fall(placement: Placement, palette: &Palette, cell: CellSize, what: &str) {
     let plane = drawn(placement);
-    let (width, height) = plane.pixels().dimensions();
+    let (width, height) = plane.dimensions();
     let (axis, _) = placement.seam().expect("a band the frame parts");
     let weight = weight_of(palette);
     let extent = seam_extent(axis, cell);
@@ -269,7 +275,7 @@ fn band_of(placement: &Placement) -> Band {
     match placement.shade().id() {
         PlaneId::Transcript => Band::Well,
         PlaneId::Rail | PlaneId::Gauge | PlaneId::Bar(_) | PlaneId::Bezel => Band::Rail,
-        PlaneId::Prompt(_) | PlaneId::Composer | PlaneId::Caret | PlaneId::Face => Band::Prompt,
+        PlaneId::Prompt(_) | PlaneId::Composer | PlaneId::Caret => Band::Prompt,
     }
 }
 
@@ -429,7 +435,7 @@ fn a_seams_joint_is_darker_than_both_bands_and_ends_in_a_hairline_on_its_own() {
             let rung = spelled(placement.shade().row(0));
             let lit = |along: u32| {
                 let (x, y) = along_seam(axis, along);
-                let pixel = plane.pixels().get_pixel(x, y);
+                let pixel = plane.get_pixel(x, y);
                 [pixel[0], pixel[1], pixel[2]]
             };
 
@@ -543,7 +549,7 @@ fn a_bands_plane_is_its_shade_drawn_at_the_pixels_of_the_cell_it_covers() {
             let plane = drawn(placement);
             let peak = palette.peak(band_of(&placement));
             assert_eq!(
-                plane.pixels().dimensions(),
+                plane.dimensions(),
                 (
                     u32::from(placement.cells().width) * CELL.width(),
                     u32::from(placement.cells().height) * CELL.height()
@@ -616,7 +622,7 @@ fn a_rails_light_is_a_lamp_centred_on_the_face_and_gone_by_its_margins() {
     };
     let plane = drawn(placement);
     let peak = palette.peak(Band::Rail);
-    let (width, height) = plane.pixels().dimensions();
+    let (width, height) = plane.dimensions();
     let (across, down) = (CELL.width(), CELL.height());
     let lit = |x: u32, y: u32| light_over(&placement, &plane, x, y);
     let outside = |x: u32, y: u32| !in_seam(Axis::Down, CELL, x, y);
@@ -707,14 +713,14 @@ fn a_rail_with_no_face_is_its_own_tone_on_every_row() {
         let placement = railed(Rail::Ledger, area, Some(CELL), &palette).expect("a band to shade");
         let plane = drawn(placement);
         let tone = spelled(palette.band(Band::Rail));
-        let (width, height) = plane.pixels().dimensions();
+        let (width, height) = plane.dimensions();
 
         for y in 0..height {
             for x in 0..width {
                 if in_seam(Axis::Down, CELL, x, y) {
                     continue;
                 }
-                let pixel = plane.pixels().get_pixel(x, y);
+                let pixel = plane.get_pixel(x, y);
                 assert_eq!(
                     [pixel[0], pixel[1], pixel[2]],
                     tone,
@@ -735,7 +741,7 @@ fn a_strips_plane_is_the_one_row_it_has() {
             railed(Rail::Strip, Rect::new(6, 2, 32, 1), Some(CELL), &palette)
                 .expect("a band to shade"),
         );
-        let (width, height) = plane.pixels().dimensions();
+        let (width, height) = plane.dimensions();
         let tone = spelled(palette.band(Band::Rail));
 
         assert_eq!(
@@ -745,7 +751,7 @@ fn a_strips_plane_is_the_one_row_it_has() {
         );
         for y in 0..height {
             for x in 0..width {
-                let pixel = plane.pixels().get_pixel(x, y);
+                let pixel = plane.get_pixel(x, y);
                 assert_eq!(
                     [pixel[0], pixel[1], pixel[2]],
                     tone,
@@ -763,7 +769,7 @@ fn the_composers_plane_carries_no_light_of_the_caret_wherever_it_waits() {
         let area = Rect::new(0, 20, 80, 5);
         let placement = Placement::composer(area, Some(CELL), &palette).expect("a band to shade");
         let plane = drawn(placement);
-        let (width, height) = plane.pixels().dimensions();
+        let (width, height) = plane.dimensions();
 
         for y in 0..height {
             let rung = spelled(placement.shade().row((y / CELL.height()) as u16));
@@ -771,7 +777,7 @@ fn the_composers_plane_carries_no_light_of_the_caret_wherever_it_waits() {
                 if in_seam(Axis::Across, CELL, x, y) {
                     continue;
                 }
-                let pixel = plane.pixels().get_pixel(x, y);
+                let pixel = plane.get_pixel(x, y);
                 let carried = i32::from(pixel[0]) - i32::from(rung[0]);
                 assert_eq!(
                     carried, 0,
@@ -791,7 +797,7 @@ fn the_carets_light_peaks_on_the_row_under_the_seam_and_is_spent_by_its_foot() {
         let area = Rect::new(0, 20, 80, 5);
         let placement = caret_light(area, 12, &palette);
         let plane = drawn(placement);
-        let (width, height) = plane.pixels().dimensions();
+        let (width, height) = plane.dimensions();
         let centre = light_centre();
         let down = CELL.height();
         let peak = palette.peak(Band::Prompt);
@@ -855,7 +861,7 @@ fn no_pixel_of_any_bands_plane_is_a_blend_of_two_rungs() {
     for (spelling, palette) in SPELLED {
         for (band, at, placement) in lit_bands(&palette) {
             let plane = drawn(placement);
-            let (width, height) = plane.pixels().dimensions();
+            let (width, height) = plane.dimensions();
             let down = CELL.height();
             let most = i32::from(palette.lift(at));
             let seam = placement.seam().map(|(axis, _)| axis);
@@ -863,7 +869,7 @@ fn no_pixel_of_any_bands_plane_is_a_blend_of_two_rungs() {
             for y in 0..height {
                 let ground = spelled(placement.shade().row((y / down) as u16));
                 for x in 0..width {
-                    let pixel = plane.pixels().get_pixel(x, y);
+                    let pixel = plane.get_pixel(x, y);
                     let drawn = [pixel[0], pixel[1], pixel[2]];
                     // A channel the shadow has drained to the floor says nothing of the light.
                     let carried: Vec<i32> = (0..3)
@@ -900,7 +906,7 @@ fn no_pixel_of_a_band_is_under_its_rung_but_at_the_joint_it_is_parted_from() {
     for (spelling, palette) in SPELLED {
         for (band, _, placement) in lit_bands(&palette) {
             let plane = drawn(placement);
-            let (width, height) = plane.pixels().dimensions();
+            let (width, height) = plane.dimensions();
             let down = CELL.height();
             let seam = placement.seam().map(|(axis, _)| axis);
 
@@ -910,7 +916,7 @@ fn no_pixel_of_a_band_is_under_its_rung_but_at_the_joint_it_is_parted_from() {
                     if seam.is_some_and(|axis| in_seam(axis, CELL, x, y)) {
                         continue;
                     }
-                    let pixel = plane.pixels().get_pixel(x, y);
+                    let pixel = plane.get_pixel(x, y);
                     for channel in 0..3 {
                         assert!(
                             pixel[channel] >= ground[channel],
@@ -930,7 +936,7 @@ fn no_pixel_of_a_band_is_under_its_rung_but_at_the_joint_it_is_parted_from() {
             };
             let (x, y) = along_seam(axis, 0);
             let ground = spelled(placement.shade().row(0));
-            let joint = plane.pixels().get_pixel(x, y);
+            let joint = plane.get_pixel(x, y);
             for channel in 0..3 {
                 assert!(
                     joint[channel] < ground[channel],
@@ -949,11 +955,11 @@ fn no_two_pixels_of_a_band_are_a_step_apart_the_eye_can_find() {
     for (spelling, palette) in SPELLED {
         for (band, _, placement) in lit_bands(&palette) {
             let plane = drawn(placement);
-            let (width, height) = plane.pixels().dimensions();
+            let (width, height) = plane.dimensions();
             let down = CELL.height();
             let rung = |y: u32| spelled(placement.shade().row((y / down) as u16));
             let at = |x: u32, y: u32| {
-                let pixel = plane.pixels().get_pixel(x, y);
+                let pixel = plane.get_pixel(x, y);
                 [pixel[0], pixel[1], pixel[2]]
             };
             let apart = |left: [u8; 3], right: [u8; 3]| {
@@ -1004,12 +1010,12 @@ fn no_two_pixels_of_a_band_are_a_step_apart_the_eye_can_find() {
 fn the_carets_light_dies_away_either_side_of_the_caret() {
     let palette = Palette::TRUECOLOR;
     let plane = drawn(caret_light(Rect::new(0, 20, 80, 5), 4, &palette));
-    let row = plane.pixels().height() / 2;
+    let row = plane.height() / 2;
     let centre = light_centre();
 
     let mut last = 0;
     for x in 0..centre {
-        let pixel = plane.pixels().get_pixel(x, row);
+        let pixel = plane.get_pixel(x, row);
         assert!(
             i32::from(pixel[0]) + DITHER_STEP >= last,
             "the light at pixel {x} of row {row} is darker than the pixel further from its centre \
@@ -1018,8 +1024,8 @@ fn the_carets_light_dies_away_either_side_of_the_caret() {
         last = i32::from(pixel[0]);
     }
     let mut last = i32::from(u8::MAX);
-    for x in centre..plane.pixels().width() {
-        let pixel = plane.pixels().get_pixel(x, row);
+    for x in centre..plane.width() {
+        let pixel = plane.get_pixel(x, row);
         assert!(
             i32::from(pixel[0]) <= last + DITHER_STEP,
             "the light at pixel {x} of row {row} is lighter than the pixel nearer its centre \
@@ -1027,8 +1033,8 @@ fn the_carets_light_dies_away_either_side_of_the_caret() {
         );
         last = i32::from(pixel[0]);
     }
-    let lit = plane.pixels().get_pixel(centre, row);
-    let far = plane.pixels().get_pixel(plane.pixels().width() - 1, row);
+    let lit = plane.get_pixel(centre, row);
+    let far = plane.get_pixel(plane.width() - 1, row);
     assert!(
         lit[0] > far[0],
         "the caret's own column is no lighter than the light's far side: {lit:?} against {far:?}"
@@ -1056,11 +1062,11 @@ fn a_transcripts_well_is_flat_under_a_prompt() {
             );
             let plate = drawn(prompt);
             let well = spelled(palette.band(Band::Well));
-            let pixel = |plane: &Plane, x: u32, y: u32| {
-                let pixel = plane.pixels().get_pixel(x, y);
+            let pixel = |plane: &image::RgbaImage, x: u32, y: u32| {
+                let pixel = plane.get_pixel(x, y);
                 [pixel[0], pixel[1], pixel[2]]
             };
-            let (width, height) = transcript.pixels().dimensions();
+            let (width, height) = transcript.dimensions();
 
             assert_eq!(
                 (width, height),
@@ -1935,7 +1941,7 @@ fn a_gauges_fill_is_the_pixels_of_the_share_it_is_drawn_at_and_its_trace_the_pix
             let fill_light = palette.peak(Band::Rail) / 4 * 3;
             let mut traced = None;
             for x in 0..width {
-                let pixel = plane.pixels().get_pixel(at.x + x, at.y).0;
+                let pixel = plane.get_pixel(at.x + x, at.y).0;
                 if pixel[3] == 0 {
                     assert!(
                         x >= fill,
@@ -2009,7 +2015,7 @@ fn a_gauges_track_is_ticked_on_the_quarters_its_fill_has_not_reached() {
         .filter(|quarter| *quarter >= fill)
         .collect();
     let ticks: Vec<u32> = (fill..width)
-        .filter(|x| plane.pixels().get_pixel(*x, 0).0[3] == 255)
+        .filter(|x| plane.get_pixel(*x, 0).0[3] == 255)
         .collect();
     assert_eq!(
         ticks, quarters,
@@ -2017,9 +2023,9 @@ fn a_gauges_track_is_ticked_on_the_quarters_its_fill_has_not_reached() {
          have not reached, and never through the fill"
     );
     let at = placement.shows().expect("the gauge's ladder to be placed");
-    let fill_light = over(&placement, plane.pixels().get_pixel(0, at.y).0);
+    let fill_light = over(&placement, plane.get_pixel(0, at.y).0);
     for x in quarters {
-        let tick = over(&placement, plane.pixels().get_pixel(x, 0).0);
+        let tick = over(&placement, plane.get_pixel(x, 0).0);
         assert!(
             tick.iter().zip(fill_light).all(|(tick, fill)| tick < &fill),
             "column {x} of the track is drawn at {tick:?} channels of light, and a tick is \
@@ -2036,7 +2042,7 @@ fn a_gauges_ladder_holds_every_hundredth_of_the_block_and_its_hundredth_rung_the
     let placement = gauge_ink(area, 50, false, &palette);
     let plane = drawn(placement);
     assert_eq!(
-        plane.pixels().dimensions(),
+        plane.dimensions(),
         (width * 2, 101),
         "a gauge's ladder is two bands of the {width} pixels it is drawn over, and one rung per \
          hundredth of the block"
@@ -2045,7 +2051,7 @@ fn a_gauges_ladder_holds_every_hundredth_of_the_block_and_its_hundredth_rung_the
         let fill = instrument::Share::of(u8::try_from(rung).expect("a rung")).pixels(width);
         for x in 0..fill {
             assert!(
-                plane.pixels().get_pixel(x, rung).0[3] == 255,
+                plane.get_pixel(x, rung).0[3] == 255,
                 "rung {rung} of the ladder leaves column {x} of its {fill} pixels of fill to the \
                  band, where its hundredth of the block is {fill}"
             );
@@ -2072,8 +2078,8 @@ fn a_gauges_second_band_is_the_ink_the_frames_own_meter_turns_to() {
         calm.shows().expect("a placement").y,
         "and the band it turns to is no rung of its own"
     );
-    let calm_light = over(&calm, drawn(calm).pixels().get_pixel(20, at.y).0);
-    let turned_light = over(&turned, drawn(turned).pixels().get_pixel(at.x + 20, at.y).0);
+    let calm_light = over(&calm, drawn(calm).get_pixel(20, at.y).0);
+    let turned_light = over(&turned, drawn(turned).get_pixel(at.x + 20, at.y).0);
     let (low, high) = (
         *calm_light.iter().min().expect("three channels"),
         *calm_light.iter().max().expect("three channels"),
@@ -2113,7 +2119,7 @@ fn a_bar_is_the_pixels_its_figure_takes_and_no_pixel_beside_them() {
                     "{spelling} holds the {bar:?} bar under an identity of its own"
                 );
                 for x in 0..width {
-                    let pixel = plane.pixels().get_pixel(x, at.y).0;
+                    let pixel = plane.get_pixel(x, at.y).0;
                     if x >= fill {
                         assert_eq!(
                             pixel,
@@ -2173,13 +2179,13 @@ fn a_bezel_is_a_groove_inside_the_region_it_frames() {
         (area.x, area.y, 0, 0, width, height),
         "a bezel is the region's own pixels, placed over the region it frames"
     );
-    assert_eq!(plane.pixels().dimensions(), (width, height));
+    assert_eq!(plane.dimensions(), (width, height));
 
     let tone = spelled(palette.band(Band::Rail));
     let weight = palette.seam();
     let shadow = tone.map(|channel| channel.saturating_sub(weight));
     let lifted = tone.map(|channel| channel.saturating_add(weight));
-    let pixel = |x, y| plane.pixels().get_pixel(x, y).0;
+    let pixel = |x, y| plane.get_pixel(x, y).0;
 
     for x in 0..width {
         assert_eq!(

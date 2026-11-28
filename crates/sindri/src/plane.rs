@@ -39,7 +39,6 @@ pub enum PlaneId {
     Rail,
     Transcript,
     Caret,
-    Face,
     Gauge,
     Bar(Bar),
     Bezel,
@@ -1058,8 +1057,7 @@ impl Placement {
         self.shade.places()
     }
 
-    /// The pictures this placement's shade is drawn as, and none where the band is drawn in cells
-    /// alone.
+    /// The picture this placement is drawn as, and none where the band is drawn in cells alone.
     pub fn pixels(&self) -> Option<image::RgbaImage> {
         self.shade.pixels()
     }
@@ -1074,29 +1072,6 @@ impl Placement {
         let kept = Kept::of(self.shade, size.cols, size.rows, cell);
         held.hold(&kept, || self.pixels());
         held.place(&kept, self.cells, self.shows);
-    }
-}
-
-#[derive(Clone, Debug)]
-pub struct Plane {
-    shade: Shade,
-    pixels: image::RgbaImage,
-}
-
-impl Plane {
-    pub fn draw(shade: Shade) -> Option<Plane> {
-        Some(Plane {
-            pixels: shade.pixels()?,
-            shade,
-        })
-    }
-
-    pub fn shade(&self) -> &Shade {
-        &self.shade
-    }
-
-    pub fn pixels(&self) -> &image::RgbaImage {
-        &self.pixels
     }
 }
 

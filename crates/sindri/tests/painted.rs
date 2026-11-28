@@ -1795,12 +1795,9 @@ fn illuminated_prompt_clipping_moves_the_original_pixels_and_preserves_end_corne
         })
         .unwrap();
     assert!(prompt.shows().unwrap().y > 0);
-    let plane = sindri::plane::Plane::draw(*prompt.shade()).expect("a prompt's picture");
-    assert_ne!(
-        plane.pixels().get_pixel(0, 0),
-        plane.pixels().get_pixel(4, 4)
-    );
-    for pixel in plane.pixels().pixels() {
+    let plane = prompt.pixels().expect("a prompt's picture");
+    assert_ne!(plane.get_pixel(0, 0), plane.get_pixel(4, 4));
+    for pixel in plane.pixels() {
         let color = ratatui::style::Color::Rgb(pixel[0], pixel[1], pixel[2]);
         let luminance = |color| {
             let c = sindri::palette::channels(color).unwrap().map(|v| {
@@ -2303,10 +2300,10 @@ fn every_ink_keeps_its_floor_on_visible_prompt_answer_and_rail_pixels() {
         );
         let frame = frame::painted(&mut view, 120, 40);
         for placement in frame.told().placements() {
-            let plane = sindri::plane::Plane::draw(*placement.shade()).expect("a band's picture");
+            let plane = placement.pixels().expect("a band's picture");
             let prompt = matches!(placement.shade().id(), sindri::plane::PlaneId::Prompt(_));
             let cell = sindri::graphics::CellSize::NOMINAL;
-            for (x, y, pixel) in plane.pixels().enumerate_pixels() {
+            for (x, y, pixel) in plane.enumerate_pixels() {
                 if placement.seam().is_some_and(|(axis, _)| match axis {
                     sindri::plane::Axis::Down => x < cell.width(),
                     sindri::plane::Axis::Across => y < cell.height(),
@@ -2372,8 +2369,7 @@ fn huge_opened_prompt_uploads_are_bounded_by_the_visible_band_through_scroll_and
                 .filter(|p| matches!(p.shade().id(), sindri::plane::PlaneId::Prompt(_)))
             {
                 assert_eq!(placement.cells().intersection(band), placement.cells());
-                let plane = sindri::plane::Plane::draw(*placement.shade()).expect("a picture");
-                let image = plane.pixels();
+                let image = placement.pixels().expect("a picture");
                 assert!(image.width() <= u32::from(band.width) * 10);
                 assert!(
                     image.height() <= u32::from(band.height) * 20 * 3,
@@ -2603,7 +2599,6 @@ fn calls_take_no_picture_placements_across_terminal_changes() {
                     | PlaneId::Rail
                     | PlaneId::Transcript
                     | PlaneId::Caret
-                    | PlaneId::Face
                     | PlaneId::Gauge
                     | PlaneId::Bar(_)
                     | PlaneId::Bezel
