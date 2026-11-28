@@ -1199,12 +1199,6 @@ fn drawn_at(row: &Row, column: u16) -> Option<char> {
     glyph_at(&painted_row(row, row.width().max(1)), column)
 }
 
-fn glyph_at(cells: &Buffer, column: u16) -> Option<char> {
-    cells
-        .cell((column, 0))
-        .and_then(|cell| cell.symbol().chars().next())
-}
-
 #[test]
 fn the_marker_that_says_what_a_row_is_stands_in_the_gutter() {
     let secrets = SecretSet::default();
@@ -2573,31 +2567,41 @@ fn a_result_with_no_verdict_says_the_numbers_and_guesses_no_exit() {
     );
 }
 
-fn painted(row: &Row, cols: u16) -> Vec<(char, Look)> {
-    let palette = Palette::TRUECOLOR;
+fn painted_row(row: &Row, cols: u16) -> Buffer {
     let area = Rect::new(0, 0, cols, 1);
     let mut buffer = Buffer::empty(area);
     row.paint(
         area,
         &mut buffer,
-        &palette,
+        &Palette::TRUECOLOR,
         &mut Links::none(),
         &mut Sizes::none(),
     );
+    buffer
+}
+
+fn glyph_at(cells: &Buffer, column: u16) -> Option<char> {
+    cells
+        .cell((column, 0))
+        .and_then(|cell| cell.symbol().chars().next())
+}
+
+fn painted(row: &Row, cols: u16) -> Vec<(char, Look)> {
+    let buffer = painted_row(row, cols);
     (0..row.width())
         .map(|x| {
             let cell = buffer
                 .cell((x, 0))
                 .unwrap_or_else(|| panic!("column {x} is outside the row"));
-            let look = Look::of(cell, &palette)
+            let look = Look::of(cell, &Palette::TRUECOLOR)
                 .unwrap_or_else(|| panic!("column {x} is drawn in a style that is not a look"));
-            let glyph = cell.symbol().chars().next().expect("one glyph a cell");
+            let glyph = glyph_at(&buffer, x).expect("one glyph a cell");
             (glyph, look)
         })
         .collect()
 }
 
-fn painted_row(row: &Row, cols: u16) -> Buffer {
+fn spelled(row: &Row, cols: u16) -> String {
     let band = Rect::new(0, 0, cols, 4);
     let mut buffer = Buffer::empty(band);
     let mut sizes = Sizes::none();
@@ -2609,11 +2613,6 @@ fn painted_row(row: &Row, cols: u16) -> Buffer {
         &mut sizes,
     );
     sizes.settle(band, &mut buffer, &Palette::TRUECOLOR);
-    buffer
-}
-
-fn spelled(row: &Row, cols: u16) -> String {
-    let buffer = painted_row(row, cols);
     (0..row.width().min(cols))
         .filter_map(|x| buffer.cell((x, 0)))
         .map(|cell| cell.symbol())
