@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use base64::Engine;
 use ratatui::layout::Rect;
 
-use crate::graphics::CellSize;
+use crate::graphics::{CellSize, Footprint};
 use crate::pulse::Turning;
 
 /// The first identity a picture is held under, and the one past the last: an identity is the
@@ -88,11 +88,12 @@ impl Kept {
     }
 
     fn whole(&self) -> image::math::Rect {
+        let (width, height) = Footprint::new(self.cols, self.rows).pixels(self.cell);
         image::math::Rect {
             x: 0,
             y: 0,
-            width: u32::from(self.cols) * self.cell.width(),
-            height: u32::from(self.rows) * self.cell.height(),
+            width,
+            height,
         }
     }
 }

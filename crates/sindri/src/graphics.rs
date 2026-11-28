@@ -50,6 +50,33 @@ impl Default for CellSize {
     }
 }
 
+/// The cells a picture may be fitted into: no picture of a frame's own takes more, and a band or a
+/// line gives it less.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Room {
+    cols: u16,
+    rows: u16,
+}
+
+impl Room {
+    pub(crate) const MAX: Room = Room {
+        cols: MAX_COLS,
+        rows: MAX_ROWS,
+    };
+
+    pub(crate) fn new(cols: u16, rows: u16) -> Room {
+        Room { cols, rows }
+    }
+
+    pub fn cols(&self) -> u16 {
+        self.cols
+    }
+
+    pub fn rows(&self) -> u16 {
+        self.rows
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Footprint {
     cols: u16,
@@ -57,13 +84,6 @@ pub struct Footprint {
 }
 
 impl Footprint {
-    /// The most cells one picture may take, on either axis: the room a surface gives a picture
-    /// when nothing narrows it.
-    pub(crate) const MAX: Footprint = Footprint {
-        cols: MAX_COLS,
-        rows: MAX_ROWS,
-    };
-
     pub(crate) fn new(cols: u16, rows: u16) -> Footprint {
         Footprint { cols, rows }
     }
@@ -87,8 +107,8 @@ impl Footprint {
 
     /// These cells shrunk into `room`: one scale on both axes, so the picture keeps its shape, and
     /// never grown. The room is the one place a shape is given up.
-    pub(crate) fn fitted(self, room: Footprint) -> Footprint {
-        let room = Footprint {
+    pub(crate) fn fitted(self, room: Room) -> Footprint {
+        let room = Room {
             cols: room.cols.clamp(1, MAX_COLS),
             rows: room.rows.clamp(1, MAX_ROWS),
         };

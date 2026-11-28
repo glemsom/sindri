@@ -2,7 +2,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Color;
 
-use crate::graphics::CellSize;
+use crate::graphics::{CellSize, Footprint};
 use crate::held::{Held, Kept, Pixels, Told};
 use crate::ink::Ink;
 use crate::instrument;
@@ -62,10 +62,7 @@ impl Size {
     }
 
     fn pixels(self, cell: CellSize) -> (u32, u32) {
-        (
-            u32::from(self.cols) * cell.width(),
-            u32::from(self.rows) * cell.height(),
-        )
+        Footprint::new(self.cols, self.rows).pixels(cell)
     }
 }
 
