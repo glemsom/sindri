@@ -680,7 +680,7 @@ fn a_live_run_states_its_word_where_it_opens_past_the_marker_glyph() {
 fn a_stopped_run_s_row_is_the_stop_s_own_word_under_the_mark_that_stop_earns() {
     for (stop, glyph, ink) in [
         (Stop::Final, '✓', Ink::Ok),
-        (Stop::MaxTurns, '✗', Ink::Err),
+        (Stop::MaxTurns(250), '✗', Ink::Err),
         (Stop::Budget(Budget::Clock), '✗', Ink::Err),
         (Stop::Cancelled, '✗', Ink::Err),
         (wire_refused(), '✗', Ink::Err),
@@ -722,7 +722,7 @@ fn a_stopped_run_s_row_is_the_stop_s_own_word_under_the_mark_that_stop_earns() {
 #[test]
 fn a_live_run_wears_no_stop_s_mark_whatever_the_frame_s_marker_settled_on() {
     let area = band(COLUMNS, 19);
-    let settled = Pulse::settled(&Stop::MaxTurns, 1_240);
+    let settled = Pulse::settled(&Stop::MaxTurns(250), 1_240);
 
     assert_eq!(
         laid(&live(), Shape::Ledger, area, Some(&settled))[0],

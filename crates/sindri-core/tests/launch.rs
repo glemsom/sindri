@@ -1046,7 +1046,7 @@ fn a_launch_stopped_by_the_turn_cap_writes_the_turn_it_took_once() {
 
     assert_eq!(
         outcome.stopped(),
-        &Stop::MaxTurns,
+        &Stop::MaxTurns(1),
         "one turn is the cap this launch was given"
     );
     assert_eq!(

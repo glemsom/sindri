@@ -1076,7 +1076,7 @@ fn three_exchanges_are_three_prompts_and_three_answers_and_no_row_saying_a_run_e
 fn the_stop_row_and_the_mark_at_the_head_of_the_answer_say_one_word() {
     let secrets = SecretSet::default();
     for stop in [
-        Stop::MaxTurns,
+        Stop::MaxTurns(250),
         Stop::Budget(Budget::Clock),
         Stop::Cancelled,
         failed(),
@@ -4418,7 +4418,7 @@ fn failed() -> Stop {
 #[test]
 fn every_stop_but_a_final_one_is_drawn_under_its_own_word_on_the_mark_it_wears() {
     let stops = [
-        (Stop::MaxTurns, "✗ max_turns", Ink::Err),
+        (Stop::MaxTurns(250), "✗ max_turns", Ink::Err),
         (Stop::Budget(Budget::Clock), "✗ budget", Ink::Err),
         (Stop::Budget(Budget::Output), "✗ budget", Ink::Err),
         (Stop::Cancelled, "✗ cancelled", Ink::Err),
@@ -4453,7 +4453,11 @@ fn an_error_stop_carries_one_line_of_its_words_and_no_other_stop_carries_a_line(
          {drawn:?}"
     );
 
-    for stop in [Stop::MaxTurns, Stop::Budget(Budget::Clock), Stop::Cancelled] {
+    for stop in [
+        Stop::MaxTurns(250),
+        Stop::Budget(Budget::Clock),
+        Stop::Cancelled,
+    ] {
         let rows = layout(&stop_entry(stop.clone()), 60);
         assert_eq!(
             rows.len(),

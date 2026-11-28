@@ -6348,10 +6348,10 @@ fn a_run_that_ended_on_no_words_keeps_the_marker_on_a_row_of_its_own() {
                     text: SecretSet::default().redact(""),
                 },
                 Entry::Stop {
-                    stop: Stop::MaxTurns,
+                    stop: Stop::MaxTurns(250),
                 },
             ])
-            .pulsed(Some(Pulse::settled(&Stop::MaxTurns, 5_000))),
+            .pulsed(Some(Pulse::settled(&Stop::MaxTurns(250), 5_000))),
     );
     let drawn = painted(&mut view, 100, 30);
 
