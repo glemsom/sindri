@@ -773,13 +773,10 @@ pub(crate) fn rows(facts: &Facts, shape: Shape, band: Rect, marker: Option<&Puls
 pub(crate) fn draw(rows: &[Row], at: Rect, spelled: bool, buffer: &mut Buffer, palette: &Palette) {
     for row in rows.iter().take(usize::from(at.height)) {
         let y = at.y.saturating_add(row.y());
-        let blank = spelled && row.blanks();
+        let blanked = spelled && row.blanks();
         for (x, part) in row.parts() {
             let x = at.x.saturating_add(MARGIN).saturating_add(*x);
-            match blank && matches!(part, Part::Value(_)) {
-                true => part.blank(buffer, x, y, palette),
-                false => part.draw(buffer, x, y, palette),
-            }
+            part.draw(buffer, x, y, blanked, palette);
         }
     }
 }
@@ -1054,30 +1051,34 @@ impl Part {
         u16::try_from(columns).unwrap_or(u16::MAX)
     }
 
-    pub(crate) fn draw(&self, buffer: &mut Buffer, x: u16, y: u16, palette: &Palette) {
-        match self {
-            Part::Run(text, ink) => {
-                pen::run(buffer, x, y, text, *ink, palette);
-            }
-            Part::Value(value) => {
-                value.draw(buffer, x, y, palette);
-            }
-        }
-    }
-
     // A bigger figure stands over the plain text of its value, so the whole of that text goes: a
     // picture under a sized word shows through the glyph it covers. Only a frame that spells its
     // runs draws this one, because a terminal that scales no text draws the value as it stands.
-    fn blank(&self, buffer: &mut Buffer, x: u16, y: u16, palette: &Palette) {
-        if let Part::Value(value) = self {
-            pen::run(
-                buffer,
-                x,
-                y,
-                &pen::blank(pen::cells(value.text())),
-                value.ink(),
-                palette,
-            );
+    pub(crate) fn draw(
+        &self,
+        buffer: &mut Buffer,
+        x: u16,
+        y: u16,
+        blanked: bool,
+        palette: &Palette,
+    ) {
+        match (self, blanked) {
+            (Part::Run(text, ink), _) => {
+                pen::run(buffer, x, y, text, *ink, palette);
+            }
+            (Part::Value(value), false) => {
+                value.draw(buffer, x, y, palette);
+            }
+            (Part::Value(value), true) => {
+                pen::run(
+                    buffer,
+                    x,
+                    y,
+                    &pen::blank(pen::cells(value.text())),
+                    value.ink(),
+                    palette,
+                );
+            }
         }
     }
 }

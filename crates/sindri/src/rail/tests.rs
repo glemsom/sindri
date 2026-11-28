@@ -414,9 +414,7 @@ fn the_rails_plane_is_one_tone_in_every_pixel_it_covers() {
     .into_iter()
     .next()
     .expect("a palette that spells its colours is handed the band's shading");
-    let plane = placement.pixels().expect("a band a plane is drawn under");
-
-    let pixels = plane;
+    let pixels = placement.pixels().expect("a band a plane is drawn under");
     let (width, height) = pixels.dimensions();
     let tone = channels(PALETTE.band(Band::Rail)).expect("a band in pixels");
     let seam = CellSize::NOMINAL.width();
@@ -2061,7 +2059,7 @@ fn a_states_word_is_laid_nowhere_over_a_row_already_written() {
 }
 
 #[test]
-fn a_rail_with_no_big_text_lays_nothing_a_terminal_scales() {
+fn a_rail_with_no_state_word_and_no_figure_sets_no_text_big() {
     let area = band(COLUMNS, 8);
     let mut plain = Buffer::empty(area);
     paint(&frame(), Rail::Ledger, area, None, &mut plain, &PALETTE);
@@ -2069,7 +2067,8 @@ fn a_rail_with_no_big_text_lays_nothing_a_terminal_scales() {
     let (laid, sized) = sized_rail(&frame(), Rail::Ledger, area, None);
     assert!(
         laid.laid().iter().all(|one| one.run().scale() == 1),
-        "a rail with no state word and no figure offers the terminal no run it scales: {:?}",
+        "a rail with no state word and no figure sets no run big: every run it lays is one cell \
+         tall, and only its labels ask the terminal for a fraction: {:?}",
         laid.laid().iter().map(Laid::run).collect::<Vec<_>>()
     );
     for y in 0..area.height {

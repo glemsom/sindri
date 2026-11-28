@@ -113,7 +113,7 @@ fn a_status_is_neither_a_progress_report_nor_a_query() {
         Told::Waiting { turn: 12 },
         Told::Stopped {
             turn: 12,
-            stop: Stop::MaxTurns(250),
+            stop: Stop::MaxTurns(Some(250)),
         },
         Told::Stopped {
             turn: 12,

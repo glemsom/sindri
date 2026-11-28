@@ -170,7 +170,7 @@ fn a_run_that_reached_its_answer_settles_on_a_check_and_the_duration_it_stopped_
 fn a_settled_marker_says_the_stops_own_word_and_only_a_final_answer_goes_without_one() {
     let stops = [
         (Stop::Final, "✓ 3.1s", '✓', Ink::Ok),
-        (Stop::MaxTurns(250), "✗ max_turns 3.1s", '✗', Ink::Err),
+        (Stop::MaxTurns(Some(250)), "✗ max_turns 3.1s", '✗', Ink::Err),
         (Stop::Budget(Budget::Clock), "✗ budget 3.1s", '✗', Ink::Err),
         (Stop::Budget(Budget::Output), "✗ budget 3.1s", '✗', Ink::Err),
         (Stop::Cancelled, "✗ cancelled 3.1s", '✗', Ink::Err),
@@ -214,7 +214,7 @@ fn a_cancelled_run_settles_as_cancelled_and_is_never_mistaken_for_a_failure() {
 
 #[test]
 fn the_widest_marker_asks_for_one_cell_and_fourteen_columns() {
-    let widest = Pulse::settled(&Stop::MaxTurns(250), 5_000);
+    let widest = Pulse::settled(&Stop::MaxTurns(Some(250)), 5_000);
 
     assert_eq!(widest.words(), "max_turns 5.0s");
     assert_eq!(
@@ -407,7 +407,7 @@ fn the_loop_the_face_turns_is_the_one_the_run_s_state_asks_for() {
         Some(2),
         "the flash is two cycles of the breath and no more"
     );
-    for stop in [Stop::Final, Stop::MaxTurns(250), Stop::Cancelled] {
+    for stop in [Stop::Final, Stop::MaxTurns(Some(250)), Stop::Cancelled] {
         assert_eq!(
             Pulse::settled(&stop, 900).turning(),
             None,
