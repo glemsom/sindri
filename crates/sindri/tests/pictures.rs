@@ -20,7 +20,7 @@ use sindri::picture::{self, Surface};
 use sindri::pictures::{PLACEHOLDER, Pictures};
 use sindri::plane::{Placement, Plane, PlaneId, Shade};
 use sindri::pulse::Pulse;
-use sindri::rows::{MARGIN, Row};
+use sindri::rows::MARGIN;
 use sindri::view::{Transcript, View};
 use sindri_core::policy::Enforcement;
 use sindri_core::records::Entry;
@@ -450,7 +450,7 @@ fn a_picture_is_laid_out_as_the_rows_it_takes_with_its_words_at_the_head() {
         .expect("the picture is a row of the answer");
 
     assert_eq!(
-        rows[at].glyphs(),
+        frame::drawn(&rows[at], 80),
         "a purple field",
         "the row the picture stands on is its words, which is what a copy of it takes"
     );
@@ -461,14 +461,17 @@ fn a_picture_is_laid_out_as_the_rows_it_takes_with_its_words_at_the_head() {
         "and the cells of it are the cells it was measured into"
     );
     assert_eq!(
-        rows[at + 1].glyphs(),
+        frame::drawn(&rows[at + 1], 80),
         "",
         "the second of its two rows is the picture's own and holds no words"
     );
     assert!(
-        rows.iter().any(|row| row.glyphs().contains("after")),
+        rows.iter()
+            .any(|row| frame::drawn(row, 80).contains("after")),
         "and what the answer said after the picture is still in the answer: {:?}",
-        rows.iter().map(Row::glyphs).collect::<Vec<_>>()
+        rows.iter()
+            .map(|row| frame::drawn(row, 80))
+            .collect::<Vec<_>>()
     );
     assert!(
         rows.iter().all(|row| row.width() <= 80),
@@ -483,10 +486,12 @@ fn a_picture_written_with_no_alternate_text_is_spoken_of_as_its_source() {
     let rows = markdown::rows_on("![](shot.png)", 80, 0, &surface(&workspace));
 
     assert_eq!(
-        rows.iter()
-            .find(|row| row.picture().is_some())
-            .expect("the picture is a row")
-            .glyphs(),
+        frame::drawn(
+            rows.iter()
+                .find(|row| row.picture().is_some())
+                .expect("the picture is a row"),
+            80,
+        ),
         "shot.png"
     );
 }
@@ -508,7 +513,10 @@ fn a_terminal_that_places_no_picture_is_given_the_words_and_no_rows_for_it() {
         "nothing here claims a picture will be drawn"
     );
     assert_eq!(
-        rows.iter().map(Row::glyphs).collect::<Vec<_>>().join("\n"),
+        rows.iter()
+            .map(|row| frame::drawn(row, 80))
+            .collect::<Vec<_>>()
+            .join("\n"),
         "before\n\na purple field\n\nafter",
         "the words the picture was pointed at with stand in one row of their own"
     );
@@ -520,7 +528,11 @@ fn a_refused_picture_is_a_row_saying_why_it_was_not_drawn() {
     shoot(&root.path().join("outside.png"), 40, 40);
 
     let rows = markdown::rows_on("![a field](../outside.png)", 80, 0, &surface(&workspace));
-    let said = rows.iter().map(Row::glyphs).collect::<Vec<_>>().join("\n");
+    let said = rows
+        .iter()
+        .map(|row| frame::drawn(row, 80))
+        .collect::<Vec<_>>()
+        .join("\n");
 
     assert!(
         said.contains("a field") && said.contains("outside the workspace"),
@@ -541,7 +553,11 @@ fn a_picture_whose_words_are_wider_than_the_band_wraps_and_is_never_cut() {
     for draws in [true, false] {
         let on = Surface::of(Some(&taken), CellSize::new(10, 20), draws, false);
         let rows = markdown::rows_on(&format!("![{alt}](shot.png)"), 30, 0, &on);
-        let said = rows.iter().map(Row::glyphs).collect::<Vec<_>>().join(" ");
+        let said = rows
+            .iter()
+            .map(|row| frame::drawn(row, 30))
+            .collect::<Vec<_>>()
+            .join(" ");
 
         assert!(
             rows.iter().all(|row| row.width() <= 30),
@@ -557,7 +573,11 @@ fn a_picture_whose_words_are_wider_than_the_band_wraps_and_is_never_cut() {
     let (above, band) = workspace(40, 40);
     shoot(&above.path().join("outside.png"), 40, 40);
     let rows = markdown::rows_on("![a field](../outside.png)", 24, 0, &surface(&band));
-    let said = rows.iter().map(Row::glyphs).collect::<Vec<_>>().join(" ");
+    let said = rows
+        .iter()
+        .map(|row| frame::drawn(row, 24))
+        .collect::<Vec<_>>()
+        .join(" ");
 
     assert!(
         rows.iter().all(|row| row.width() <= 24),
@@ -1153,12 +1173,12 @@ fn a_mermaid_fence_that_draws_is_a_block_the_diagram_is_placed_over() {
     let diagram = rows[at].picture().expect("the picture of that row");
 
     assert_eq!(
-        rows[at].glyphs(),
+        frame::drawn(&rows[at], 200),
         "▏ mermaid",
         "the block's first row is the one it opened with, and the picture is placed over it"
     );
     assert_eq!(
-        rows[at + 1].glyphs(),
+        frame::drawn(&rows[at + 1], 200),
         "▏ flowchart TD",
         "and the fence's own words stand under it, whole"
     );
@@ -1190,10 +1210,13 @@ fn a_mermaid_fence_still_streaming_claims_no_cells_for_a_picture() {
     assert!(
         rows.iter().all(|row| row.picture().is_none()),
         "a fence still being written is the code block it opened and never a picture: {:?}",
-        rows.iter().map(Row::glyphs).collect::<Vec<_>>()
+        rows.iter()
+            .map(|row| frame::drawn(row, 200))
+            .collect::<Vec<_>>()
     );
     assert!(
-        rows.iter().any(|row| row.glyphs().contains("A-->B")),
+        rows.iter()
+            .any(|row| frame::drawn(row, 200).contains("A-->B")),
         "and its source is drawn all the same, so the answer loses nothing that was written"
     );
 }

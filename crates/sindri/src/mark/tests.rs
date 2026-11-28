@@ -14,7 +14,6 @@ fn band(rows: &[&str]) -> Vec<Line> {
                         result
                     })
                     .collect(),
-                false,
             )
         })
         .collect()

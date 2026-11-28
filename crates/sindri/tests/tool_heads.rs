@@ -672,7 +672,7 @@ fn closed_heads_keep_numeric_disclosure_and_fit_even_when_fixed_facts_do_not() {
                 rows.push(result(Some(Exit::Code(0)), "hello"));
                 let head = &rows.rows(0)[0];
                 assert!(head.width() <= width, "{width}: {head:?}");
-                let closed = head.glyphs();
+                let closed = frame::drawn(head, width);
                 let count = closed.rsplit(' ').next().unwrap_or_default();
                 let digits: String = count.chars().filter(char::is_ascii_digit).collect();
                 assert!(
