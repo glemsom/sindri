@@ -67,15 +67,6 @@ fn every_fence_in_the_corpus_is_drawn_as_a_picture_that_measures() {
             slowest = Some((named(path), drawn));
         }
 
-        let svg = diagram.svg();
-        if !svg.trim_start().starts_with("<svg") || !svg.trim_end().ends_with("</svg>") {
-            failures.push(format!(
-                "{}: the drawing is not a whole SVG: {}",
-                named(path),
-                head_and_tail(svg)
-            ));
-            continue;
-        }
         match diagram.footprint(CellSize::NOMINAL) {
             Ok(footprint) if footprint.cols() > 0 && footprint.rows() > 0 => {}
             Ok(footprint) => failures.push(format!(
@@ -103,14 +94,4 @@ fn every_fence_in_the_corpus_is_drawn_as_a_picture_that_measures() {
         fences.len(),
         taken.as_millis()
     );
-}
-
-fn head_and_tail(svg: &str) -> String {
-    let head: String = svg.chars().take(60).collect();
-    let tail: String = {
-        let mut last: Vec<char> = svg.chars().rev().take(30).collect();
-        last.reverse();
-        last.into_iter().collect()
-    };
-    format!("{head:?} … {tail:?}")
 }

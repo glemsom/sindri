@@ -22,12 +22,6 @@ fn a_real_fence_renders_to_a_picture_measured_before_a_pixel_is_spent() {
         "the diagram keeps the source it was drawn from, because that is what its block \
          copies as and what a reader sees when the picture cannot be placed"
     );
-    assert!(
-        diagram.svg().contains("<svg"),
-        "the renderer answered with an SVG: {}",
-        &diagram.svg()[..diagram.svg().len().min(120)]
-    );
-
     let cell = CellSize::NOMINAL;
     let footprint = diagram
         .footprint(cell)

@@ -5,16 +5,12 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
 use crate::graphics::{CellSize, Footprint};
-use crate::held::{Held, Kept, Told};
+use crate::held::{Held, Kept, RAW, Told};
 use crate::pen;
 use crate::picture::Picture;
 
 /// The glyph a terminal reads a picture out of, one cell of it at a time.
 pub const PLACEHOLDER: char = '\u{10EEEE}';
-
-/// The most raw bytes a chunk of a picture carries: the protocol's own bound is on the encoded
-/// command, and four characters carry three bytes.
-const CHUNK: usize = 4096 / 4 * 3;
 
 /// The pictures the frame draws in the terminal's own cells, and the holder that keeps what the
 /// terminal holds of them: a picture is sent under an identity once, and every frame after it is the
@@ -145,8 +141,8 @@ fn sent(id: u32, pixels: &image::RgbaImage) -> String {
     );
     let raw = pixels.as_raw();
     let mut sent = String::new();
-    for (index, chunk) in raw.chunks(CHUNK).enumerate() {
-        let more = usize::from((index + 1) * CHUNK < raw.len());
+    for (index, chunk) in raw.chunks(RAW).enumerate() {
+        let more = usize::from((index + 1) * RAW < raw.len());
         match index {
             0 => sent.push_str(&format!("\x1b_Gq=2,{head},m={more};")),
             _ => sent.push_str(&format!("\x1b_Gq=2,m={more};")),

@@ -349,14 +349,21 @@ fn no_byte_a_picture_is_sent_or_put_with_asks_the_terminal_a_question() {
 }
 
 #[test]
-fn every_picture_is_placed_under_the_depth_a_cells_own_background_cannot_cover() {
+fn a_picture_is_put_under_the_frames_one_placement_at_the_whole_of_its_pixels() {
     let mut held = Held::default();
-    let sent = written(&stood(
-        &mut held,
-        &[(kept("band", 4, 2, CELL), Rect::new(2, 3, 4, 2))],
-    ));
+    let band = kept("band", 4, 2, CELL);
+    let sent = written(&stood(&mut held, &[(band.clone(), Rect::new(2, 3, 4, 2))]));
 
-    let depth: i64 = sent
+    let head = sent
+        .split_once("_Ga=T,")
+        .and_then(|(_, rest)| rest.split(';').next())
+        .expect("a head on the picture the frame sends");
+    assert!(
+        head.contains(&format!("p={PLACEMENT},")),
+        "every picture of a frame is put under the frame's one placement, so two of them stand in \
+         the order of their identities: {head:?}"
+    );
+    let depth: i64 = head
         .split_once("z=")
         .and_then(|(_, rest)| rest.split(',').next())
         .and_then(|value| value.parse().ok())
@@ -365,6 +372,15 @@ fn every_picture_is_placed_under_the_depth_a_cells_own_background_cannot_cover()
         depth < -1_073_741_824,
         "a picture is placed below the depth at which a terminal draws an image under a cell that \
          carries a background, and a seam's edge ink is one such cell: {depth}"
+    );
+    let whole = format!(
+        "x=0,y=0,w={},h={}",
+        4 * band.cell.width(),
+        2 * band.cell.height()
+    );
+    assert!(
+        head.contains(&whole),
+        "and a frame that names no window of it shows the whole of its pixels: {head:?}"
     );
 }
 
