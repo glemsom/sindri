@@ -1946,7 +1946,7 @@ impl Sheet {
     }
 
     pub fn draw(&self, body: Rect, buffer: &mut Buffer, palette: &Palette) {
-        ledger::draw(&self.0, body, buffer, palette);
+        ledger::draw(&self.0, body, false, buffer, palette);
     }
 }
 

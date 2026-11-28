@@ -11,11 +11,12 @@ use sindri_core::session::Session;
 use sindri_core::wire::Wire;
 
 use crate::graphics::Footprint;
-use crate::ink::Ink;
+use crate::ink::{Ink, Look};
 use crate::palette::Palette;
 use crate::pen;
 use crate::pulse::Pulse;
 use crate::rows::{MARGIN, margined, stop_mark};
+use crate::size::{SCALE, Sized};
 
 fn drawn(text: &str) -> usize {
     usize::from(pen::cells(text))
@@ -762,16 +763,16 @@ pub(crate) fn rows(facts: &Facts, shape: Shape, band: Rect, marker: Option<&Puls
     }
 }
 
-pub(crate) fn draw(rows: &[Row], at: Rect, buffer: &mut Buffer, palette: &Palette) {
+pub(crate) fn draw(rows: &[Row], at: Rect, spelled: bool, buffer: &mut Buffer, palette: &Palette) {
     for row in rows.iter().take(usize::from(at.height)) {
         let y = at.y.saturating_add(row.y());
+        let blank = spelled && row.blanks();
         for (x, part) in row.parts() {
-            part.draw(
-                buffer,
-                at.x.saturating_add(MARGIN).saturating_add(*x),
-                y,
-                palette,
-            );
+            let x = at.x.saturating_add(MARGIN).saturating_add(*x);
+            match blank && matches!(part, Part::Value(_)) {
+                true => part.blank(buffer, x, y, palette),
+                false => part.draw(buffer, x, y, palette),
+            }
         }
     }
 }
@@ -795,12 +796,7 @@ fn rail_rows(facts: &Facts, rail: Rail, area: Rect, marker: Option<&Pulse>) -> V
                     };
                     match line {
                         Line::Fact(fact) => ledger_row(row, fact),
-                        Line::Air => Row {
-                            y: row.y,
-                            kind: None,
-                            parts: Vec::new(),
-                            big: Vec::new(),
-                        },
+                        Line::Air => Row::air(row.y),
                         Line::Went(went) => Row::run(row.x, row.y, more(went), Ink::Muted),
                     }
                 })
@@ -918,7 +914,8 @@ pub(crate) struct Row {
     y: u16,
     kind: Option<Kind>,
     parts: Vec<(u16, Part)>,
-    big: Vec<Span>,
+    runs: Vec<Sized>,
+    blank: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -937,6 +934,26 @@ pub(crate) struct Span {
     pub(crate) big: Big,
 }
 
+impl Span {
+    fn run(&self) -> Sized {
+        let look = Look::plain(self.ink);
+        match self.big {
+            Big::Label => Sized::new(self.at, 1, &self.words, look).fractional(3, 4, 2, 0),
+            Big::State | Big::Figure => Sized::new(self.at, SCALE, &self.words, look),
+            Big::Unit => Sized::new(self.at, SCALE, &self.words, look).fractional(1, 4, 1, 0),
+        }
+    }
+
+    // The row a span stands in decides whether the terminal is offered it: a run is laid only
+    // where the row holds its columns and the row under it stands inside the band.
+    fn laid(&self, area: Rect) -> Option<Sized> {
+        let run = self.run();
+        let columns = self.at.saturating_add(run.width()) <= area.width;
+        let rows = run.scale() == 1 || area.y.saturating_add(1) < area.height;
+        (columns && rows).then_some(run)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Part {
     Run(String, Ink),
@@ -949,7 +966,17 @@ impl Row {
             y,
             kind: None,
             parts: vec![(x, Part::Run(text.into(), ink))],
-            big: Vec::new(),
+            ..Row::air(y)
+        }
+    }
+
+    fn air(y: u16) -> Row {
+        Row {
+            y,
+            kind: None,
+            parts: Vec::new(),
+            runs: Vec::new(),
+            blank: false,
         }
     }
 
@@ -971,8 +998,12 @@ impl Row {
         &self.parts
     }
 
-    pub(crate) fn big(&self) -> &[Span] {
-        &self.big
+    pub(crate) fn runs(&self) -> &[Sized] {
+        &self.runs
+    }
+
+    pub(crate) fn blanks(&self) -> bool {
+        self.blank
     }
 }
 
@@ -995,6 +1026,22 @@ impl Part {
             }
         }
     }
+
+    // A bigger figure stands over the plain text of its value, so the whole of that text goes: a
+    // picture under a sized word shows through the glyph it covers. Only a frame that spells its
+    // runs draws this one, because a terminal that scales no text draws the value as it stands.
+    fn blank(&self, buffer: &mut Buffer, x: u16, y: u16, palette: &Palette) {
+        if let Part::Value(value) = self {
+            pen::run(
+                buffer,
+                x,
+                y,
+                &pen::blank(pen::cells(value.text())),
+                value.ink(),
+                palette,
+            );
+        }
+    }
 }
 
 fn labelled(area: Rect, fact: &Fact, hang: Hang) -> Row {
@@ -1014,14 +1061,15 @@ fn labelled(area: Rect, fact: &Fact, hang: Hang) -> Row {
         y: area.y,
         kind: Some(fact.kind),
         parts,
-        big: Vec::new(),
+        ..Row::air(area.y)
     }
 }
 
 fn ledger_row(area: Rect, fact: &Fact) -> Row {
     let mut row = labelled(area, fact, Hang::Left);
+    let mut spans: Vec<Span> = Vec::new();
     if let Some(label) = fact.label {
-        row.big.push(Span {
+        spans.push(Span {
             at: area.x,
             words: label.to_owned(),
             ink: Ink::Dim,
@@ -1029,10 +1077,17 @@ fn ledger_row(area: Rect, fact: &Fact) -> Row {
         });
     }
     if let Some((opens, Part::Value(_))) = row.parts.last() {
-        row.big.extend(fact.value.big().iter().map(|span| Span {
+        spans.extend(fact.value.big().iter().map(|span| Span {
             at: opens.saturating_add(span.at),
             ..span.clone()
         }));
+    }
+    for span in &spans {
+        let Some(run) = span.laid(area) else {
+            continue;
+        };
+        row.blank = row.blank || matches!(span.big, Big::Figure | Big::Unit);
+        row.runs.push(run);
     }
     row
 }
@@ -1042,12 +1097,7 @@ fn hairline_row(area: Rect) -> Row {
 }
 
 fn strip(kept: &Kept, area: Rect) -> Row {
-    let mut row = Row {
-        y: area.y,
-        kind: None,
-        parts: Vec::new(),
-        big: Vec::new(),
-    };
+    let mut row = Row::air(area.y);
     let mut x = area.x;
     for fact in &kept.facts {
         if !row.parts.is_empty() {
