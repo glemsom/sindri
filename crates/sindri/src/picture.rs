@@ -37,7 +37,6 @@ impl Surface {
         }
     }
 
-    /// The rows the band a picture stands in gives it.
     pub fn band(self, rows: u16) -> Surface {
         Surface {
             room: Footprint::new(self.room.cols(), rows),
@@ -45,7 +44,6 @@ impl Surface {
         }
     }
 
-    /// The columns the line a picture stands on gives it.
     pub fn across(self, cols: u16) -> Surface {
         Surface {
             room: Footprint::new(cols, self.room.rows()),

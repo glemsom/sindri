@@ -758,8 +758,6 @@ impl Room {
         }
     }
 
-    /// The surface a picture standing at the head of this line is given: the columns the line has
-    /// left, and the rows the band gives it.
     fn pictured_on(&self) -> Surface {
         self.surface
             .clone()

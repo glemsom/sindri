@@ -50,7 +50,6 @@ impl Pictures {
         self.cell.is_some()
     }
 
-    /// The pictures the frame has made into pixels, one raster pass each.
     pub fn rastered(&self) -> usize {
         self.held.rastered()
     }
