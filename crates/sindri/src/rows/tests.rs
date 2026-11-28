@@ -1,7 +1,26 @@
 use super::*;
 
-fn words(row: &Row) -> String {
-    row.glyphs()
+fn drawn(row: &Row) -> String {
+    let area = Rect::new(0, 0, 80, 1);
+    let mut buffer = Buffer::empty(area);
+    row.paint(
+        area,
+        &mut buffer,
+        &Palette::TRUECOLOR,
+        &mut Links::none(),
+        &mut Sizes::none(),
+    );
+    (0..row.width())
+        .map(|x| {
+            buffer
+                .cell((x, 0))
+                .expect("a cell of the row")
+                .symbol()
+                .to_owned()
+        })
+        .collect::<String>()
+        .trim_end()
+        .to_owned()
 }
 
 #[test]
@@ -17,7 +36,7 @@ fn a_closed_call_that_keeps_nothing_back_states_no_count_at_all() {
     );
 
     assert_eq!(
-        words(&row),
+        drawn(&row),
         "✓ bash ls 2 ms",
         "a call that closed and kept nothing back says no count, where `⋯0` is the row claiming \
          it hides none"
@@ -33,7 +52,7 @@ fn a_closed_call_that_keeps_nothing_back_states_no_count_at_all() {
         None,
     );
     assert_eq!(
-        words(&count),
+        drawn(&count),
         "✓ bash ls 2 ms ⋯1",
         "and a call that keeps one row back still states the one it keeps"
     );

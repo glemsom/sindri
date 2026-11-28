@@ -18,8 +18,8 @@ use crate::composer::{AIR_ROWS, MAX_ROWS, MIN_ROWS, PLACEHOLDER};
 use crate::ledger::Boot;
 
 use crate::capability::caps::{animating, inked, pictured, pointing, sized};
-use crate::face::Motion;
 use crate::graphics::CellSize;
+use crate::held::Motion;
 use crate::ink::{Face, Look};
 use crate::palette::channels;
 use crate::palette::{Band, Palette};
@@ -1430,7 +1430,7 @@ fn a_frame_that_places_pictures_and_one_that_does_not_agree_on_the_shade_of_ever
             .placements()
             .iter()
             .find(|placement| placement.cells() == area)
-            .and_then(|placement| pictured.planes().image(placement.shade()))
+            .and_then(|placement| placement.pixels())
         else {
             panic!("the frame holds no plane over {band}");
         };
@@ -1459,7 +1459,7 @@ fn a_frame_that_places_pictures_and_one_that_does_not_agree_on_the_shade_of_ever
                 .unwrap_or_else(|| {
                     panic!("row {row} of {band} is claimed in no colour a pixel can hold")
                 });
-            let pixel = plane.pixels().get_pixel(
+            let pixel = plane.get_pixel(
                 u32::from(area.width / 2) * cell.width(),
                 u32::from(row) * cell.height() + cell.height() / 2,
             );
@@ -1780,7 +1780,7 @@ fn the_seam_runs_unbroken_under_the_face_and_the_rule_that_closes_it_opens_past_
     )
     .expect("a rail this wide carries the face");
     let face = band
-        .with_picture(measured.cols(), measured.rows())
+        .with_picture(measured.cells())
         .picture
         .expect("the cells the rail reserved for the face");
 
@@ -1834,7 +1834,7 @@ fn a_frame_asks_for_the_face_where_the_rail_holds_it() {
         .face()
         .expect("a terminal that keeps frames is asked for the face");
     let cells = band
-        .with_picture(face.picture().cols(), face.picture().rows())
+        .with_picture(face.picture().cells())
         .picture
         .expect("the cells the rail reserves for a picture of the face's size");
 
@@ -1845,7 +1845,7 @@ fn a_frame_asks_for_the_face_where_the_rail_holds_it() {
     );
     assert_eq!(
         (face.area().y, face.area().bottom()),
-        (band.area.y, band.area.y + face.picture().rows()),
+        (band.area.y, band.area.y + face.picture().cells().rows()),
         "which are the rail's own top rows, from its first one down"
     );
     assert_eq!(
@@ -1905,9 +1905,7 @@ fn the_pulse_s_glyph_still_marks_the_run_on_the_rail_s_first_fact_row() {
     let face = told
         .face()
         .expect("the face is drawn where the rail holds one");
-    let facts = band
-        .with_picture(face.picture().cols(), face.picture().rows())
-        .facts;
+    let facts = band.with_picture(face.picture().cells()).facts;
 
     assert_eq!(
         face.motion(),
@@ -6348,10 +6346,10 @@ fn a_run_that_ended_on_no_words_keeps_the_marker_on_a_row_of_its_own() {
                     text: SecretSet::default().redact(""),
                 },
                 Entry::Stop {
-                    stop: Stop::MaxTurns,
+                    stop: Stop::MaxTurns(Some(250)),
                 },
             ])
-            .pulsed(Some(Pulse::settled(&Stop::MaxTurns, 5_000))),
+            .pulsed(Some(Pulse::settled(&Stop::MaxTurns(Some(250)), 5_000))),
     );
     let drawn = painted(&mut view, 100, 30);
 

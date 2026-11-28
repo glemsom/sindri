@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::ops::Range;
 
@@ -306,7 +307,7 @@ impl Row {
         )
     }
 
-    pub fn spans(&self) -> &[(String, Look)] {
+    pub(crate) fn spans(&self) -> &[(String, Look)] {
         &self.spans
     }
 
@@ -381,28 +382,6 @@ impl Row {
         row
     }
 
-    pub fn glyphs(&self) -> String {
-        self.spans.iter().map(|(text, _)| text.as_str()).collect()
-    }
-
-    pub fn glyph_columns(&self) -> Vec<mark::Glyph> {
-        let mut glyphs = Vec::new();
-        let mut column = 0u16;
-        for (text, _) in &self.spans {
-            for glyph in text.chars() {
-                let scale = self
-                    .sizes
-                    .iter()
-                    .find(|run| run.covers(column))
-                    .map_or(1, size::Sized::scale);
-                let width = pen::cell(glyph).saturating_mul(scale);
-                glyphs.push((column, glyph, width));
-                column = column.saturating_add(width);
-            }
-        }
-        glyphs
-    }
-
     pub fn paint(
         &self,
         area: Rect,
@@ -410,19 +389,12 @@ impl Row {
         palette: &Palette,
         links: &mut Links,
         sizes: &mut Sizes,
-    ) {
+    ) -> mark::Line {
         if let Some(band) = self.band {
             pen::claim(buffer, plate(area), palette.ground(Some(band)));
         }
-        match self.fence.filter(|fence| fence.walk > 0) {
-            Some(fence) => {
-                let (gutter, words) = gutter_and_words(&self.spans, fence.gutter);
-                let mut spans = gutter;
-                spans.extend(walked(&words, fence.walk));
-                pen::write(buffer, area, &spans, Clip::Edge, palette);
-            }
-            None => pen::write(buffer, area, &self.spans, Clip::Edge, palette),
-        }
+        let spans = self.written();
+        let clip = pen::write(buffer, area, &spans, Clip::Edge, palette);
         if area.width > 0 && self.cut(area.width) {
             pen::glyph(
                 buffer,
@@ -435,6 +407,53 @@ impl Row {
         }
         links.lay(area.y, area.x, &self.links);
         sizes.lay(area.y, area.x, &self.sizes);
+        self.line(&spans, clip)
+    }
+
+    fn written(&self) -> Cow<'_, [(String, Look)]> {
+        let Some(fence) = self.fence.filter(|fence| fence.walk > 0) else {
+            return Cow::Borrowed(&self.spans);
+        };
+        let (gutter, words) = gutter_and_words(&self.spans, fence.gutter);
+        let mut spans = gutter;
+        spans.extend(walked(&words, fence.walk));
+        Cow::Owned(spans)
+    }
+
+    /// The glyphs a paint leaves to be copied: the words drawn, with the band's margin, the
+    /// fence's gutter and the guide a fence's indentation is drawn as taken back out.
+    fn line(&self, spans: &[(String, Look)], clip: u16) -> mark::Line {
+        let gutter = self.fence.map_or(MARGIN, Fence::gutter);
+        let indentation = self.source.as_deref().map_or(0, |source| {
+            source
+                .chars()
+                .take_while(|glyph| glyph.is_whitespace())
+                .count()
+        });
+        let room = clip.saturating_sub(MARGIN);
+        let mut glyphs: Vec<mark::Glyph> = Vec::new();
+        let mut column = 0u16;
+        for (text, _) in spans {
+            for glyph in text.chars() {
+                let scale = self
+                    .sizes
+                    .iter()
+                    .find(|run| run.covers(column))
+                    .map_or(1, size::Sized::scale);
+                let glyph_width = pen::cell(glyph).saturating_mul(scale);
+                let glyph = match glyph == markdown::GUIDE
+                    && usize::from(column.saturating_sub(gutter)) < indentation
+                {
+                    true => ' ',
+                    false => glyph,
+                };
+                if column >= gutter && column.saturating_add(glyph_width) <= room {
+                    glyphs.push((column, glyph, glyph_width));
+                }
+                column = column.saturating_add(glyph_width);
+            }
+        }
+        mark::Line::of(glyphs)
     }
 }
 
@@ -1169,7 +1188,7 @@ fn answered(
 pub(crate) fn stop_mark(stop: &Stop) -> (char, Ink) {
     match stop {
         Stop::Final => (CHECK, Ink::Ok),
-        Stop::MaxTurns | Stop::Budget(_) | Stop::Cancelled | Stop::Error(_) => (CROSS, Ink::Err),
+        Stop::MaxTurns(_) | Stop::Budget(_) | Stop::Cancelled | Stop::Error(_) => (CROSS, Ink::Err),
     }
 }
 

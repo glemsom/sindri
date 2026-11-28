@@ -22,6 +22,7 @@ use crate::face;
 use crate::facts::{Facts, Focus};
 use crate::files::Files;
 use crate::graphics::CellSize;
+use crate::held::Motion;
 use crate::ink::{Ink, Look};
 use crate::kept::{Kept, Move};
 use crate::keys::{self, Act, Body, Mode, Stack};
@@ -35,7 +36,7 @@ use crate::pen::{self, Clip};
 use crate::picker::Picker;
 use crate::picture::Surface;
 use crate::pictures::Pictures;
-use crate::plane::{Placement, Planes};
+use crate::plane::Placement;
 use crate::pointer::{self, Notch, Pointer};
 use crate::pulse::{self, Pulse};
 use crate::queue::Queue;
@@ -339,7 +340,6 @@ pub struct View {
     landed: u32,
     fold_top: Option<u32>,
     drawn: Drawn,
-    planes: Planes,
     composer: Composer,
     queue: Queue,
     walk: Walk,
@@ -404,7 +404,6 @@ impl View {
             landed: 0,
             fold_top: None,
             drawn: Drawn::none(),
-            planes: Planes::default(),
             composer: Composer::new(),
             queue: Queue::default(),
             walk: Walk::default(),
@@ -498,10 +497,6 @@ impl View {
         Some(card)
     }
 
-    pub fn planes(&self) -> &Planes {
-        &self.planes
-    }
-
     pub fn capabilities(&self) -> &Capabilities {
         &self.capabilities
     }
@@ -527,11 +522,11 @@ impl View {
         )
     }
 
-    fn motion(&self) -> face::Motion {
+    fn motion(&self) -> Motion {
         if !self.capabilities.animates() {
-            return face::Motion::Still;
+            return Motion::Still;
         }
-        face::Motion::Turning(pulse::turning(self.facts.pulse()))
+        Motion::Turning(pulse::turning(self.facts.pulse()))
     }
 
     fn face_surface(&self) -> Surface {
@@ -1199,9 +1194,7 @@ impl View {
     }
 
     pub fn paint(&mut self, area: Rect, buffer: &mut Buffer) -> Painted {
-        let painted = self.draw(area, buffer);
-        self.planes.hold(painted.placements());
-        painted
+        self.draw(area, buffer)
     }
 
     fn draw(&mut self, area: Rect, buffer: &mut Buffer) -> Painted {
@@ -1232,7 +1225,7 @@ impl View {
                 Rail::Strip => None,
             };
             let band = match &picture {
-                Some(picture) => band.with_picture(picture.cols(), picture.rows()),
+                Some(picture) => band.with_picture(picture.cells()),
                 None => band,
             };
             for placement in rail::paint(
@@ -1452,7 +1445,7 @@ impl View {
                 painted.shaded(placement);
             }
             for (offset, row) in shown.iter().enumerate() {
-                row.paint(
+                let line = row.paint(
                     Rect {
                         height: 1,
                         y,
@@ -1477,32 +1470,7 @@ impl View {
                 if row.picture().is_some() {
                     placed.push((piece.entry, first + offset, y));
                 }
-                let gutter = row.fence().map_or(MARGIN, |fence| fence.gutter());
-                let indentation = row.source().map_or(0, |source| {
-                    source
-                        .chars()
-                        .take_while(|glyph| glyph.is_whitespace())
-                        .count()
-                });
-                let glyphs = row
-                    .glyph_columns()
-                    .into_iter()
-                    .map(|(column, glyph, width)| {
-                        let glyph = if glyph == '│'
-                            && usize::from(column.saturating_sub(gutter)) < indentation
-                        {
-                            ' '
-                        } else {
-                            glyph
-                        };
-                        (column, glyph, width)
-                    })
-                    .filter(|(column, _, width)| {
-                        *column >= gutter
-                            && column.saturating_add(*width) <= area.width.saturating_sub(MARGIN)
-                    })
-                    .collect();
-                lines.push(Line::of(glyphs, false));
+                lines.push(line);
                 y += 1;
             }
             drawn.push(Laid {
@@ -1520,7 +1488,7 @@ impl View {
                 place(self.capabilities.pictures_mut(), cell, row, area, y, buffer);
             }
         }
-        self.capabilities.pictures_mut().retain_shown();
+        self.capabilities.pictures_mut().pass();
         if reflowed || self.visible_band != Some(area) || self.visible != lines {
             self.cancel_selection();
         }
@@ -1894,11 +1862,12 @@ fn place(
     let Some(picture) = row.picture() else {
         return;
     };
+    let cells = picture.cells();
     let block = Rect {
         x: area.x,
         y,
-        width: picture.cols(),
-        height: picture.rows(),
+        width: cells.cols(),
+        height: cells.rows(),
     };
     if block.right() > area.right() {
         return;
@@ -1978,7 +1947,7 @@ impl Sheet {
     }
 
     pub fn draw(&self, body: Rect, buffer: &mut Buffer, palette: &Palette) {
-        ledger::draw(&self.0, body, buffer, palette);
+        ledger::draw(&self.0, body, false, buffer, palette);
     }
 }
 

@@ -11,16 +11,17 @@ use sindri::capability::Capabilities;
 use sindri::composer::Outcome;
 use sindri::face;
 use sindri::facts;
-use sindri::graphics::{Ceiling, CellSize};
+use sindri::graphics::{CellSize, Svg};
+use sindri::held::Held;
 use sindri::ledger::{Boot, Ctx, Facts, Rail};
 use sindri::mark::Cell;
 use sindri::markdown;
 use sindri::palette::{Band, Palette, channels};
 use sindri::picture::{self, Surface};
 use sindri::pictures::{PLACEHOLDER, Pictures};
-use sindri::plane::{Placement, Plane, PlaneId, Shade};
+use sindri::plane::{Placement, PlaneId, Shade};
 use sindri::pulse::Pulse;
-use sindri::rows::{MARGIN, Row};
+use sindri::rows::MARGIN;
 use sindri::view::{Transcript, View};
 use sindri_core::policy::Enforcement;
 use sindri_core::records::Entry;
@@ -106,21 +107,25 @@ fn margins_clear(drawn: &RgbaImage, head: Rect, cell: CellSize) -> bool {
     })
 }
 
+const FACE: &[u8] = include_bytes!("../face.png");
+
 #[test]
-fn a_face_that_travels_in_the_binary_is_measured_from_its_own_header() {
-    let measured = face::measure(Ceiling::across(80), &carried(true))
-        .expect("a terminal that places pictures is given the face");
+fn a_picture_the_binary_carries_is_measured_from_its_own_header() {
+    let measured = carried(true)
+        .across(80)
+        .carried("face.png", FACE)
+        .expect("a terminal that places pictures is given the picture it carries");
 
     assert_eq!(
-        (measured.cols(), measured.rows()),
+        (measured.cells().cols(), measured.cells().rows()),
         (80, 50),
         "795 by 989 pixels at a 10 by 20 cell is eighty cells by fifty, read off its header \
          with no workspace and no file to look in"
     );
     assert_eq!(
-        measured.pixels(CellSize::new(10, 20)),
+        measured.cells().pixels(CellSize::new(10, 20)),
         (800, 1000),
-        "and the pixels it is drawn at are the footprint it was measured into"
+        "and the pixels it is drawn at are the cells it takes times the cell"
     );
     assert_eq!(
         measured.source(),
@@ -131,19 +136,19 @@ fn a_face_that_travels_in_the_binary_is_measured_from_its_own_header() {
 
 #[test]
 fn a_face_too_tall_for_its_band_gives_way_on_rows_and_never_on_shape() {
-    let measured = face::measure(Ceiling::new(40, 12), &carried(true))
+    let measured = face::over_rail(40, &carried(true))
         .expect("a band too short for the face's own height is still a band it is drawn in");
 
     assert_eq!(
-        (measured.cols(), measured.rows()),
+        (measured.cells().cols(), measured.cells().rows()),
         (19, 11),
         "eighty cells by fifty fitted under forty columns and twelve rows is nineteen by eleven"
     );
     assert!(
-        measured.cols() < 80,
+        measured.cells().cols() < 80,
         "the columns give way with the rows, because one scale is spent on both axes"
     );
-    let (width, height) = measured.pixels(CellSize::new(10, 20));
+    let (width, height) = measured.cells().pixels(CellSize::new(10, 20));
     let shape = f64::from(width) / f64::from(height);
     assert!(
         (shape - 795.0 / 989.0).abs() < 0.1,
@@ -154,9 +159,9 @@ fn a_face_too_tall_for_its_band_gives_way_on_rows_and_never_on_shape() {
 
 #[test]
 fn a_decoded_picture_is_transparent_on_every_side_of_its_footprint() {
-    let measured = face::measure(Ceiling::new(40, 12), &carried(true))
+    let measured = face::over_rail(40, &carried(true))
         .expect("a terminal that places pictures is given the face");
-    let (width, height) = measured.pixels(cell());
+    let (width, height) = measured.cells().pixels(cell());
 
     let face = measured
         .rasterise(cell())
@@ -214,7 +219,7 @@ fn a_face_made_into_the_footprint_the_rail_gives_it_carries_its_light_in_the_hea
     let drawn = measured
         .rasterise(cell())
         .expect("the face travels in the binary, so it decodes");
-    let (cols, rows) = (measured.cols(), measured.rows());
+    let (cols, rows) = (measured.cells().cols(), measured.cells().rows());
     let head = head(&drawn).expect("the picture still keeps light inside the head");
 
     assert!(
@@ -237,7 +242,9 @@ fn a_picture_loses_the_plate_it_was_made_on_and_keeps_the_light_it_carries() {
     lit.save(root.path().join("shot.png"))
         .expect("a picture on disk");
 
-    let measured = picture::measure("shot.png", Ceiling::across(80), &surface(root.path()))
+    let measured = surface(root.path())
+        .across(80)
+        .picture("shot.png")
         .expect("a picture inside the workspace is one the reader may point at");
     let drawn = measured
         .rasterise(cell())
@@ -266,7 +273,7 @@ fn a_picture_loses_the_plate_it_was_made_on_and_keeps_the_light_it_carries() {
 
 #[test]
 fn the_face_is_four_frames_of_one_picture_and_the_shape_of_it_never_moves() {
-    let root = face::measure(Ceiling::new(40, 12), &carried(true))
+    let root = face::over_rail(40, &carried(true))
         .expect("a terminal that places pictures is given the face")
         .rasterise(cell())
         .expect("the face travels in the binary, so it decodes");
@@ -274,24 +281,20 @@ fn the_face_is_four_frames_of_one_picture_and_the_shape_of_it_never_moves() {
 
     assert_eq!(
         frames.len(),
-        4,
-        "the breath is the picture, its light turned down twice and back up: four frames"
+        3,
+        "the breath is the picture's light turned down twice and back up: three frames past the \
+         one the picture is carried as"
     );
-    assert!(
-        frames[0] == root,
-        "and the first of them is the picture as it is carried, which is the one every later \
-         frame is composed against"
-    );
-    for (at, frame) in frames.iter().enumerate().skip(1) {
+    for (at, frame) in frames.iter().enumerate() {
         assert_eq!(
             frame.dimensions(),
             root.dimensions(),
-            "frame {at} is the root's own size, so the shape never moves"
+            "frame {at} past the root is the root's own size, so the shape never moves"
         );
         for (lit, dimmed) in root.pixels().zip(frame.pixels()) {
             assert_eq!(
                 dimmed[3], lit[3],
-                "frame {at} keeps the alpha the root carries at every pixel"
+                "frame {at} past the root keeps the alpha the root carries at every pixel"
             );
             assert!(
                 (0..3).all(|channel| dimmed[channel] <= lit[channel]),
@@ -302,7 +305,8 @@ fn the_face_is_four_frames_of_one_picture_and_the_shape_of_it_never_moves() {
             root.pixels()
                 .zip(frame.pixels())
                 .any(|(lit, dimmed)| lit != dimmed),
-            "frame {at} is a different light from the root's, or the terminal has nothing to turn"
+            "frame {at} past the root is a different light from it, or the terminal has nothing \
+             to turn"
         );
     }
 }
@@ -310,7 +314,7 @@ fn the_face_is_four_frames_of_one_picture_and_the_shape_of_it_never_moves() {
 #[test]
 fn a_terminal_that_places_no_picture_is_given_no_cells_and_no_words_for_the_face() {
     assert!(
-        face::measure(Ceiling::new(40, 12), &carried(false)).is_none(),
+        face::over_rail(40, &carried(false)).is_none(),
         "the face is decoration, so a frame that places no picture reserves no cell for it and \
          has no caption to say it is missing"
     );
@@ -320,11 +324,13 @@ fn a_terminal_that_places_no_picture_is_given_no_cells_and_no_words_for_the_face
 fn a_picture_inside_the_workspace_is_measured_as_the_cells_it_takes() {
     let (_root, workspace) = workspace(40, 40);
 
-    let measured = picture::measure("shot.png", Ceiling::across(80), &surface(&workspace))
+    let measured = surface(&workspace)
+        .across(80)
+        .picture("shot.png")
         .expect("a picture inside the workspace is one the reader may point at");
 
     assert_eq!(
-        (measured.cols(), measured.rows()),
+        (measured.cells().cols(), measured.cells().rows()),
         (4, 2),
         "40 by 40 pixels at a 10 by 20 cell is four cells by two"
     );
@@ -334,7 +340,7 @@ fn a_picture_inside_the_workspace_is_measured_as_the_cells_it_takes() {
         "and it is kept by the words the answer wrote, not by the path they resolved to"
     );
     assert_eq!(
-        measured.pixels(CellSize::new(10, 20)),
+        measured.cells().pixels(CellSize::new(10, 20)),
         (40, 40),
         "the pixels it is drawn at are the cells it takes times the cell"
     );
@@ -344,11 +350,13 @@ fn a_picture_inside_the_workspace_is_measured_as_the_cells_it_takes() {
 fn a_picture_wider_than_the_band_is_measured_into_the_columns_the_band_has() {
     let (_root, workspace) = workspace(400, 200);
 
-    let measured = picture::measure("shot.png", Ceiling::across(20), &surface(&workspace))
+    let measured = surface(&workspace)
+        .across(20)
+        .picture("shot.png")
         .expect("a wide picture is fitted, not refused");
 
     assert_eq!(
-        (measured.cols(), measured.rows()),
+        (measured.cells().cols(), measured.cells().rows()),
         (20, 5),
         "40 by 10 cells fitted into 20 columns is 20 by 5, and keeps its shape"
     );
@@ -365,13 +373,143 @@ fn a_drawing_inside_the_workspace_is_measured_by_the_size_it_declares() {
     )
     .expect("a drawing on disk");
 
-    let measured = picture::measure("plan.svg", Ceiling::across(80), &surface(&workspace))
+    let measured = surface(&workspace)
+        .across(80)
+        .picture("plan.svg")
         .expect("a drawing inside the workspace is a picture");
 
     assert_eq!(
-        (measured.cols(), measured.rows()),
+        (measured.cells().cols(), measured.cells().rows()),
         (20, 5),
         "200 by 100 pixels at a 10 by 20 cell is twenty cells by five"
+    );
+}
+
+fn drawing(width: u32, height: u32) -> Svg {
+    let text = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}">
+             <rect x="0" y="0" width="{width}" height="{height}" fill="#ffffff"/>
+           </svg>"##
+    );
+    Svg::parse(&text).expect("a drawing of that size is one an SVG parser reads")
+}
+
+#[test]
+fn a_surface_answers_the_cells_a_drawing_takes_and_shrinks_it_into_the_columns_it_has() {
+    let whole = carried(true)
+        .drawing("plan.svg", drawing(400, 200))
+        .expect("a drawing is a picture");
+
+    assert_eq!(
+        (whole.cells().cols(), whole.cells().rows()),
+        (40, 10),
+        "400 by 200 pixels at a 10 by 20 cell is forty cells by ten, asked for no room in          particular"
+    );
+
+    let narrow = carried(true)
+        .across(20)
+        .drawing("plan.svg", drawing(400, 200))
+        .expect("a wide drawing is fitted, not refused");
+
+    assert_eq!(
+        (narrow.cells().cols(), narrow.cells().rows()),
+        (20, 5),
+        "and given twenty columns it is twenty cells by five: one scale for both axes, so the \
+         shape it was drawn in is kept"
+    );
+}
+
+#[test]
+fn a_surface_never_grows_a_picture_to_fill_the_room_it_is_given() {
+    let small = carried(true)
+        .across(80)
+        .band(40)
+        .drawing("plan.svg", drawing(40, 40))
+        .expect("a drawing is a picture");
+
+    assert_eq!(
+        (small.cells().cols(), small.cells().rows()),
+        (4, 2),
+        "40 by 40 pixels is four cells by two in a band eighty columns wide: it is shrunk to fit \
+         its room and never grown to fill it"
+    );
+}
+
+#[test]
+fn a_surface_keeps_a_picture_s_shape_until_the_band_is_the_one_place_it_gives_it_up() {
+    let long = carried(true)
+        .across(80)
+        .drawing("plan.svg", drawing(30, 5_000))
+        .expect("a drawing is a picture");
+    assert_eq!(
+        (long.cells().cols(), long.cells().rows()),
+        (1, 83),
+        "three cells by two hundred and fifty fitted into eighty columns is one cell by the \
+         eighty-three rows the ratio asks for, and not the hundred rows the room would have \
+         spent on a picture squashed from three columns to one"
+    );
+
+    let beyond = carried(true)
+        .across(80)
+        .drawing("plan.svg", drawing(100, 100_000))
+        .expect("a drawing is a picture");
+    assert_eq!(
+        (beyond.cells().cols(), beyond.cells().rows()),
+        (1, 100),
+        "and a picture whose one column would be five hundred rows takes the hundred rows a \
+         transcript has: the room is the one place the shape is not kept"
+    );
+
+    let flat = carried(true)
+        .across(80)
+        .drawing("plan.svg", drawing(10_000, 20))
+        .expect("a drawing is a picture");
+    assert_eq!(
+        (flat.cells().cols(), flat.cells().rows()),
+        (80, 1),
+        "a picture flatter than one cell to the room's width keeps the columns it was given and \
+         takes the one row there is"
+    );
+}
+
+#[test]
+fn a_surface_gives_a_picture_the_rows_its_band_has_and_never_a_row_more() {
+    let banded = carried(true)
+        .across(116)
+        .band(8)
+        .drawing("plan.svg", drawing(100, 2_000))
+        .expect("a drawing is a picture");
+
+    assert_eq!(
+        (banded.cells().cols(), banded.cells().rows()),
+        (1, 8),
+        "ten cells by a hundred fitted into a band of eight rows is one cell by eight: a picture \
+         gives way on its rows to the band it is read in"
+    );
+}
+
+#[test]
+fn a_drawing_pays_for_one_parse_and_its_pixels_are_made_from_that_same_tree() {
+    let svg = drawing(400, 200);
+    let picture = carried(true)
+        .drawing("plan.svg", svg.clone())
+        .expect("a drawing already parsed is a picture");
+
+    let pixels = picture
+        .rasterise(cell())
+        .expect("the drawing draws at the cells it was measured into");
+
+    assert_eq!(
+        svg.rasterises(),
+        1,
+        "the picture's pixels came from the very tree the drawing was parsed into, and one pass \
+         of the renderer is all they cost: a picture that parsed the text again would spend its \
+         pixels on a tree of its own and leave this one untouched"
+    );
+    assert_eq!(
+        pixels.dimensions(),
+        (400, 200),
+        "forty cells by ten at a ten by twenty cell: the pixels are the size the cells bought"
     );
 }
 
@@ -383,7 +521,8 @@ fn a_picture_outside_the_workspace_is_refused_with_the_reason_the_caption_prints
         .expect("a link out of the workspace");
 
     for source in ["/etc/hostname", "../outside.png", "link.png"] {
-        let refusal = picture::measure(source, Ceiling::across(80), &surface(&workspace))
+        let refusal = surface(&workspace)
+            .picture(source)
             .expect_err("a picture outside the workspace is not drawn");
 
         assert!(
@@ -395,10 +534,40 @@ fn a_picture_outside_the_workspace_is_refused_with_the_reason_the_caption_prints
 }
 
 #[test]
+fn a_drawing_that_will_not_parse_is_refused_in_the_surface_s_own_words() {
+    let (_root, workspace) = workspace(40, 40);
+    std::fs::write(
+        workspace.join("plan.svg"),
+        "<html><body>not a picture</body></html>",
+    )
+    .expect("a file that is not a drawing");
+
+    let refusal = surface(&workspace)
+        .across(80)
+        .picture("plan.svg")
+        .expect_err("a file no SVG parser reads is not drawn");
+    let message = refusal.message();
+
+    assert_eq!(
+        message.matches("could not be read").count(),
+        1,
+        "the surface words the refusal once and does not stack its sentence on the parser's: \
+         {message}"
+    );
+    assert!(
+        message.len() > "the picture could not be read: ".len(),
+        "and it still carries the parser's own reason, which is the only thing that tells a \
+         writer which line was wrong: {message}"
+    );
+}
+
+#[test]
 fn a_picture_that_is_not_there_is_refused_with_the_reason_the_read_gave() {
     let (_root, workspace) = workspace(40, 40);
 
-    let refusal = picture::measure("absent.png", Ceiling::across(80), &surface(&workspace))
+    let refusal = surface(&workspace)
+        .across(80)
+        .picture("absent.png")
         .expect_err("a picture that is not there is not drawn");
 
     assert!(
@@ -410,7 +579,9 @@ fn a_picture_that_is_not_there_is_refused_with_the_reason_the_read_gave() {
 
 #[test]
 fn a_frame_with_no_workspace_refuses_the_picture_and_says_what_it_lacks() {
-    let refusal = picture::measure("shot.png", Ceiling::across(80), &Surface::none())
+    let refusal = Surface::none()
+        .across(80)
+        .picture("shot.png")
         .expect_err("a frame with no workspace has nowhere to look");
 
     assert!(
@@ -450,25 +621,28 @@ fn a_picture_is_laid_out_as_the_rows_it_takes_with_its_words_at_the_head() {
         .expect("the picture is a row of the answer");
 
     assert_eq!(
-        rows[at].glyphs(),
+        frame::drawn(&rows[at], 80),
         "a purple field",
         "the row the picture stands on is its words, which is what a copy of it takes"
     );
     let measured = rows[at].picture().expect("the picture of that row");
     assert_eq!(
-        (measured.cols(), measured.rows()),
+        (measured.cells().cols(), measured.cells().rows()),
         (4, 2),
         "and the cells of it are the cells it was measured into"
     );
     assert_eq!(
-        rows[at + 1].glyphs(),
+        frame::drawn(&rows[at + 1], 80),
         "",
         "the second of its two rows is the picture's own and holds no words"
     );
     assert!(
-        rows.iter().any(|row| row.glyphs().contains("after")),
+        rows.iter()
+            .any(|row| frame::drawn(row, 80).contains("after")),
         "and what the answer said after the picture is still in the answer: {:?}",
-        rows.iter().map(Row::glyphs).collect::<Vec<_>>()
+        rows.iter()
+            .map(|row| frame::drawn(row, 80))
+            .collect::<Vec<_>>()
     );
     assert!(
         rows.iter().all(|row| row.width() <= 80),
@@ -483,10 +657,12 @@ fn a_picture_written_with_no_alternate_text_is_spoken_of_as_its_source() {
     let rows = markdown::rows_on("![](shot.png)", 80, 0, &surface(&workspace));
 
     assert_eq!(
-        rows.iter()
-            .find(|row| row.picture().is_some())
-            .expect("the picture is a row")
-            .glyphs(),
+        frame::drawn(
+            rows.iter()
+                .find(|row| row.picture().is_some())
+                .expect("the picture is a row"),
+            80,
+        ),
         "shot.png"
     );
 }
@@ -508,7 +684,10 @@ fn a_terminal_that_places_no_picture_is_given_the_words_and_no_rows_for_it() {
         "nothing here claims a picture will be drawn"
     );
     assert_eq!(
-        rows.iter().map(Row::glyphs).collect::<Vec<_>>().join("\n"),
+        rows.iter()
+            .map(|row| frame::drawn(row, 80))
+            .collect::<Vec<_>>()
+            .join("\n"),
         "before\n\na purple field\n\nafter",
         "the words the picture was pointed at with stand in one row of their own"
     );
@@ -520,7 +699,11 @@ fn a_refused_picture_is_a_row_saying_why_it_was_not_drawn() {
     shoot(&root.path().join("outside.png"), 40, 40);
 
     let rows = markdown::rows_on("![a field](../outside.png)", 80, 0, &surface(&workspace));
-    let said = rows.iter().map(Row::glyphs).collect::<Vec<_>>().join("\n");
+    let said = rows
+        .iter()
+        .map(|row| frame::drawn(row, 80))
+        .collect::<Vec<_>>()
+        .join("\n");
 
     assert!(
         said.contains("a field") && said.contains("outside the workspace"),
@@ -541,7 +724,11 @@ fn a_picture_whose_words_are_wider_than_the_band_wraps_and_is_never_cut() {
     for draws in [true, false] {
         let on = Surface::of(Some(&taken), CellSize::new(10, 20), draws, false);
         let rows = markdown::rows_on(&format!("![{alt}](shot.png)"), 30, 0, &on);
-        let said = rows.iter().map(Row::glyphs).collect::<Vec<_>>().join(" ");
+        let said = rows
+            .iter()
+            .map(|row| frame::drawn(row, 30))
+            .collect::<Vec<_>>()
+            .join(" ");
 
         assert!(
             rows.iter().all(|row| row.width() <= 30),
@@ -557,7 +744,11 @@ fn a_picture_whose_words_are_wider_than_the_band_wraps_and_is_never_cut() {
     let (above, band) = workspace(40, 40);
     shoot(&above.path().join("outside.png"), 40, 40);
     let rows = markdown::rows_on("![a field](../outside.png)", 24, 0, &surface(&band));
-    let said = rows.iter().map(Row::glyphs).collect::<Vec<_>>().join(" ");
+    let said = rows
+        .iter()
+        .map(|row| frame::drawn(row, 24))
+        .collect::<Vec<_>>()
+        .join(" ");
 
     assert!(
         rows.iter().all(|row| row.width() <= 24),
@@ -758,10 +949,13 @@ fn the_face_is_placed_over_the_footprint_the_rail_reserved_and_no_cell_carries_i
 
     assert_eq!(
         (usize::from(area.width), usize::from(area.height)),
-        (usize::from(face.cols()), usize::from(face.rows())),
+        (
+            usize::from(face.cells().cols()),
+            usize::from(face.cells().rows())
+        ),
         "the placement covers the footprint the face was measured into, {} by {}",
-        face.cols(),
-        face.rows()
+        face.cells().cols(),
+        face.cells().rows()
     );
     assert_eq!(
         transmission_headers(painted.cells()),
@@ -769,27 +963,29 @@ fn the_face_is_placed_over_the_footprint_the_rail_reserved_and_no_cell_carries_i
         "and no cell of the frame carries a picture of it: the face speaks for itself"
     );
     assert_eq!(
-        view.capabilities().pictures().rasterises("face.png"),
+        view.capabilities().pictures().rastered(),
         0,
-        "so the cache of the frame's pictures never makes it into pixels at all"
+        "so the frame's pictures never make it into pixels at all"
     );
 }
 
 fn a_picture_in_the_workspace() -> (tempfile::TempDir, picture::Picture, Rect) {
     let (root, workspace) = workspace(400, 200);
-    let measured = picture::measure("shot.png", Ceiling::across(80), &surface(&workspace))
+    let measured = surface(&workspace)
+        .across(80)
+        .picture("shot.png")
         .expect("a picture the workspace holds");
     let block = Rect {
         x: 0,
         y: 0,
-        width: measured.cols(),
-        height: measured.rows(),
+        width: measured.cells().cols(),
+        height: measured.cells().rows(),
     };
     (root, measured, block)
 }
 
 #[test]
-fn a_cache_moved_to_another_cell_makes_the_picture_again_and_sends_it_again() {
+fn a_picture_drawn_at_another_cell_is_made_again_and_sent_again() {
     let moved_to = CellSize::new(20, 40);
     let (_root, measured, block) = a_picture_in_the_workspace();
     let mut pictures = Pictures::kitty(cell());
@@ -803,10 +999,10 @@ fn a_cache_moved_to_another_cell_makes_the_picture_again_and_sends_it_again() {
     assert_eq!(
         moved.cell(),
         Some(moved_to),
-        "the cache is measured at the cell the window moved to"
+        "the pictures are drawn at the cell the window moved to"
     );
     assert_eq!(
-        moved.rasterises("shot.png"),
+        moved.rastered(),
         2,
         "the picture is made into pixels at the new cell, over the raster already counted"
     );
@@ -818,7 +1014,7 @@ fn a_cache_moved_to_another_cell_makes_the_picture_again_and_sends_it_again() {
 }
 
 #[test]
-fn a_cache_moved_to_the_cell_it_already_is_makes_nothing_again_and_sends_nothing() {
+fn a_picture_drawn_at_the_cell_it_already_is_makes_nothing_again_and_sends_nothing() {
     let (_root, measured, block) = a_picture_in_the_workspace();
     let mut pictures = Pictures::kitty(cell());
     let mut first = Buffer::empty(Rect::new(0, 0, 60, 30));
@@ -834,7 +1030,7 @@ fn a_cache_moved_to_the_cell_it_already_is_makes_nothing_again_and_sends_nothing
         "a cell that did not move writes the placeholders of what the terminal holds"
     );
     assert_eq!(
-        kept.rasterises("shot.png"),
+        kept.rastered(),
         1,
         "and makes no second raster of a picture already made at this cell"
     );
@@ -859,7 +1055,7 @@ fn a_picture_inside_the_workspace_is_placed_over_the_rows_it_takes() {
          screen: {rows:?}"
     );
     assert_eq!(
-        view.capabilities().pictures().rasterises("shot.png"),
+        view.capabilities().pictures().rastered(),
         1,
         "the picture is made once for the size it was measured into"
     );
@@ -895,23 +1091,82 @@ fn a_picture_painted_a_second_time_carries_no_transmission_header() {
          rows nor its transmission"
     );
     assert_eq!(
-        view.capabilities().pictures().rasterises("shot.png"),
+        view.capabilities().pictures().rastered(),
         1,
         "nor is it made a second time at a size it was already made at"
     );
 }
 
+/// The ink a picture's placeholders name the image by, which is the identity the terminal reads
+/// the cells of it as one picture by.
+fn identity(symbol: &str) -> Option<&str> {
+    let start = symbol.find("\x1b[38;2;")?;
+    let end = start + symbol[start..].find('m')?;
+    Some(&symbol[start..=end])
+}
+
 #[test]
-fn a_picture_placed_again_after_a_scroll_carries_no_transmission_header() {
+fn a_picture_drawn_again_is_the_one_image_the_terminal_already_holds() {
     let (_root, workspace) = workspace(400, 200);
-    let measured = picture::measure("shot.png", Ceiling::across(60), &surface(&workspace))
+    let measured = surface(&workspace)
+        .across(60)
+        .picture("shot.png")
         .expect("a picture inside the workspace");
     let mut pictures = Pictures::kitty(cell());
     let block = Rect {
         x: 0,
         y: 2,
-        width: measured.cols(),
-        height: measured.rows(),
+        width: measured.cells().cols(),
+        height: measured.cells().rows(),
+    };
+
+    let mut first = Buffer::empty(Rect::new(0, 0, 80, 30));
+    pictures.place(&measured, cell(), block, &mut first);
+    let mut again = Buffer::empty(Rect::new(0, 0, 80, 30));
+    pictures.place(&measured, cell(), block, &mut again);
+
+    let (before, after) = (
+        first
+            .cell((0, 2))
+            .expect("the first cell of the block")
+            .symbol(),
+        again
+            .cell((0, 2))
+            .expect("the first cell of the block")
+            .symbol(),
+    );
+    assert_ne!(
+        before, after,
+        "the transmission rides on the first row of the block, and a repaint writes no second one"
+    );
+    assert_eq!(
+        identity(before),
+        identity(after),
+        "and both rows name the one image the terminal already holds: {before:?} and {after:?}"
+    );
+
+    for y in 3..block.height + 2 {
+        assert_eq!(
+            first.cell((0, y)).unwrap().symbol(),
+            again.cell((0, y)).unwrap().symbol(),
+            "row {y} of the block is the picture it was, and a repaint of it writes no byte"
+        );
+    }
+}
+
+#[test]
+fn a_picture_placed_again_after_a_scroll_carries_no_transmission_header() {
+    let (_root, workspace) = workspace(400, 200);
+    let measured = surface(&workspace)
+        .across(60)
+        .picture("shot.png")
+        .expect("a picture inside the workspace");
+    let mut pictures = Pictures::kitty(cell());
+    let block = Rect {
+        x: 0,
+        y: 2,
+        width: measured.cells().cols(),
+        height: measured.cells().rows(),
     };
 
     let mut first = Buffer::empty(Rect::new(0, 0, 80, 30));
@@ -931,11 +1186,11 @@ fn a_picture_placed_again_after_a_scroll_carries_no_transmission_header() {
     );
     assert_eq!(
         pictured_rows(&scrolled),
-        (8..8 + measured.rows()).collect::<Vec<_>>(),
+        (8..8 + measured.cells().rows()).collect::<Vec<_>>(),
         "the block is drawn where the reader scrolled to"
     );
     assert_eq!(
-        pictures.rasterises("shot.png"),
+        pictures.rastered(),
         1,
         "and the picture is not made again at a size it was already made at"
     );
@@ -967,29 +1222,19 @@ fn a_resize_rasterises_only_the_picture_the_band_goes_on_to_show() {
 
     frame::painted(&mut view, SCREEN.0, SCREEN.1);
     assert_eq!(
-        view.capabilities().pictures().rasterises("shot.png"),
+        view.capabilities().pictures().rastered(),
         1,
-        "the picture the band shows is made"
-    );
-    assert_eq!(
-        view.capabilities().pictures().rasterises("old.png"),
-        0,
-        "and the one scrolled above the band is never touched, because no row of it was laid \
-         out to draw"
+        "one picture is made, the one the band shows: the one scrolled above it is never \
+         touched, because no row of it was laid out to draw"
     );
 
     frame::painted(&mut view, 60, SCREEN.1);
     assert_eq!(
-        view.capabilities().pictures().rasterises("shot.png"),
+        view.capabilities().pictures().rastered(),
         2,
         "a narrower band fits the visible picture into fewer columns, so it is made again at \
-         the size it is now drawn at"
-    );
-    assert_eq!(
-        view.capabilities().pictures().rasterises("old.png"),
-        0,
-        "and the picture off the screen keeps the raster it never had, because a resize is not \
-         what makes a picture: the band showing it is"
+         the size it is now drawn at, and the picture off the screen keeps the raster it never \
+         had: a resize is not what makes a picture, the band showing it is"
     );
 }
 
@@ -1005,14 +1250,14 @@ fn a_resize_keeps_the_picture_the_band_shows_and_drops_the_size_it_has_left() {
         "the picture is sent once at the size the wide band fits it into"
     );
     assert_eq!(
-        view.capabilities().pictures().rasterises("shot.png"),
+        view.capabilities().pictures().rastered(),
         1,
         "and made once for that size"
     );
 
     let narrow = frame::painted(&mut view, 60, SCREEN.1);
     assert_eq!(
-        view.capabilities().pictures().rasterises("shot.png"),
+        view.capabilities().pictures().rastered(),
         2,
         "the narrower band fits the picture into fewer columns, so it is another picture"
     );
@@ -1029,14 +1274,14 @@ fn a_resize_keeps_the_picture_the_band_shows_and_drops_the_size_it_has_left() {
         "the size the band shows is still held: a repaint of it transmits nothing"
     );
     assert_eq!(
-        view.capabilities().pictures().rasterises("shot.png"),
+        view.capabilities().pictures().rastered(),
         2,
         "and makes no second raster of it"
     );
 
     let back = frame::painted(&mut view, SCREEN.0, SCREEN.1);
     assert_eq!(
-        view.capabilities().pictures().rasterises("shot.png"),
+        view.capabilities().pictures().rastered(),
         3,
         "the size the band has left is held no longer, so going back to it makes the picture \
          again"
@@ -1153,26 +1398,26 @@ fn a_mermaid_fence_that_draws_is_a_block_the_diagram_is_placed_over() {
     let diagram = rows[at].picture().expect("the picture of that row");
 
     assert_eq!(
-        rows[at].glyphs(),
+        frame::drawn(&rows[at], 200),
         "▏ mermaid",
         "the block's first row is the one it opened with, and the picture is placed over it"
     );
     assert_eq!(
-        rows[at + 1].glyphs(),
+        frame::drawn(&rows[at + 1], 200),
         "▏ flowchart TD",
         "and the fence's own words stand under it, whole"
     );
     assert!(
-        diagram.rows() > 3,
+        diagram.cells().rows() > 3,
         "a flowchart is taller than the three rows its source was written on: {} rows",
-        diagram.rows()
+        diagram.cells().rows()
     );
     assert!(
-        rows.len() >= at + usize::from(diagram.rows()),
+        rows.len() >= at + usize::from(diagram.cells().rows()),
         "so the block is as tall as the picture placed over it: {} rows of the answer, {} of \
          the picture",
         rows.len() - at,
-        diagram.rows()
+        diagram.cells().rows()
     );
 }
 
@@ -1190,10 +1435,13 @@ fn a_mermaid_fence_still_streaming_claims_no_cells_for_a_picture() {
     assert!(
         rows.iter().all(|row| row.picture().is_none()),
         "a fence still being written is the code block it opened and never a picture: {:?}",
-        rows.iter().map(Row::glyphs).collect::<Vec<_>>()
+        rows.iter()
+            .map(|row| frame::drawn(row, 200))
+            .collect::<Vec<_>>()
     );
     assert!(
-        rows.iter().any(|row| row.glyphs().contains("A-->B")),
+        rows.iter()
+            .any(|row| frame::drawn(row, 200).contains("A-->B")),
         "and its source is drawn all the same, so the answer loses nothing that was written"
     );
 }
@@ -1255,22 +1503,22 @@ fn the_face_is_placed_over_the_top_rows_of_the_rail_above_the_first_block() {
 
         assert_eq!(
             face_rows(&painted),
-            (rail.y..rail.y + face.rows()).collect::<Vec<u16>>(),
+            (rail.y..rail.y + face.cells().rows()).collect::<Vec<u16>>(),
             "the face is drawn in the {cols}-column frame's top rows, {} of them, from the rail's first \
              row",
-            face.rows()
+            face.cells().rows()
         );
-        for y in rail.y..rail.y + face.rows() {
+        for y in rail.y..rail.y + face.cells().rows() {
             let columns = face_cols(&painted, y);
             assert_eq!(
                 (columns.first().copied(), columns.len()),
                 (
-                    Some(rail.x + 1 + (rail.width - 1 - face.cols()) / 2),
-                    usize::from(face.cols())
+                    Some(rail.x + 1 + (rail.width - 1 - face.cells().cols()) / 2),
+                    usize::from(face.cells().cols())
                 ),
                 "row {y} of the face is {} columns centred in the rail's columns past the one the \
                  frame's seam stands in: {columns:?}",
-                face.cols()
+                face.cells().cols()
             );
             assert!(
                 !rail_row(painted.cells(), rail, y).contains('─'),
@@ -1281,15 +1529,15 @@ fn the_face_is_placed_over_the_top_rows_of_the_rail_above_the_first_block() {
         assert_eq!(
             face_area(&painted),
             Some(Rect {
-                x: rail.x + 1 + (rail.width - 1 - face.cols()) / 2,
+                x: rail.x + 1 + (rail.width - 1 - face.cells().cols()) / 2,
                 y: rail.y,
-                width: face.cols(),
-                height: face.rows(),
+                width: face.cells().cols(),
+                height: face.cells().rows(),
             }),
             "and the whole block it stands on is one placement, no cell of the rail outside it"
         );
 
-        let rule = rail.y + face.rows();
+        let rule = rail.y + face.cells().rows();
         assert_eq!(
             rail_row(painted.cells(), rail, rule).trim_end(),
             format!(" {}", "─".repeat(usize::from(rail.width) - 1)),
@@ -1408,10 +1656,10 @@ fn a_frame_the_face_is_turned_off_for_is_the_frame_a_terminal_that_places_no_pic
         assert_eq!(
             face_area(&back_on),
             Some(Rect {
-                x: rail.x + 1 + (rail.width - 1 - face.cols()) / 2,
+                x: rail.x + 1 + (rail.width - 1 - face.cells().cols()) / 2,
                 y: rail.y,
-                width: face.cols(),
-                height: face.rows(),
+                width: face.cells().cols(),
+                height: face.cells().rows(),
             }),
             "a frame the setting is turned back on for draws the face again, over the rows it \
              reserved before"
@@ -1439,26 +1687,26 @@ fn the_rail_beside_the_splash_screen_loses_no_fact_to_the_face_it_carries() {
         .collect();
     assert_eq!(
         rows,
-        (rail.y..rail.y + face.rows()).collect::<Vec<u16>>(),
+        (rail.y..rail.y + face.cells().rows()).collect::<Vec<u16>>(),
         "the face is drawn in the 120-column frame's top rows, {} of them, from the rail's first \
          row",
-        face.rows()
+        face.cells().rows()
     );
-    for y in rail.y..rail.y + face.rows() {
+    for y in rail.y..rail.y + face.cells().rows() {
         let columns = pictured_in_rail(y);
         assert_eq!(
             (columns.first().copied(), columns.len()),
             (
-                Some(rail.x + 1 + (rail.width - 1 - face.cols()) / 2),
-                usize::from(face.cols())
+                Some(rail.x + 1 + (rail.width - 1 - face.cells().cols()) / 2),
+                usize::from(face.cells().cols())
             ),
             "row {y} of the face is {} columns centred in the rail's columns past the one the \
              frame's seam stands in: {columns:?}",
-            face.cols()
+            face.cells().cols()
         );
     }
 
-    let hairline = rail.y + face.rows();
+    let hairline = rail.y + face.cells().rows();
     assert_eq!(
         rail_row(with.cells(), rail, hairline).trim_end(),
         format!(" {}", "─".repeat(usize::from(rail.width) - 1)),
@@ -1565,7 +1813,7 @@ fn the_face_is_capped_at_twelve_rows_and_keeps_its_shape() {
         let measured =
             face::over_rail(cols, &surface).expect("a rail a terminal places pictures in");
         assert_eq!(
-            (measured.cols(), measured.rows()),
+            (measured.cells().cols(), measured.cells().rows()),
             (19, 11),
             "a rail {cols} columns wide draws the face nineteen cells by eleven: the twelve rows \
              it may take are what binds, so a wider rail draws it no larger"
@@ -1574,7 +1822,7 @@ fn the_face_is_capped_at_twelve_rows_and_keeps_its_shape() {
 
     let narrow = face::over_rail(16, &surface).expect("a narrow rail draws it too");
     assert_eq!(
-        (narrow.cols(), narrow.rows()),
+        (narrow.cells().cols(), narrow.cells().rows()),
         (16, 10),
         "and a rail narrower than the face fits it into the sixteen columns it has"
     );
@@ -1582,11 +1830,11 @@ fn the_face_is_capped_at_twelve_rows_and_keeps_its_shape() {
     for cols in [8, 16, 32, 64, 200] {
         let measured = face::over_rail(cols, &surface).expect("a rail of any width draws the face");
         assert!(
-            measured.rows() <= face::CAP,
+            measured.cells().rows() <= face::CAP,
             "a {cols}-column rail draws the face in {} rows, over the twelve it is capped at",
-            measured.rows()
+            measured.cells().rows()
         );
-        let (width, height) = measured.pixels(cell());
+        let (width, height) = measured.cells().pixels(cell());
         let shape = f64::from(width) / f64::from(height);
         assert!(
             (shape - 795.0 / 989.0).abs() < 0.06,
@@ -1610,7 +1858,7 @@ fn the_placement_covers_the_band_the_ledger_reserved_for_it_and_no_cell_outside_
             .rail
             .expect("a frame this wide holds a ledger")
             .1
-            .with_picture(face.cols(), face.rows())
+            .with_picture(face.cells())
             .picture
             .expect("the cells the rail reserved for the face");
 
@@ -1642,12 +1890,9 @@ fn a_picture_ground_follows_the_band_and_leaves_words_intact() {
     view.paste("forge");
     let frame = frame::painted(&mut view, 80, 24);
     let band = frame.told().layout().expect("a laid out frame").composer;
-    let ground = composer_plane(&view);
+    let ground = composer_plane(&frame);
     assert_eq!(placement_of(&frame, PlaneId::Composer).cells(), band);
-    assert_eq!(
-        ground.pixels().dimensions(),
-        (800, u32::from(band.height) * 20)
-    );
+    assert_eq!(ground.dimensions(), (800, u32::from(band.height) * 20));
     assert!(
         (band.y..band.bottom())
             .any(|y| { (band.x..band.right()).any(|x| frame.cells()[(x, y)].symbol() == "f") })
@@ -1661,14 +1906,14 @@ fn a_picture_ground_follows_the_band_and_leaves_words_intact() {
         channels(shade.row(0)).expect("the band's first row in pixels"),
         channels(palette.band(Band::Rail)).expect("the tone it closes on"),
     );
-    let top = ground.pixels().get_pixel(400, 0).0;
+    let top = ground.get_pixel(400, 0).0;
     assert!(
         (0..3).all(|channel| top[channel] < prompt[channel]),
         "the ground starts on {:?} where the band the prompt is read on is {prompt:?}: the head \
          row is the seam, and it opens on the joint that parts the bands",
         &top[..3]
     );
-    let under = ground.pixels().get_pixel(400, cell().height()).0;
+    let under = ground.get_pixel(400, cell().height()).0;
     assert_eq!(
         under[..3],
         prompt,
@@ -1679,22 +1924,19 @@ fn a_picture_ground_follows_the_band_and_leaves_words_intact() {
     for row in 1..band.height - 1 {
         let y = u32::from(row) * down + down / 2;
         assert_eq!(
-            ground.pixels().get_pixel(400, y).0[..3],
+            ground.get_pixel(400, y).0[..3],
             prompt,
             "row {row} of the band is a whole row of the prompt's band, and no step between the \
              two tones"
         );
     }
     assert_eq!(
-        ground
-            .pixels()
-            .get_pixel(400, ground.pixels().height() - 1)
-            .0[..3],
+        ground.get_pixel(400, ground.height() - 1).0[..3],
         rail,
         "and it comes down to the rail's tone the band closes on"
     );
     assert_eq!(
-        ground.pixels().get_pixel(25, 30).0[..3],
+        ground.get_pixel(25, 30).0[..3],
         prompt,
         "the composer's band carries the prompt's own tone at every column of it, and the light \
          under the caret is a light of its own over the band"
@@ -1716,14 +1958,14 @@ fn no_pixel_of_the_composers_band_is_a_blend_of_the_two_tones_it_closes_through(
     let painted = frame::painted(&mut view, 80, 24);
     let palette = *painted.palette();
     let shade = shade_of(&painted, PlaneId::Composer);
-    let ground = composer_plane(&view);
+    let ground = composer_plane(&painted);
     let down = cell().height();
     let (prompt, rail) = (
         channels(palette.band(Band::Prompt)).expect("the prompt's band in pixels"),
         channels(palette.band(Band::Rail)).expect("the rail's tone in pixels"),
     );
 
-    for y in 0..ground.pixels().height() {
+    for y in 0..ground.height() {
         let tone = channels(shade.row((y / down) as u16)).expect("a tone of the band in pixels");
         assert!(
             tone == prompt || tone == rail,
@@ -1731,8 +1973,8 @@ fn no_pixel_of_the_composers_band_is_a_blend_of_the_two_tones_it_closes_through(
              band is drawn in"
         );
         let seam = y < cell().height();
-        for x in 0..ground.pixels().width() {
-            let pixel = ground.pixels().get_pixel(x, y);
+        for x in 0..ground.width() {
+            let pixel = ground.get_pixel(x, y);
             let drawn = [pixel[0], pixel[1], pixel[2]];
             // The seam's cell is the frame's drawn line, and the shadow at its joint is no blend:
             // every channel is the rung with the one light of the joint on it.
@@ -1761,14 +2003,14 @@ fn the_frame_a_launch_opens_on_stands_on_the_bands_own_pixel_ground() {
     let mut view = splash(true);
     let frame = frame::painted(&mut view, 120, 40);
     let band = frame.told().layout().expect("a laid out frame").composer;
-    let ground = composer_plane(&view);
+    let ground = composer_plane(&frame);
     assert_eq!(
         placement_of(&frame, PlaneId::Composer).cells(),
         band,
         "the placement covers the band's own rect"
     );
     assert_eq!(
-        ground.pixels().dimensions(),
+        ground.dimensions(),
         (u32::from(band.width) * 10, u32::from(band.height) * 20),
         "at the pixels of the cell it is drawn on"
     );
@@ -1783,10 +2025,10 @@ fn the_frame_a_launch_opens_on_stands_on_the_bands_own_pixel_ground() {
              the plane's own pixels"
         );
     }
-    let (width, _) = ground.pixels().dimensions();
+    let (width, _) = ground.dimensions();
     let prompt = channels(palette.band(Band::Prompt)).expect("the prompt's band in pixels");
     assert_eq!(
-        ground.pixels().get_pixel(width - 1, cell().height()).0[..3],
+        ground.get_pixel(width - 1, cell().height()).0[..3],
         prompt,
         "and the band the prompt is read on is the pixel row under the seam's cell, which is how \
          it reads over the band's own ground"
@@ -1804,8 +2046,8 @@ fn a_256_colour_palette_draws_the_bands_ground_in_its_own_greys() {
         Palette::ANSI,
         "a terminal that names no twenty-four-bit colour draws the design in its greys"
     );
-    let ground = composer_plane(&view);
-    let (width, height) = ground.pixels().dimensions();
+    let ground = composer_plane(&frame);
+    let (width, height) = ground.dimensions();
     let well = channels(palette.band(Band::Well)).expect("the band's well in pixels");
     let shade = shade_of(&frame, PlaneId::Composer);
     let (prompt, rail) = (
@@ -1817,7 +2059,7 @@ fn a_256_colour_palette_draws_the_bands_ground_in_its_own_greys() {
         ([48, 48, 48], [38, 38, 38]),
         "the band this palette spells runs from the prompt's grey down to the rail's own"
     );
-    let joint = ground.pixels().get_pixel(width - 1, 0).0;
+    let joint = ground.get_pixel(width - 1, 0).0;
     assert!(
         (0..3).all(|channel| joint[channel] < prompt[channel]),
         "the plane's top row is {:?} where the band the prompt is read on is {prompt:?}: the \
@@ -1830,26 +2072,26 @@ fn a_256_colour_palette_draws_the_bands_ground_in_its_own_greys() {
         "and the joint is the band's own grey on every channel, with no colour of its own"
     );
     assert_eq!(
-        ground.pixels().get_pixel(width - 1, cell().height()).0[..3],
+        ground.get_pixel(width - 1, cell().height()).0[..3],
         channels(shade.row(1)).expect("the band's second row in pixels"),
         "and the row under the seam's cell is the prompt's band whole, where the shadow is spent"
     );
     assert_eq!(
-        ground.pixels().get_pixel(width - 1, height - 1).0[..3],
+        ground.get_pixel(width - 1, height - 1).0[..3],
         rail,
         "and its last is the rail's tone the band closes on"
     );
     assert_ne!(
-        ground.pixels().get_pixel(width - 1, 0).0[..3],
+        ground.get_pixel(width - 1, 0).0[..3],
         well,
         "and not the well of the transcript band, which the composer's band stands on"
     );
     assert_ne!(
-        ground.pixels().get_pixel(width - 1, 0).0[..3],
+        ground.get_pixel(width - 1, 0).0[..3],
         [22, 31, 42],
         "and not the band the design's truecolour prompt is read on"
     );
-    let bottom = ground.pixels().get_pixel(width - 1, height - 1);
+    let bottom = ground.get_pixel(width - 1, height - 1);
     for at in 0..3 {
         assert!(
             bottom.0[at].abs_diff(rail[at]) < bottom.0[at].abs_diff(prompt[at]),
@@ -1859,7 +2101,7 @@ fn a_256_colour_palette_draws_the_bands_ground_in_its_own_greys() {
         );
     }
     for y in 0..height {
-        let pixel = ground.pixels().get_pixel(width - 1, y);
+        let pixel = ground.get_pixel(width - 1, y);
         assert_eq!(
             (pixel[0], pixel[1], pixel[2]),
             (pixel[1], pixel[1], pixel[1]),
@@ -1874,8 +2116,8 @@ fn a_truecolour_frames_band_is_drawn_in_the_two_tones_the_palette_gives_it() {
     let mut view = frame(caps::at(cell()), &workspace, "hello");
     let frame = frame::painted(&mut view, 80, 24);
     let band = frame.told().layout().expect("a laid out frame").composer;
-    let ground = composer_plane(&view);
-    let (width, height) = ground.pixels().dimensions();
+    let ground = composer_plane(&frame);
+    let (width, height) = ground.dimensions();
     assert_eq!(
         (width, height),
         (
@@ -1890,20 +2132,20 @@ fn a_truecolour_frames_band_is_drawn_in_the_two_tones_the_palette_gives_it() {
         channels(palette.band(Band::Rail)).expect("the rail's tone in pixels"),
     );
     let column = width - 1;
-    let top = ground.pixels().get_pixel(column, 0).0;
+    let top = ground.get_pixel(column, 0).0;
     assert!(
         (0..3).all(|channel| top[channel] < prompt[channel]),
         "the plane's top row is {:?} where the band the prompt is read on is {prompt:?}: the head \
          row is the seam, and it opens on the joint the bands are parted by",
         &top[..3]
     );
-    let bottom = ground.pixels().get_pixel(column, height - 1).0;
+    let bottom = ground.get_pixel(column, height - 1).0;
     assert_eq!(
         bottom[..3],
         rail,
         "and its bottom row is the rail's own tone, which is the row the band closes on"
     );
-    let mid = ground.pixels().get_pixel(column, height / 2).0;
+    let mid = ground.get_pixel(column, height / 2).0;
     assert_eq!(
         mid[..3],
         prompt,
@@ -1919,8 +2161,8 @@ fn the_bands_ground_is_the_shade_sampled_row_by_row_from_the_prompt_band_to_the_
     let frame = frame::painted(&mut view, 80, 24);
     let palette = *frame.palette();
     let band = frame.told().layout().expect("a laid out frame").composer;
-    let ground = composer_plane(&view);
-    let (width, height) = ground.pixels().dimensions();
+    let ground = composer_plane(&frame);
+    let (width, height) = ground.dimensions();
     let column = width - 1;
     let shade = shade_of(&frame, PlaneId::Composer);
     let first = channels(shade.row(0)).expect("the band's first row in pixels");
@@ -1928,7 +2170,7 @@ fn the_bands_ground_is_the_shade_sampled_row_by_row_from_the_prompt_band_to_the_
 
     for row in 0..band.height {
         let at = u32::from(row) * cell().height() + cell().height() / 2;
-        let pixel = ground.pixels().get_pixel(column, at).0;
+        let pixel = ground.get_pixel(column, at).0;
         let said = channels(shade.row(row)).expect("a row in pixels");
         for channel in 0..3 {
             assert!(
@@ -1940,7 +2182,7 @@ fn the_bands_ground_is_the_shade_sampled_row_by_row_from_the_prompt_band_to_the_
             );
         }
     }
-    let joint = ground.pixels().get_pixel(column, 0).0;
+    let joint = ground.get_pixel(column, 0).0;
     assert!(
         (0..3).all(|channel| joint[channel] < first[channel]),
         "the plane opens on {:?} where the band the prompt is read on is {first:?}: the head row \
@@ -1948,7 +2190,7 @@ fn the_bands_ground_is_the_shade_sampled_row_by_row_from_the_prompt_band_to_the_
         &joint[..3]
     );
     assert_eq!(
-        ground.pixels().get_pixel(column, height - 1).0[..3],
+        ground.get_pixel(column, height - 1).0[..3],
         last,
         "and closes on the rail's tone"
     );
@@ -1961,14 +2203,14 @@ fn the_bands_head_row_is_the_frames_seam_claimed_over_its_plane() {
     let frame = frame::painted(&mut view, 80, 24);
     let palette = *frame.palette();
     let band = frame.told().layout().expect("a laid out frame").composer;
-    let ground = composer_plane(&view);
+    let ground = composer_plane(&frame);
     assert_eq!(
         placement_of(&frame, PlaneId::Composer).cells(),
         band,
         "the placement stands under the band's own head row"
     );
     let tone = channels(shade_of(&frame, PlaneId::Composer).row(0)).expect("the band in pixels");
-    let joint = ground.pixels().get_pixel(ground.pixels().width() / 2, 0).0;
+    let joint = ground.get_pixel(ground.width() / 2, 0).0;
     for channel in 0..3 {
         assert!(
             joint[channel] < tone[channel],
@@ -1978,7 +2220,7 @@ fn the_bands_head_row_is_the_frames_seam_claimed_over_its_plane() {
             tone[channel]
         );
     }
-    let spent = middle_of(ground, 0);
+    let spent = middle_of(&ground, 0);
     for channel in 0..3 {
         assert!(
             spent[channel].abs_diff(tone[channel]) <= 1,
@@ -2038,7 +2280,7 @@ fn a_rails_band_is_a_plane_of_its_own_beside_the_composers() {
          beside the transcript band's and the composer's, each under \
          its own identity"
     );
-    let band = plane_of(&view, PlaneId::Rail);
+    let band = plane_of(&frame, PlaneId::Rail);
     assert_eq!(
         placement_of(&frame, PlaneId::Rail).cells(),
         rail,
@@ -2046,16 +2288,16 @@ fn a_rails_band_is_a_plane_of_its_own_beside_the_composers() {
          back over are the transcript band's"
     );
     assert_eq!(
-        band.pixels().dimensions(),
+        band.dimensions(),
         (
             u32::from(rail.width) * cell().width(),
             u32::from(rail.height) * cell().height()
         ),
         "at the pixels of the cell it is drawn on"
     );
-    let (width, height) = band.pixels().dimensions();
+    let (width, height) = band.dimensions();
     let tone = channels(palette.band(Band::Rail)).expect("a band in pixels");
-    let joint = band.pixels().get_pixel(0, 0).0;
+    let joint = band.get_pixel(0, 0).0;
     assert!(
         (0..3).all(|channel| joint[channel] < tone[channel]),
         "the plane's head is {:?} where the rail's own tone is {tone:?}: the first column is the \
@@ -2063,16 +2305,16 @@ fn a_rails_band_is_a_plane_of_its_own_beside_the_composers() {
         &joint[..3]
     );
     assert_eq!(
-        band.pixels().get_pixel(cell().width(), 0).0[..3],
+        band.get_pixel(cell().width(), 0).0[..3],
         tone,
         "and the column under the seam's cell is the rail's own tone, with no pixel of it lit"
     );
     assert_eq!(
-        band.pixels().get_pixel(width - 1, height - 1).0[..3],
+        band.get_pixel(width - 1, height - 1).0[..3],
         tone,
         "and its foot is that same tone, so no pixel of the band is drawn on the shadow"
     );
-    let middle = band.pixels().get_pixel(width - 1, height / 2).0;
+    let middle = band.get_pixel(width - 1, height / 2).0;
     for channel in 0..3 {
         assert!(
             middle[channel].abs_diff(tone[channel]) <= 1,
@@ -2103,7 +2345,7 @@ fn a_frames_rail_stands_its_gauge_on_the_row_the_ctx_fact_is_stated_on() {
         .expect("a rail")
         .1;
     let at = placement_of(&frame, PlaneId::Gauge);
-    let plane = plane_of(&view, PlaneId::Gauge);
+    let plane = plane_of(&frame, PlaneId::Gauge);
     let stated: Vec<u16> = (rail.area.y..rail.area.bottom())
         .filter(|y| {
             rail_row(frame.cells(), rail.area, *y)
@@ -2128,7 +2370,7 @@ fn a_frames_rail_stands_its_gauge_on_the_row_the_ctx_fact_is_stated_on() {
          200k window is 24 hundredths of its block"
     );
     assert_eq!(
-        plane.pixels().dimensions(),
+        plane.dimensions(),
         (2 * u32::from(at.cells().width) * cell().width(), 101),
         "a gauge's plane is two bands of the row's own pixels, one for every hundredth of the \
          block, and one pixel deep where it is placed"
@@ -2196,14 +2438,14 @@ fn a_frames_three_bands_are_three_planes_of_their_own() {
          identity, in the order it paints them"
     );
     for (id, area) in bands {
-        let plane = plane_of(&view, id);
+        let plane = plane_of(&frame, id);
         assert_eq!(
             placement_of(&frame, id).cells(),
             area,
             "{id:?}'s placement covers a rect that is not its band's own"
         );
         assert_eq!(
-            plane.pixels().dimensions(),
+            plane.dimensions(),
             (
                 u32::from(area.width) * cell().width(),
                 u32::from(area.height) * cell().height()
@@ -2213,11 +2455,11 @@ fn a_frames_three_bands_are_three_planes_of_their_own() {
     }
 
     let well = channels(palette.band(Band::Well)).expect("a band in pixels");
-    let band = plane_of(&view, PlaneId::Transcript);
-    let (width, height) = band.pixels().dimensions();
+    let band = plane_of(&frame, PlaneId::Transcript);
+    let (width, height) = band.dimensions();
     for y in 0..height {
         for x in 0..width {
-            let pixel = band.pixels().get_pixel(x, y).0;
+            let pixel = band.get_pixel(x, y).0;
             assert_eq!(
                 pixel[..3],
                 well,
@@ -2229,11 +2471,10 @@ fn a_frames_three_bands_are_three_planes_of_their_own() {
 
     let tone = channels(palette.band(Band::Rail)).expect("a band in pixels");
     let peak = palette.peak(Band::Rail);
-    let band = plane_of(&view, PlaneId::Rail);
+    let band = plane_of(&frame, PlaneId::Rail);
     let (across, down) = (cell().width(), cell().height());
     let lit = |column: u32, row: u32| {
         let pixel = band
-            .pixels()
             .get_pixel(column * across + across / 2, row * down + down / 2)
             .0;
         i32::from(pixel[0]) - i32::from(tone[0])
@@ -2321,11 +2562,11 @@ fn every_ink_a_frame_draws_keeps_its_floor_on_the_pixel_its_cell_stands_on() {
     // Each plane is read through the cells it stands on and the rect of itself it shows there, so
     // the light the caret casts and the hundredth an instrument is cropped to answer for their own
     // pixels and not for a band's.
-    let planes: Vec<(Placement, &Plane)> = frame
+    let planes: Vec<(Placement, image::RgbaImage)> = frame
         .told()
         .placements()
         .iter()
-        .map(|placement| (*placement, plane_of(&view, placement.shade().id())))
+        .map(|placement| (*placement, plane_of(&frame, placement.shade().id())))
         .collect();
     let mut read = 0;
     let mut lit = 0;
@@ -2348,10 +2589,10 @@ fn every_ink_a_frame_draws_keeps_its_floor_on_the_pixel_its_cell_stands_on() {
             };
             let (pixel_x, pixel_y) = at.pixel(x, y).expect("the cell the placement stands on");
             let row = y - at.cells().y;
-            let pixel = plane.pixels().get_pixel(pixel_x, pixel_y);
+            let pixel = plane.get_pixel(pixel_x, pixel_y);
             let under = [pixel[0], pixel[1], pixel[2]];
             let kept = ratio(colour, under);
-            let rung = channels(shade_of(&frame, plane.id()).row(row))
+            let rung = channels(shade_of(&frame, at.shade().id()).row(row))
                 .expect("the band's own row in pixels");
             read += 1;
             lit += usize::from(under != rung);
@@ -2524,14 +2765,17 @@ fn a_pass_that_shades_the_same_bands_makes_no_band_image() {
     let (_root, workspace) = workspace(10, 20);
     let mut view = frame(caps::at(cell()), &workspace, "hello");
     let first = frame::painted(&mut view, 80, 24);
-    let made = view.planes().made();
+    let mut held = Held::default();
+    stood(&mut held, first.told().placements());
+    let made = held.rastered();
     assert!(
         made > 0,
         "the first pass makes the images its bands stand on"
     );
     let again = frame::painted(&mut view, 80, 24);
+    stood(&mut held, again.told().placements());
     assert_eq!(
-        view.planes().made(),
+        held.rastered(),
         made,
         "a pass that shades the same bands makes no band image"
     );
@@ -2550,7 +2794,9 @@ fn moving_the_caret_keeps_the_composer_planes_unchanged_without_a_glow() {
     let mut view = frame(caps::at(cell()), &workspace, "hello");
     view.paste("forge");
     let first = frame::painted(&mut view, 80, 24);
-    let made = view.planes().made();
+    let mut held = Held::default();
+    stood(&mut held, first.told().placements());
+    let made = held.rastered();
     assert!(
         first
             .told()
@@ -2561,7 +2807,11 @@ fn moving_the_caret_keeps_the_composer_planes_unchanged_without_a_glow() {
     view.paste(" more");
     let again = frame::painted(&mut view, 80, 24);
     assert_ne!(first.caret(), again.caret());
-    assert_eq!(view.planes().made(), made);
+    assert!(
+        stood(&mut held, again.told().placements()).is_empty(),
+        "a caret that moved sends no byte of the band it stands on"
+    );
+    assert_eq!(held.rastered(), made);
     assert_eq!(first.told().placements(), again.told().placements());
 }
 
@@ -2569,11 +2819,14 @@ fn moving_the_caret_keeps_the_composer_planes_unchanged_without_a_glow() {
 fn a_window_whose_cell_changed_is_drawn_at_the_cell_it_now_reports() {
     let (_root, workspace) = workspace(400, 200);
     let mut view = frame(caps::at(cell()), &workspace, "![a purple field](shot.png)");
-    frame::painted(&mut view, SCREEN.0, SCREEN.1);
-    let made = view.planes().made();
+    let mut held = Held::default();
+    let first = frame::painted(&mut view, SCREEN.0, SCREEN.1);
+    stood(&mut held, first.told().placements());
+    let made = held.rastered();
 
     view.celled(Some(CellSize::new(20, 40)));
     let crossed = frame::painted(&mut view, SCREEN.0, SCREEN.1);
+    stood(&mut held, crossed.told().placements());
 
     assert_eq!(
         view.capabilities().cell(),
@@ -2581,7 +2834,7 @@ fn a_window_whose_cell_changed_is_drawn_at_the_cell_it_now_reports() {
         "a frame drawn on another screen is drawn at the cell that screen has"
     );
     assert_eq!(
-        view.capabilities().pictures().rasterises("shot.png"),
+        view.capabilities().pictures().rastered(),
         2,
         "the picture is made into pixels again at the new cell"
     );
@@ -2591,12 +2844,12 @@ fn a_window_whose_cell_changed_is_drawn_at_the_cell_it_now_reports() {
         "and the terminal, holding the old raster, is sent the new one"
     );
     assert!(
-        view.planes().made() > made,
+        held.rastered() > made,
         "and the bands' images are made again at the new cell: {made} images before the pass"
     );
     let band = crossed.told().layout().expect("a laid out frame").composer;
     assert_eq!(
-        composer_plane(&view).pixels().dimensions(),
+        composer_plane(&crossed).dimensions(),
         (u32::from(band.width) * 20, u32::from(band.height) * 40),
         "the composer's plane is drawn at the pixels of the cell the window now has"
     );
@@ -2607,13 +2860,16 @@ fn a_window_whose_cell_stood_is_drawn_as_it_was_with_no_header_and_no_band_image
     let (_root, workspace) = workspace(400, 200);
     let mut view = frame(caps::at(cell()), &workspace, "![a purple field](shot.png)");
     let before = frame::painted(&mut view, SCREEN.0, SCREEN.1);
-    let made = view.planes().made();
+    let mut held = Held::default();
+    stood(&mut held, before.told().placements());
+    let made = held.rastered();
 
     view.celled(Some(cell()));
     let kept = frame::painted(&mut view, SCREEN.0, SCREEN.1);
+    stood(&mut held, kept.told().placements());
 
     assert_eq!(
-        view.capabilities().pictures().rasterises("shot.png"),
+        view.capabilities().pictures().rastered(),
         1,
         "a cell that did not move makes no second raster"
     );
@@ -2623,7 +2879,7 @@ fn a_window_whose_cell_stood_is_drawn_as_it_was_with_no_header_and_no_band_image
         "and sends the terminal no header it already holds"
     );
     assert_eq!(
-        view.planes().made(),
+        held.rastered(),
         made,
         "and makes no band image whose shading stood"
     );
@@ -2638,11 +2894,14 @@ fn a_window_whose_cell_stood_is_drawn_as_it_was_with_no_header_and_no_band_image
 fn a_terminal_that_reports_no_pixels_keeps_the_cell_it_was_given() {
     let (_root, workspace) = workspace(400, 200);
     let mut view = frame(caps::at(cell()), &workspace, "![a purple field](shot.png)");
-    frame::painted(&mut view, SCREEN.0, SCREEN.1);
-    let made = view.planes().made();
+    let first = frame::painted(&mut view, SCREEN.0, SCREEN.1);
+    let mut held = Held::default();
+    stood(&mut held, first.told().placements());
+    let made = held.rastered();
 
     view.celled(None);
     let again = frame::painted(&mut view, SCREEN.0, SCREEN.1);
+    stood(&mut held, again.told().placements());
 
     assert_eq!(
         view.capabilities().cell(),
@@ -2650,7 +2909,7 @@ fn a_terminal_that_reports_no_pixels_keeps_the_cell_it_was_given() {
         "a terminal that reports no pixels is drawn at the cell it was given"
     );
     assert_eq!(
-        view.capabilities().pictures().rasterises("shot.png"),
+        view.capabilities().pictures().rastered(),
         1,
         "and repaints as it did before"
     );
@@ -2659,7 +2918,7 @@ fn a_terminal_that_reports_no_pixels_keeps_the_cell_it_was_given() {
         0,
         "and sends no header"
     );
-    assert_eq!(view.planes().made(), made, "and makes no band image");
+    assert_eq!(held.rastered(), made, "and makes no band image");
 }
 
 #[test]
@@ -2667,10 +2926,13 @@ fn a_pass_drawn_at_a_new_size_makes_the_bands_images_again() {
     let (_root, workspace) = workspace(10, 20);
     let mut view = frame(caps::at(cell()), &workspace, "hello");
     let small = frame::painted(&mut view, 80, 24);
-    let made = view.planes().made();
+    let mut held = Held::default();
+    stood(&mut held, small.told().placements());
+    let made = held.rastered();
     let large = frame::painted(&mut view, 120, 40);
+    stood(&mut held, large.told().placements());
     assert!(
-        view.planes().made() > made,
+        held.rastered() > made,
         "a pass drawn at a new size makes the bands' images again: {made} images before it"
     );
     assert_ne!(
@@ -2689,41 +2951,44 @@ fn a_frame_whose_marker_has_stepped_makes_no_band_image() {
     let mut view = frame(caps::at(cell()), &workspace, "hello");
     view.handed(view.facts().clone().pulsed(Some(Pulse::live(0))));
     let turned = frame::painted(&mut view, 80, 24);
-    let made = view.planes().made();
+    let mut held = Held::default();
+    stood(&mut held, turned.told().placements());
+    let made = held.rastered();
     view.handed(view.facts().clone().pulsed(Some(Pulse::live(80))));
     let stepped = frame::painted(&mut view, 80, 24);
+    stood(&mut held, stepped.told().placements());
     assert_ne!(
         turned.words(),
         stepped.words(),
         "the marker turned between the two passes"
     );
     assert_eq!(
-        view.planes().made(),
+        held.rastered(),
         made,
         "a frame whose marker has stepped makes no band image"
     );
 }
 
-fn plane_of(view: &View, id: PlaneId) -> &Plane {
-    view.planes()
-        .held()
-        .iter()
-        .find(|plane| plane.id() == id)
-        .unwrap_or_else(|| {
-            panic!(
-                "the frame holds no image under {id:?}, and a terminal that places pictures is \
-             handed its bands' shading from every paint: {:?}",
-                view.planes()
-                    .held()
-                    .iter()
-                    .map(Plane::id)
-                    .collect::<Vec<PlaneId>>()
-            )
-        })
+fn plane_of(drawn: &frame::Frame, id: PlaneId) -> image::RgbaImage {
+    placement_of(drawn, id).pixels().unwrap_or_else(|| {
+        panic!(
+            "the frame draws no picture under {id:?}, and a terminal that places pictures is \
+             handed its bands' shading from every paint"
+        )
+    })
 }
 
-fn composer_plane(view: &View) -> &Plane {
-    plane_of(view, PlaneId::Composer)
+fn composer_plane(drawn: &frame::Frame) -> image::RgbaImage {
+    plane_of(drawn, PlaneId::Composer)
+}
+
+/// One pass of a frame: every picture it draws stood through the terminal's account of them, and
+/// the bytes it is written for them.
+fn stood(held: &mut Held, placements: &[Placement]) -> Vec<u8> {
+    for at in placements {
+        at.stand(held);
+    }
+    held.pass()
 }
 
 fn placement_of(drawn: &frame::Frame, id: PlaneId) -> Placement {
@@ -2739,9 +3004,9 @@ fn shade_of(drawn: &frame::Frame, id: PlaneId) -> Shade {
     *placement_of(drawn, id).shade()
 }
 
-fn middle_of(plane: &Plane, row: u16) -> [u8; 3] {
-    let pixel = plane.pixels().get_pixel(
-        plane.pixels().width() / 2,
+fn middle_of(picture: &image::RgbaImage, row: u16) -> [u8; 3] {
+    let pixel = picture.get_pixel(
+        picture.width() / 2,
         u32::from(row) * cell().height() + cell().height() / 2,
     );
     [pixel[0], pixel[1], pixel[2]]
@@ -2817,18 +3082,18 @@ fn a_diagram_gives_way_on_its_rows_to_the_band_it_is_read_in() {
     let banded = of(&surface(&workspace).band(8));
 
     assert!(
-        unbounded.rows() > 8,
+        unbounded.cells().rows() > 8,
         "a diagram is taller than a band of eight rows: {} rows",
-        unbounded.rows()
+        unbounded.cells().rows()
     );
     assert!(
-        banded.rows() <= 8 && banded.cols() < unbounded.cols(),
+        banded.cells().rows() <= 8 && banded.cells().cols() < unbounded.cells().cols(),
         "so it is scaled to the band it is read in, keeping its shape: {} by {} cells against {} \
          by {}",
-        banded.cols(),
-        banded.rows(),
-        unbounded.cols(),
-        unbounded.rows()
+        banded.cells().cols(),
+        banded.cells().rows(),
+        unbounded.cells().cols(),
+        unbounded.cells().rows()
     );
 }
 
@@ -2858,14 +3123,16 @@ fn a_diagram_is_placed_over_the_rows_of_a_band_that_holds_its_block_alone() {
 #[test]
 fn a_picture_the_band_cuts_short_is_placed_over_the_rows_it_is_shown_in() {
     let (_root, workspace) = workspace(400, 200);
-    let measured = picture::measure("shot.png", Ceiling::across(60), &surface(&workspace))
+    let measured = surface(&workspace)
+        .across(60)
+        .picture("shot.png")
         .expect("a picture inside the workspace");
     let mut pictures = Pictures::kitty(cell());
     let block = Rect {
         x: 0,
         y: 2,
-        width: measured.cols(),
-        height: measured.rows(),
+        width: measured.cells().cols(),
+        height: measured.cells().rows(),
     };
     let shown = Rect { height: 2, ..block };
 

@@ -96,16 +96,16 @@ const ASK_KEYS: &[u8] = b"\x1b[>1u";
 
 /// The two features asked of a terminal that speaks the graphics protocol: whether it keeps a
 /// picture's frames and overwrites a rectangle of them, and whether it turns the loop.
-const ASK_FRAMES: &[u8] = b"\x1b_Ga=q,i=337,e=f,c=1,X=1\x1b\\";
+const ASK_FRAMES: &[u8] = b"\x1b_Ga=q,i=2147483647,e=f,c=1,X=1\x1b\\";
 
 /// What such a terminal says back: every key it was asked about, which is the only answer the face
 /// animates on.
-const ANSWERS_FRAMES: &[u8] = b"\x1b_Gi=337,e=f,c=1,X=1;OK\x1b\\";
-const ANSWERS_TURNING: &[u8] = b"\x1b_Gi=337,e=a;OK\x1b\\";
+const ANSWERS_FRAMES: &[u8] = b"\x1b_Gi=2147483647,e=f,c=1,X=1;OK\x1b\\";
+const ANSWERS_TURNING: &[u8] = b"\x1b_Gi=2147483647,e=a;OK\x1b\\";
 
 /// What a terminal that keeps no feature query says back, once per feature asked: it reads the
 /// query as an image to load and no image came with it, so there is no size to load one at.
-const ANSWERS_REFUSED: &[u8] = b"\x1b_Gi=337;EINVAL: dimensions required\x1b\\";
+const ANSWERS_REFUSED: &[u8] = b"\x1b_Gi=2147483647;EINVAL: dimensions required\x1b\\";
 
 /// How late that refusal comes, past the wait a launch gives an answer, which is what a busy
 /// terminal does: the answer arrives after the probe stopped listening and the key loop hears it.
@@ -856,20 +856,26 @@ fn a_launch_blocked_on_the_wire_leaves_the_face_turning_and_a_settled_run_stops_
     );
 
     assert!(
-        drawn.wait_for(b"_Ga=a,i=337,r=1,z=1000"),
-        "a launch with no run in flight leaves the face breathing at the slow gap: {:?}",
+        drawn.wait_for(b"_Ga=a,i="),
+        "a launch with no run in flight leaves the face breathing: {:?}",
+        drawn.text()
+    );
+    let face = face_held(&drawn.text());
+    assert!(
+        drawn.wait_for(format!("_Ga=a,i={face},r=1,z=1000").as_bytes()),
+        "at the slow gap: {:?}",
         drawn.text()
     );
 
     ask(&mut pty, &drawn, &wire);
     assert!(
-        drawn.wait_for(b"_Ga=a,i=337,r=1,z=250"),
+        drawn.wait_for(format!("_Ga=a,i={face},r=1,z=250").as_bytes()),
         "a run in flight leaves the face turning at the quickened gap: {:?}",
         drawn.text()
     );
     let live = drawn.text();
     assert_eq!(
-        live.matches("_Ga=T,f=100,i=337").count(),
+        live.matches(&format!("_Ga=T,f=100,i={face}")).count(),
         1,
         "and the face's picture is transmitted once, however many frames the run paints: {live:?}"
     );
@@ -877,7 +883,7 @@ fn a_launch_blocked_on_the_wire_leaves_the_face_turning_and_a_settled_run_stops_
     wire.release();
     answered(&drawn);
     assert!(
-        drawn.wait_for(b"_Ga=a,i=337,s=1,c=1"),
+        drawn.wait_for(format!("_Ga=a,i={face},s=1,c=1").as_bytes()),
         "a settled run stops the loop and holds the root frame: {:?}",
         drawn.text()
     );
@@ -886,10 +892,23 @@ fn a_launch_blocked_on_the_wire_leaves_the_face_turning_and_a_settled_run_stops_
     assert_eq!(session.wait().code(), Some(0), "{:?}", drawn.text());
     let all = drawn.text();
     assert_eq!(
-        all.matches("_Ga=T,f=100,i=337").count(),
+        all.matches(&format!("_Ga=T,f=100,i={face}")).count(),
         1,
         "and the whole launch sent the picture once: {all:?}"
     );
+}
+
+/// The identity the face's picture is held under, read off the loop the terminal is told to turn it
+/// in: the identity a launch's frames allocate.
+fn face_held(text: &str) -> String {
+    let at = text
+        .find("_Ga=a,i=")
+        .expect("the face is told the loop it turns in");
+    text[at + "_Ga=a,i=".len()..]
+        .split(',')
+        .next()
+        .expect("an identity on the loop of the face")
+        .to_owned()
 }
 
 fn notifications(bytes: &[u8]) -> usize {
@@ -3874,6 +3893,21 @@ fn placed_at(bytes: &[u8], at: usize) -> (u16, u16) {
     )
 }
 
+/// Where a picture was sent, the cell it was placed at, and the cells it covers.
+type Sent = (usize, (u16, u16), (u16, u16));
+
+/// Every picture a frame sends, with the cells it is placed at and the cells it covers.
+fn sent_planes(bytes: &[u8]) -> Vec<Sent> {
+    let mut sent = Vec::new();
+    let mut from = 0;
+    while let Some(found) = at(&bytes[from..], b"\x1b_Ga=T,f=100,i=") {
+        let found = from + found;
+        sent.push((found, placed_at(bytes, found), covers(bytes, found)));
+        from = found + 1;
+    }
+    sent
+}
+
 fn covers(bytes: &[u8], at: usize) -> (u16, u16) {
     let header = String::from_utf8_lossy(&bytes[at..]);
     let named = |key: &str| -> u16 {
@@ -3961,12 +3995,17 @@ fn the_first_frame_a_launch_draws_stands_on_the_grounds_its_bands_earn() {
         drawn.text()
     );
     let bytes = drawn.bytes();
-    let placed = at(&bytes, b"\x1b_Ga=T,f=100,i=333,p=1,q=2,z=").unwrap_or_else(|| {
-        panic!(
-            "the band of the boot frame is placed on a ground of its own cells: {:?}",
-            drawn.text()
-        )
-    });
+    let uploads = sent_planes(&bytes);
+    let placed = uploads
+        .iter()
+        .find(|(_, _, (columns, rows))| (*columns, *rows) == (COLS, 3))
+        .map(|(at, _, _)| *at)
+        .unwrap_or_else(|| {
+            panic!(
+                "the band of the boot frame is placed on a ground of its own cells: {:?}",
+                drawn.text()
+            )
+        });
     let (band, width) = (placed_at(&bytes, placed).0, covers(&bytes, placed).0);
     assert_eq!(
         placed_at(&bytes, placed).1,
@@ -3986,12 +4025,18 @@ fn the_first_frame_a_launch_draws_stands_on_the_grounds_its_bands_earn() {
         drawn.text()
     );
 
-    let rail = at(&bytes, b"\x1b_Ga=T,f=100,i=334,p=1,q=2,z=").unwrap_or_else(|| {
-        panic!(
-            "the rail's band of the boot frame is placed on a plane of its own: {:?}",
-            drawn.text()
-        )
-    });
+    let rail = uploads
+        .iter()
+        .find(|(at, (top, left), (columns, _))| {
+            *at < placed && *top == 1 && *left + *columns - 1 == COLS
+        })
+        .map(|(at, _, _)| *at)
+        .unwrap_or_else(|| {
+            panic!(
+                "the rail's band of the boot frame is placed on a plane of its own: {:?}",
+                drawn.text()
+            )
+        });
     assert!(
         rail < placed,
         "and the rail is placed before the composer's band, because the rail is drawn first"

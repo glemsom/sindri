@@ -5,7 +5,6 @@ use pulldown_cmark::{
 };
 use syntect::parsing::{ParseState, Scope, ScopeStack, SyntaxSet};
 
-use crate::graphics::Ceiling;
 use crate::ink::{Face, Faces, Ink, Look};
 use crate::link::Way;
 use crate::mermaid::{self, Fence};
@@ -29,7 +28,7 @@ const BOLD_PLAIN: Look = Look::plain(Ink::Plain).wearing(Faces::BOLD);
 
 const HAIRLINE: char = '─';
 
-const GUIDE: char = '│';
+pub(crate) const GUIDE: char = '│';
 
 const SUPERSCRIPT: [char; 10] = ['⁰', '¹', '²', '³', '⁴', '⁵', '⁶', '⁷', '⁸', '⁹'];
 
@@ -735,13 +734,10 @@ impl Room {
             match mermaid::block(&mermaid.source, mermaid.fence) {
                 mermaid::Block::Refused { caption } => self.caption(&caption),
                 mermaid::Block::Picture(diagram) if self.surface.draws() => {
-                    let ceiling = Ceiling::new(
-                        u16::try_from(self.room()).unwrap_or(u16::MAX),
-                        self.surface.rows(),
-                    );
-                    let measured =
-                        picture::drawing(diagram.source(), diagram.svg(), ceiling, &self.surface);
-                    match measured {
+                    match self
+                        .pictured_on()
+                        .drawing(diagram.source(), diagram.picture().clone())
+                    {
                         Ok(measured) => self.pictured(mermaid.at, &measured),
                         Err(refusal) => self.caption(&refusal.message()),
                     }
@@ -753,13 +749,19 @@ impl Room {
     }
 
     fn pictured(&mut self, at: usize, picture: &Picture) {
-        let height = at.saturating_add(usize::from(picture.rows()));
+        let height = at.saturating_add(usize::from(picture.cells().rows()));
         while self.rows.len() < height {
             self.rows.push(Row::of(self.spans()));
         }
         if let Some(row) = self.rows.get_mut(at) {
             *row = row.clone().pictured_over(picture.clone());
         }
+    }
+
+    fn pictured_on(&self) -> Surface {
+        self.surface
+            .clone()
+            .across(u16::try_from(self.room()).unwrap_or(u16::MAX))
     }
 
     fn caption(&mut self, reason: &str) {
@@ -843,11 +845,7 @@ impl Room {
         self.gap();
         let words = picture::words(&source, &alt);
         let look = Look::plain(Ink::Dim);
-        let ceiling = Ceiling::new(
-            u16::try_from(self.room()).unwrap_or(u16::MAX),
-            self.surface.rows(),
-        );
-        match picture::measure(&source, ceiling, &self.surface) {
+        match self.pictured_on().picture(&source) {
             Err(refusal) => {
                 self.prose(&words, look);
                 self.flush_if_written();
@@ -1558,3 +1556,6 @@ fn measured(cell: &[Said]) -> usize {
     }
     widest.max(line)
 }
+
+#[cfg(test)]
+mod tests;

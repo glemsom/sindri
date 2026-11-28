@@ -280,7 +280,7 @@ fn a_run_of_three_asking_turns_tells_the_runs_own_turns_never_renumbered() {
         watching.told.last(),
         Some(&Told::Stopped {
             turn: 3,
-            stop: Stop::MaxTurns,
+            stop: Stop::MaxTurns(Some(3)),
         }),
         "the stop names the turn the run actually took"
     );
@@ -796,13 +796,13 @@ fn a_failed_request_stops_the_run_as_error_with_exit_one() {
 
     assert_eq!(state.word(), "error");
     assert_eq!(state.stop().map(Stop::exit_code), Some(1));
-    let detail = state
+    let said = state
         .stop()
-        .and_then(Stop::detail)
+        .and_then(Stop::sentence)
         .expect("a failure says what failed");
     assert!(
-        detail.contains("needs a credential"),
-        "the failure keeps its one safe line: {detail}"
+        said.contains("needs a credential"),
+        "the failure keeps its one safe line: {said}"
     );
     assert!(run.answer().is_none());
 }
@@ -819,7 +819,7 @@ fn a_tool_that_cannot_run_stops_the_run_as_error() {
 
     assert_eq!(state.word(), "error");
     assert_eq!(
-        state.stop().and_then(Stop::detail).as_deref(),
+        state.stop().and_then(Stop::sentence).as_deref(),
         Some("the command could not be run")
     );
 }
@@ -845,7 +845,7 @@ fn a_running_run_says_running_and_the_stop_set_is_five_words() {
     let closed: Vec<(State, &str, u8)> = vec![
         (State::Running, "running", 0),
         (State::Stopped(Stop::Final), "final", 0),
-        (State::Stopped(Stop::MaxTurns), "max_turns", 100),
+        (State::Stopped(Stop::MaxTurns(Some(3))), "max_turns", 100),
         (State::Stopped(Stop::Budget(Budget::Clock)), "budget", 101),
         (State::Stopped(Stop::Budget(Budget::Output)), "budget", 101),
         (State::Stopped(Stop::Cancelled), "cancelled", 130),
@@ -905,8 +905,8 @@ fn the_command_wall_clock_is_a_budget_of_the_whole_run() {
     assert_eq!(state.word(), "budget");
     assert_eq!(state.stop().map(Stop::exit_code), Some(101));
     assert_eq!(
-        state.stop().and_then(Stop::detail).as_deref(),
-        Some("clock")
+        state.stop().and_then(Stop::sentence).as_deref(),
+        Some("the run spent its clock budget")
     );
     assert_eq!(run.turns(), 1, "no turn starts once the clock is spent");
     assert_eq!(
@@ -937,8 +937,8 @@ fn the_output_bytes_are_a_budget_of_the_whole_run() {
     assert_eq!(state.word(), "budget");
     assert_eq!(state.stop().map(Stop::exit_code), Some(101));
     assert_eq!(
-        state.stop().and_then(Stop::detail).as_deref(),
-        Some("output")
+        state.stop().and_then(Stop::sentence).as_deref(),
+        Some("the run spent its output budget")
     );
     assert_eq!(run.spent().output(), 10 * 1024 * 1024);
 }

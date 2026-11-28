@@ -20,10 +20,6 @@ tiny-skia = "0.12"
 # The two formats a workspace picture is written in, named here: a decoder the build does not
 # carry turns a file into a refusal.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
-# A picture becomes the Kitty protocol's unicode placeholders, transmitted once per size and
-# written as cells after that, which is what keeps a scroll from sending it again.
-# `image-defaults` and `crossterm` stay off: the protocol is named here, not sniffed.
-ratatui-image = { version = "8.1", default-features = false }
 pulldown-cmark = { version = "0.12", default-features = false }
 # The same code a fixture renders through ratatui's headless backend, so a golden frame and
 # a reader's screen are one picture.

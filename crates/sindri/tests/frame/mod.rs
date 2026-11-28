@@ -11,9 +11,11 @@ use ratatui::buffer::{Buffer, Cell};
 use ratatui::layout::{Position, Rect};
 use ratatui::style::Style;
 use sindri::ink::{Ink, Look};
+use sindri::link::Links;
 use sindri::list::QUERY;
 use sindri::palette::Palette;
 use sindri::pictures::PLACEHOLDER;
+use sindri::size::Sizes;
 use sindri::view::{Painted, View};
 
 const SNAPSHOTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
@@ -67,6 +69,24 @@ pub fn read(drawn: &str, cols: u16, rows: u16) -> Frame {
 
 fn narrow(at: usize) -> u16 {
     u16::try_from(at).expect("a row or a column of the screen")
+}
+
+pub fn drawn(row: &sindri::rows::Row, cols: u16) -> String {
+    let area = Rect::new(0, 0, cols, 1);
+    let mut buffer = Buffer::empty(area);
+    row.paint(
+        area,
+        &mut buffer,
+        &Palette::TRUECOLOR,
+        &mut Links::none(),
+        &mut Sizes::none(),
+    );
+    (area.x..area.right())
+        .map(|x| buffer.cell((x, area.y)).expect("a cell of the row"))
+        .map(Cell::symbol)
+        .collect::<String>()
+        .trim_end()
+        .to_owned()
 }
 
 pub fn holding(cells: Buffer, palette: Palette) -> Frame {

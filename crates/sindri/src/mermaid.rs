@@ -34,7 +34,6 @@ pub fn block(source: &str, fence: Fence) -> Block {
 #[derive(Debug)]
 pub struct Diagram {
     source: String,
-    svg: String,
     picture: Svg,
 }
 
@@ -67,17 +66,12 @@ impl Diagram {
         })?;
         Ok(Diagram {
             source: source.to_owned(),
-            svg,
             picture,
         })
     }
 
     pub fn source(&self) -> &str {
         &self.source
-    }
-
-    pub fn svg(&self) -> &str {
-        &self.svg
     }
 
     pub fn picture(&self) -> &Svg {

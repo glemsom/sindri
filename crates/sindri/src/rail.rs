@@ -6,12 +6,13 @@ use ratatui::layout::Rect;
 use crate::graphics::CellSize;
 use crate::ink::Ink;
 use crate::instrument;
-use crate::ledger::{self, Big, Facts, Kind, Part, Rail, RailBand};
+use crate::ledger::{self, Facts, Kind, Rail, RailBand};
 use crate::palette::Palette;
 use crate::pen;
 use crate::plane::{Bar, Placement};
 use crate::pulse::Pulse;
 use crate::rows::margined;
+use crate::size::Sizes;
 
 const HAIRLINE: char = '─';
 
@@ -37,12 +38,11 @@ pub fn paint(
     if rail == Rail::Ledger {
         under_the_face(band, buffer, palette);
     }
-    let rows = ledger::rows(facts, rail.into(), band.facts, marker);
-    ledger::draw(&rows, band.facts, buffer, palette);
+    let mut rows = ledger::rows(facts, rail.into(), band.facts, marker);
+    ledger::withheld_state_word(&mut rows, band.ruled());
+    ledger::draw(&rows, band.facts, sized.is_some(), buffer, palette);
     placements.extend(instruments(facts, rail, band, pictures, &rows, palette));
-    if rail == Rail::Ledger
-        && let Some(sized) = sized
-    {
+    if let Some(sized) = sized {
         sized.append(sizes(&rows, band, buffer, palette));
     }
     placements
@@ -119,77 +119,12 @@ fn under_the_face(band: RailBand, buffer: &mut Buffer, palette: &Palette) {
 #[cfg(test)]
 mod tests;
 
-fn sizes(
-    rows: &[ledger::Row],
-    band: RailBand,
-    buffer: &mut Buffer,
-    palette: &Palette,
-) -> crate::size::Sizes {
-    use crate::size::Sizes;
-
+fn sizes(rows: &[ledger::Row], band: RailBand, buffer: &mut Buffer, palette: &Palette) -> Sizes {
     let mut sizes = Sizes::none();
-    let left = band.facts.x + crate::rows::MARGIN;
-    let right = band.facts.right().saturating_sub(crate::rows::MARGIN);
+    let left = margined(band.facts).x;
     for row in rows {
-        let y = band.facts.y + row.y();
-        for span in row.big().iter().cloned() {
-            if span.words.is_empty() {
-                continue;
-            }
-            let run = run_of(&span);
-            let from = left.saturating_add(span.at);
-            if from.saturating_add(run.width()) > right {
-                continue;
-            }
-            if run.scale() > 1 && y + 1 >= band.facts.bottom() {
-                continue;
-            }
-            if span.big == Big::State && !untouched(buffer, from, y + 1, run.width()) {
-                continue;
-            }
-            if matches!(span.big, Big::Figure | Big::Unit) {
-                plain(row, buffer, palette, left, y);
-            }
-            sizes.lay(y, from, &[run]);
-        }
+        sizes.lay(band.facts.y.saturating_add(row.y()), left, row.runs());
     }
     sizes.settle(band.facts, buffer, palette);
     sizes
-}
-
-fn run_of(span: &ledger::Span) -> crate::size::Sized {
-    use crate::ink::Look;
-    use crate::size::Sized;
-
-    let look = Look::plain(span.ink);
-    match span.big {
-        Big::Label => Sized::new(0, 1, &span.words, look).fractional(3, 4, 2, 0),
-        Big::State | Big::Figure => Sized::new(0, crate::size::SCALE, &span.words, look),
-        Big::Unit => Sized::new(0, crate::size::SCALE, &span.words, look).fractional(1, 4, 1, 0),
-    }
-}
-
-// A bigger figure stands over the plain text of its value, so the whole of that text goes: a
-// picture under a sized word shows through the glyph it covers.
-fn plain(row: &ledger::Row, buffer: &mut Buffer, palette: &Palette, left: u16, y: u16) {
-    for (x, part) in row.parts() {
-        if let Part::Value(value) = part {
-            pen::run(
-                buffer,
-                left.saturating_add(*x),
-                y,
-                &pen::blank(pen::cells(value.text())),
-                value.ink(),
-                palette,
-            );
-        }
-    }
-}
-
-fn untouched(buffer: &Buffer, from: u16, y: u16, width: u16) -> bool {
-    (from..from.saturating_add(width)).all(|column| {
-        buffer
-            .cell((column, y))
-            .is_some_and(|cell| cell.symbol().trim().is_empty())
-    })
 }

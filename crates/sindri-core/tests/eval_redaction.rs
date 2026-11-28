@@ -109,7 +109,7 @@ fn walk(entry: &Entry) -> Vec<(&'static str, String)> {
         Entry::Prompt { text } => vec![("text", text.to_string())],
         Entry::Stop { stop } => vec![(
             "stop",
-            stop.detail().unwrap_or_else(|| stop.word().to_owned()),
+            stop.sentence().unwrap_or_else(|| stop.word().to_owned()),
         )],
     }
 }

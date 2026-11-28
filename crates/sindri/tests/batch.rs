@@ -968,6 +968,24 @@ fn a_turn_cap_that_leaves_no_turn_exits_one_hundred() {
 }
 
 #[test]
+fn a_run_that_reached_its_cap_says_the_cap_it_reached_on_its_one_line() {
+    let ground = Ground::new();
+    let wire = Wire::answering(vec![Reply::stream(ANTHROPIC)]);
+
+    let output = ground
+        .asking(&wire, "triage this")
+        .env("SINDRI_MAX_TURNS", "0")
+        .output()
+        .expect("the binary should run");
+
+    assert!(
+        text(&output.stderr).contains("sindri: the run reached its cap of 0 turns"),
+        "the stop states the cap it reached, so no front end words it: {}",
+        text(&output.stderr)
+    );
+}
+
+#[test]
 fn a_command_budget_of_no_time_exits_one_hundred_and_one() {
     let ground = Ground::new();
     let wire = Wire::answering(vec![Reply::stream(ANTHROPIC)]);

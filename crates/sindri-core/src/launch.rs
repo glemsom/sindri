@@ -360,10 +360,6 @@ impl<R> Launch<R> {
         self.session.discard();
     }
 
-    pub fn max_turns(&self) -> u32 {
-        self.limits.max_turns()
-    }
-
     pub fn session(&self) -> Session {
         self.session.clone()
     }

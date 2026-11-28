@@ -1,15 +1,15 @@
+use crate::graphics::CellSize;
+use crate::ink::{Face, Faces, Ink, Look};
+use crate::link::Links;
+use crate::markdown;
+use crate::palette::{Band, Palette};
+use crate::pen;
+use crate::picture::Surface;
+use crate::rows::{Fence, Row};
+use crate::size::Sizes;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Style};
-use sindri::graphics::CellSize;
-use sindri::ink::{Face, Faces, Ink, Look};
-use sindri::link::Links;
-use sindri::markdown;
-use sindri::palette::{Band, Palette};
-use sindri::pen;
-use sindri::picture::Surface;
-use sindri::rows::{Fence, Row};
-use sindri::size::Sizes;
 
 fn words(row: &Row) -> String {
     row.spans().iter().map(|(text, _)| text.as_str()).collect()
@@ -69,8 +69,12 @@ fn kinds() -> [Kind; 5] {
     ]
 }
 
+fn heading_marks(level: usize) -> String {
+    pen::filled(u16::try_from(level).expect("a heading's level"), '#')
+}
+
 fn heading_block(level: usize) -> (Look, Option<String>) {
-    let said = format!("{} L{level}", "#".repeat(level));
+    let said = format!("{} L{level}", heading_marks(level));
     let word = format!("L{level}");
     let rows = markdown::rows(&said, 40);
     let row = rows
@@ -203,7 +207,10 @@ fn the_two_highest_levels_carry_a_rule_as_wide_as_their_own_words() {
     );
 
     for level in 3..=6 {
-        let rows = drawn(&markdown::rows(&format!("{} low", "#".repeat(level)), 40));
+        let rows = drawn(&markdown::rows(
+            &format!("{} low", heading_marks(level)),
+            40,
+        ));
         assert_eq!(
             rows,
             ["low"],
@@ -256,7 +263,7 @@ fn the_rule_under_the_two_highest_levels_is_the_accent_drawn_faint() {
     let faint = Look::new(Ink::Accent, Face::Faint);
 
     for level in 1..=2 {
-        let rows = markdown::rows(&format!("{} L{level}", "#".repeat(level)), 40);
+        let rows = markdown::rows(&format!("{} L{level}", heading_marks(level)), 40);
         let rule = rows
             .iter()
             .find(|row| {
@@ -886,7 +893,7 @@ fn a_struck_run_inside_a_heading_wears_the_headings_weight_and_its_ink() {
     ];
 
     for (at, look) in heading.into_iter().enumerate() {
-        let rows = markdown::rows(&format!("{} a ~~struck~~ word", "#".repeat(at + 1)), 40);
+        let rows = markdown::rows(&format!("{} a ~~struck~~ word", heading_marks(at + 1)), 40);
         let said = rows
             .iter()
             .flat_map(Row::spans)
@@ -1009,7 +1016,7 @@ fn emphasis_inside_a_heading_wears_the_headings_weight_and_keeps_its_level() {
     ];
 
     for (at, look) in wanted.into_iter().enumerate() {
-        let rows = markdown::rows(&format!("{} an *q* word", "#".repeat(at + 1)), 40);
+        let rows = markdown::rows(&format!("{} an *q* word", heading_marks(at + 1)), 40);
         let said = rows
             .iter()
             .flat_map(Row::spans)
@@ -2571,7 +2578,7 @@ fn the_two_highest_headings_are_drawn_at_twice_the_cell_and_a_lower_level_is_not
              {row:?}"
         );
         assert_eq!(
-            row.glyphs(),
+            words(row),
             word,
             "the row is written as its words and drawn as the cells around them: {row:?}"
         );

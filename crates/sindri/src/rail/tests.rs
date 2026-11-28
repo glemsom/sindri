@@ -6,13 +6,14 @@ use sindri_core::policy::Enforcement;
 use sindri_core::records::Usage;
 
 use super::*;
+use crate::graphics::Footprint;
 use crate::ink::Ink;
 use crate::ledger::{Ctx, FIELD, FLOOR, FULL_CELL, GAP, METER, Rail, tokens};
 
 const COLUMNS: u16 = FLOOR;
 use crate::palette::{Band, channels};
 use crate::pen;
-use crate::plane::{Axis, Bar, Placement, Plane, PlaneId};
+use crate::plane::{Axis, Bar, Placement, PlaneId};
 use crate::readback::{column_of, inks, under};
 use crate::rows::{MARGIN, margins};
 use crate::size::{Laid, Sizes};
@@ -271,7 +272,7 @@ fn a_picture_over_the_rails_top_rows_is_drawn_on_the_rails_ground_and_no_fact_st
     super::paint(
         &frame(),
         Rail::Ledger,
-        RailBand::of(area).with_picture(19, 11),
+        RailBand::of(area).with_picture(Footprint::new(19, 11)),
         None,
         (None, None),
         &mut buffer,
@@ -339,7 +340,7 @@ fn a_ledger_handed_a_cell_is_handed_a_shade_of_its_own_band_and_a_seam_in_its_fi
     .into_iter()
     .next()
     .expect("a palette that spells its colours is handed the band's shading");
-    let plane = Plane::draw(*placement.shade()).expect("a band a plane is drawn under");
+    let plane = placement.pixels().expect("a band a plane is drawn under");
 
     assert_eq!(
         placement.cells(),
@@ -347,7 +348,7 @@ fn a_ledger_handed_a_cell_is_handed_a_shade_of_its_own_band_and_a_seam_in_its_fi
         "the placement covers the rail's own rows and columns, and no column beside it"
     );
     assert_eq!(
-        plane.pixels().dimensions(),
+        plane.dimensions(),
         (
             u32::from(rail.width) * CellSize::NOMINAL.width(),
             u32::from(rail.height) * CellSize::NOMINAL.height()
@@ -413,9 +414,7 @@ fn the_rails_plane_is_one_tone_in_every_pixel_it_covers() {
     .into_iter()
     .next()
     .expect("a palette that spells its colours is handed the band's shading");
-    let plane = Plane::draw(*placement.shade()).expect("a band a plane is drawn under");
-
-    let pixels = plane.pixels();
+    let pixels = placement.pixels().expect("a band a plane is drawn under");
     let (width, height) = pixels.dimensions();
     let tone = channels(PALETTE.band(Band::Rail)).expect("a band in pixels");
     let seam = CellSize::NOMINAL.width();
@@ -503,8 +502,8 @@ fn a_strip_is_handed_a_plane_of_its_one_row_and_no_seam() {
         placement.seam().is_none(),
         "a strip lies under the transcript band and parts nothing, so it makes no seam"
     );
-    let plane = Plane::draw(*placement.shade()).expect("a band a plane is drawn under");
-    let (width, height) = plane.pixels().dimensions();
+    let plane = placement.pixels().expect("a band a plane is drawn under");
+    let (width, height) = plane.dimensions();
     let tone = channels(PALETTE.band(Band::Rail)).expect("a band in pixels");
     assert_eq!(
         height,
@@ -514,7 +513,7 @@ fn a_strip_is_handed_a_plane_of_its_one_row_and_no_seam() {
     for y in 0..height {
         for x in 0..width {
             assert_eq!(
-                plane.pixels().get_pixel(x, y).0[..3],
+                plane.get_pixel(x, y).0[..3],
                 tone,
                 "pixel row {y}, column {x} of the strip's plane is not the rail's own band \
                  colour: one row has no shadow to fall into and no column to fall across"
@@ -762,7 +761,10 @@ fn installed() -> (Facts, RailBand) {
         x: LEFT,
         ..band(40, 36)
     };
-    (windowed(), RailBand::of(rail).with_picture(19, 11))
+    (
+        windowed(),
+        RailBand::of(rail).with_picture(Footprint::new(19, 11)),
+    )
 }
 
 #[test]
@@ -1812,12 +1814,23 @@ fn a_window_is_drawn_as_a_meter_beside_the_size_it_is_a_share_of() {
     );
 }
 
-fn sizing(facts: &Facts, area: Rect, marker: Option<&Pulse>) -> Sizes {
-    let rail_band = RailBand::of(area);
-    let rows = ledger::rows(facts, Rail::Ledger.into(), rail_band.facts, marker);
+fn sized_rail(facts: &Facts, rail: Rail, area: Rect, marker: Option<&Pulse>) -> (Sizes, Buffer) {
     let mut buffer = Buffer::empty(area);
-    ledger::draw(&rows, rail_band.facts, &mut buffer, &PALETTE);
-    sizes(&rows, rail_band, &mut buffer, &PALETTE)
+    let mut sizes = Sizes::none();
+    super::paint(
+        facts,
+        rail,
+        RailBand::of(area),
+        marker,
+        (None, Some(&mut sizes)),
+        &mut buffer,
+        &PALETTE,
+    );
+    (sizes, buffer)
+}
+
+fn sizing(facts: &Facts, area: Rect, marker: Option<&Pulse>) -> Sizes {
+    sized_rail(facts, Rail::Ledger, area, marker).0
 }
 
 fn run<'a>(laid: &'a Sizes, words: &str) -> &'a Laid {
@@ -1834,23 +1847,20 @@ fn a_facts_label_is_set_three_quarters_of_a_cell_wide() {
 }
 
 #[test]
-fn a_dim_run_a_row_does_not_state_is_drawn_plain() {
-    let rail = RailBand::of(band(COLUMNS, 1));
-    let rows = ledger::rows(&frame(), Rail::Strip.into(), rail.facts, None);
-    let mut buffer = Buffer::empty(rail.facts);
-    ledger::draw(&rows, rail.facts, &mut buffer, &PALETTE);
+fn a_strip_lays_no_run_and_is_drawn_as_a_rail_that_sizes_no_text_is() {
+    let area = band(COLUMNS, 1);
+    let mut plain = Buffer::empty(area);
+    paint(&frame(), Rail::Strip, area, None, &mut plain, &PALETTE);
 
+    let (laid, sized) = sized_rail(&frame(), Rail::Strip, area, None);
     assert!(
-        rows.iter()
-            .flat_map(|row| row.parts())
-            .any(|(_, part)| matches!(part, Part::Run(_, Ink::Dim))),
-        "the strip sets its labels and its gaps in the dim ink"
+        laid.laid().is_empty(),
+        "a strip offers the terminal nothing: no row of it sets its text big"
     );
-    assert!(
-        rows.iter().all(|row| row.big().is_empty())
-            && sizes(&rows, rail, &mut buffer, &PALETTE).laid().is_empty(),
-        "a run is offered to the terminal only where a row states it as a span: a run written dim \
-         that is no span is drawn plain"
+    assert_eq!(
+        glyphs(&sized, area.y),
+        glyphs(&plain, area.y),
+        "and every word of it is drawn plain, exactly as a terminal that sizes no text reads it"
     );
 }
 
@@ -1887,7 +1897,7 @@ fn a_span_whose_run_crosses_the_bands_right_margin_is_laid_nowhere() {
         "the run ends on the band's last column but one"
     );
 
-    let narrow = sizing(&facts, band(27, 2), None);
+    let (narrow, buffer) = sized_rail(&facts, Rail::Ledger, band(27, 2), None);
     assert!(
         narrow
             .laid()
@@ -1901,6 +1911,11 @@ fn a_span_whose_run_crosses_the_bands_right_margin_is_laid_nowhere() {
         run(&narrow, "state").row(),
         0,
         "the row is laid all the same, so it is the run the margin gave up and never the row"
+    );
+    assert_eq!(
+        glyphs(&buffer, 0).trim_end(),
+        format!("{}{}running", pen::blank(MARGIN), pen::pad("state", FIELD)),
+        "and the word is left as the cells it is read as, since no terminal is offered it"
     );
 }
 
@@ -1927,11 +1942,62 @@ fn a_two_row_span_on_the_bands_last_row_is_laid_nowhere() {
 }
 
 #[test]
-fn the_foot_figure_is_set_big_with_its_unit_beside_it() {
-    let laid = sizing(&spent(), band(COLUMNS, 21), None);
+fn the_foot_figure_and_its_unit_are_laid_at_the_scale_the_blocks_rows_allow() {
+    let (laid, buffer) = sized_rail(&spent(), Rail::Ledger, band(COLUMNS, 21), None);
+
     let figure = run(&laid, "48.2");
-    assert_eq!(figure.run().scale(), 2);
-    assert_eq!(run(&laid, "k").left(), figure.left() + figure.run().width());
+    assert_eq!(
+        (figure.row(), figure.left(), figure.run().scale()),
+        (18, MARGIN + FIELD, 2),
+        "the foot's figure is laid on the row its block holds it on, twice the scale, \
+         opening on the field its label is set in"
+    );
+    assert_eq!(
+        run(&laid, "k").left(),
+        figure.left() + figure.run().width(),
+        "and its unit stands just past the columns the figure is drawn at"
+    );
+    assert_eq!(
+        glyphs(&buffer, 18).trim_end(),
+        format!(
+            "{}{}4 8 . 2 k",
+            pen::blank(MARGIN),
+            pen::pad("input", FIELD)
+        ),
+        "and the cells it leaves are one per column the figure takes, so the terminal scales a \
+         glyph no word of the rail covers"
+    );
+}
+
+#[test]
+fn the_value_under_a_figure_is_blanked_only_where_the_frame_spells_it() {
+    let area = band(COLUMNS, 21);
+    let mut plain = Buffer::empty(area);
+    paint(&spent(), Rail::Ledger, area, None, &mut plain, &PALETTE);
+
+    let (laid, sized) = sized_rail(&spent(), Rail::Ledger, area, None);
+    let figure = run(&laid, "48.2");
+    assert_eq!(
+        figure.left(),
+        MARGIN + FIELD,
+        "the figure stands over the value its row lays"
+    );
+
+    assert_eq!(
+        glyphs(&plain, figure.row()).trim_end(),
+        format!("{}{}48.2k", pen::blank(MARGIN), pen::pad("input", FIELD)),
+        "a terminal that scales no text reads the value as the words it is"
+    );
+    assert_eq!(
+        glyphs(&sized, figure.row()).trim_end(),
+        format!(
+            "{}{}4 8 . 2 k",
+            pen::blank(MARGIN),
+            pen::pad("input", FIELD)
+        ),
+        "and a frame that spells the figure blanks the plain value under it, so no word of it \
+         stands beside the glyphs the terminal scales"
+    );
 }
 
 #[test]
@@ -1946,6 +2012,72 @@ fn the_states_word_is_set_big_past_the_mark_in_front_of_it() {
     assert_eq!(headline.run().scale(), 2);
     assert_eq!(headline.row(), 0);
     assert_eq!(headline.left(), MARGIN + FIELD + 2);
+}
+
+#[test]
+fn a_states_word_is_laid_nowhere_over_a_row_already_written() {
+    let facts = Facts {
+        state: Some(sindri_core::run::State::Running),
+        ..Facts::default()
+    };
+    let area = band(COLUMNS, 8);
+    let face = RailBand {
+        picture: Some(Rect { height: 1, ..area }),
+        ..RailBand::of(area)
+    };
+    let mut sized = Buffer::empty(area);
+    let mut sizes = Sizes::none();
+    super::paint(
+        &facts,
+        Rail::Ledger,
+        face,
+        None,
+        (None, Some(&mut sizes)),
+        &mut sized,
+        &PALETTE,
+    );
+
+    assert!(
+        sizes
+            .laid()
+            .iter()
+            .all(|one| one.run().words() != "running"),
+        "a State's word stands two rows tall, so it is laid only where the row under it is blank \
+         on every column the run claims: {:?}",
+        sizes.laid().iter().map(Laid::run).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        glyphs(&sized, area.y).trim_end(),
+        format!("{}{}running", pen::blank(MARGIN), pen::pad("state", FIELD)),
+        "and the word is left as the cells it is read as"
+    );
+    assert_eq!(
+        glyphs(&sized, area.y + 1),
+        format!(" {}", pen::filled(area.width - 1, '─')),
+        "the rule the face closes on stands as the frame drew it"
+    );
+}
+
+#[test]
+fn a_rail_with_no_state_word_and_no_figure_sets_no_text_big() {
+    let area = band(COLUMNS, 8);
+    let mut plain = Buffer::empty(area);
+    paint(&frame(), Rail::Ledger, area, None, &mut plain, &PALETTE);
+
+    let (laid, sized) = sized_rail(&frame(), Rail::Ledger, area, None);
+    assert!(
+        laid.laid().iter().all(|one| one.run().scale() == 1),
+        "a rail with no state word and no figure sets no run big: every run it lays is one cell \
+         tall, and only its labels ask the terminal for a fraction: {:?}",
+        laid.laid().iter().map(Laid::run).collect::<Vec<_>>()
+    );
+    for y in 0..area.height {
+        assert_eq!(
+            glyphs(&sized, y),
+            glyphs(&plain, y),
+            "row {y} is drawn exactly as it is on a terminal that sizes no text"
+        );
+    }
 }
 
 #[test]
@@ -1968,34 +2100,5 @@ fn a_foot_figure_that_states_no_unit_is_set_big_with_nothing_beside_it() {
     assert!(
         laid.laid().iter().all(|one| one.run().words() != "k"),
         "a figure with no unit states none, so nothing stands past the cells it is drawn at"
-    );
-}
-
-#[test]
-fn the_states_word_is_laid_nowhere_over_a_row_already_written() {
-    let facts = Facts {
-        state: Some(sindri_core::run::State::Running),
-        ..Facts::default()
-    };
-    let rail = RailBand::of(band(COLUMNS, 8));
-    let rows = ledger::rows(&facts, Rail::Ledger.into(), rail.facts, None);
-    let mut buffer = Buffer::empty(rail.facts);
-    ledger::draw(&rows, rail.facts, &mut buffer, &PALETTE);
-
-    let blank = sizes(&rows, rail, &mut buffer, &PALETTE);
-    let headline = run(&blank, "running");
-    let under = headline.row() + 1;
-    let last = headline.left() + headline.run().width() - 1;
-    pen::glyph(&mut buffer, last, under, 'x', Ink::Plain, &PALETTE);
-
-    let written = sizes(&rows, rail, &mut buffer, &PALETTE);
-    assert!(
-        written
-            .laid()
-            .iter()
-            .all(|laid| laid.run().words() != "running"),
-        "a State's word is laid only over a row blank on every cell the run claims, and not \
-         merely its first: {:?}",
-        written.laid().iter().map(Laid::run).collect::<Vec<_>>()
     );
 }

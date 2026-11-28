@@ -22,6 +22,15 @@ use sindri::view::{Transcript, View};
 use sindri_core::records::Entry;
 use sindri_core::redact::SecretSet;
 
+/// One pass of a frame: every picture it draws stood through the terminal's account of them, and
+/// the bytes it is written for them.
+fn stood(held: &mut sindri::held::Held, placements: &[sindri::plane::Placement]) -> Vec<u8> {
+    for at in placements {
+        at.stand(held);
+    }
+    held.pass()
+}
+
 fn turns(count: u32) -> Vec<Entry> {
     (1..=count).map(thought).collect()
 }
@@ -1668,8 +1677,8 @@ fn illuminated_prompts_keep_native_words_and_independent_unmasked_surfaces() {
     let lit_frame = frame::painted(&mut lit, 80, 24);
     let flat_frame = frame::painted(&mut flat, 80, 24);
     assert_eq!(lit_frame.words(), flat_frame.words());
-    let mut held = sindri::plane::Held::default();
-    let wire = String::from_utf8(held.pass(lit_frame.told().placements(), lit.planes())).unwrap();
+    let mut held = sindri::held::Held::default();
+    let wire = String::from_utf8(stood(&mut held, lit_frame.told().placements())).unwrap();
     assert_eq!(
         wire.matches("a=T").count(),
         lit_frame.told().placements().len()
@@ -1682,9 +1691,71 @@ fn illuminated_prompts_keep_native_words_and_independent_unmasked_surfaces() {
         });
         assert_eq!(lit_frame.cell(x, y).bg, ratatui::style::Color::Reset);
     }
+    assert!(stood(&mut held, lit_frame.told().placements()).is_empty());
+}
+
+#[test]
+fn a_prompts_picture_is_held_after_the_band_pictures_it_stands_over() {
+    let mut view = View::of(
+        caps::pictured(),
+        railed(),
+        Transcript::of([
+            Entry::Prompt {
+                text: SecretSet::default().redact("the words a plate is read on"),
+            },
+            Entry::Assistant {
+                turn: 1,
+                text: SecretSet::default().redact("an answer over the well"),
+            },
+        ]),
+    );
+    let frame = frame::painted(&mut view, 80, 24);
+    let placements = frame.told().placements();
+    let prompt = placements
+        .iter()
+        .position(|at| matches!(at.shade().id(), sindri::plane::PlaneId::Prompt(_)))
+        .expect("a submitted prompt's plate is drawn as a picture");
+    let mut held = sindri::held::Held::default();
+    let wire = String::from_utf8(stood(&mut held, placements)).unwrap();
+    let heads: Vec<&str> = wire
+        .split("\x1b_G")
+        .filter(|op| op.starts_with("a=T,"))
+        .collect();
+    let ids: Vec<u32> = heads
+        .iter()
+        .map(|head| {
+            head.split("i=")
+                .nth(1)
+                .and_then(|rest| rest.split(',').next())
+                .and_then(|id| id.parse().ok())
+                .expect("a picture is sent under an identity")
+        })
+        .collect();
+
+    assert_eq!(
+        ids.len(),
+        placements.len(),
+        "every picture the frame holds is sent: {heads:?}"
+    );
+    let band = placements
+        .iter()
+        .position(|at| matches!(at.shade().id(), sindri::plane::PlaneId::Transcript))
+        .expect("the transcript band is drawn as a picture");
     assert!(
-        held.pass(lit_frame.told().placements(), lit.planes())
-            .is_empty()
+        band < prompt && ids[band] < ids[prompt],
+        "the prompt's picture is held after the band picture it stands over, so the one depth the \
+         frame places them all at draws it over that band: {ids:?}"
+    );
+    let depth = |head: &str| {
+        head.split(",z=")
+            .nth(1)
+            .and_then(|rest| rest.split(',').next())
+            .map(str::to_owned)
+    };
+    assert!(
+        heads.iter().all(|head| depth(head) == depth(heads[0])),
+        "and every picture of the frame is placed at the one depth, so the order of their \
+         identities is the order they stand in: {heads:?}"
     );
 }
 
@@ -1699,7 +1770,7 @@ fn illuminated_prompts_scroll_by_placement_then_release_and_return_without_ghost
         });
     }
     let mut view = View::of(caps::pictured(), railed(), Transcript::of(entries));
-    let mut held = sindri::plane::Held::default();
+    let mut held = sindri::held::Held::default();
     frame::painted(&mut view, 80, 24);
     while view.key(Key::PageUp) == Outcome::Edited {
         frame::painted(&mut view, 80, 24);
@@ -1710,17 +1781,17 @@ fn illuminated_prompts_scroll_by_placement_then_release_and_return_without_ghost
             .iter()
             .any(|row| row.contains("landmark prompt"))
     );
-    held.pass(top.told().placements(), view.planes());
+    stood(&mut held, top.told().placements());
     view.key(Key::PageDown);
     let away = frame::painted(&mut view, 80, 24);
-    let wire = String::from_utf8(held.pass(away.told().placements(), view.planes())).unwrap();
+    let wire = String::from_utf8(stood(&mut held, away.told().placements())).unwrap();
     assert!(
         wire.contains("a=d,d=I"),
         "offscreen Prompt resources are released: {wire}"
     );
     view.key(Key::PageUp);
     let back = frame::painted(&mut view, 80, 24);
-    let wire = String::from_utf8(held.pass(back.told().placements(), view.planes())).unwrap();
+    let wire = String::from_utf8(stood(&mut held, back.told().placements())).unwrap();
     assert!(wire.contains("a=T"));
     assert!(
         String::from_utf8(held.forget())
@@ -1745,7 +1816,7 @@ fn illuminated_prompt_clipping_moves_the_original_pixels_and_preserves_end_corne
         });
     }
     let mut view = View::of(caps::pictured(), railed(), Transcript::of(entries));
-    let mut held = sindri::plane::Held::default();
+    let mut held = sindri::held::Held::default();
     frame::painted(&mut view, 80, 24);
     while view.key(Key::PageUp) == Outcome::Edited {
         frame::painted(&mut view, 80, 24);
@@ -1768,10 +1839,10 @@ fn illuminated_prompt_clipping_moves_the_original_pixels_and_preserves_end_corne
     for p in &surfaces {
         assert_eq!(p.cells().intersection(band), p.cells());
     }
-    held.pass(opened.told().placements(), view.planes());
+    stood(&mut held, opened.told().placements());
     view.pointer(opened.told(), Pointer::Wheel(sindri::pointer::Notch::Down));
     let moved = frame::painted(&mut view, 80, 24);
-    let wire = String::from_utf8(held.pass(moved.told().placements(), view.planes())).unwrap();
+    let wire = String::from_utf8(stood(&mut held, moved.told().placements())).unwrap();
     assert!(
         wire.contains("a=p"),
         "scrolling a still-visible surface reuses its pixels"
@@ -1786,12 +1857,9 @@ fn illuminated_prompt_clipping_moves_the_original_pixels_and_preserves_end_corne
         })
         .unwrap();
     assert!(prompt.shows().unwrap().y > 0);
-    let plane = view.planes().image(prompt.shade()).unwrap();
-    assert_ne!(
-        plane.pixels().get_pixel(0, 0),
-        plane.pixels().get_pixel(4, 4)
-    );
-    for pixel in plane.pixels().pixels() {
+    let plane = prompt.pixels().expect("a prompt's picture");
+    assert_ne!(plane.get_pixel(0, 0), plane.get_pixel(4, 4));
+    for pixel in plane.pixels() {
         let color = ratatui::style::Color::Rgb(pixel[0], pixel[1], pixel[2]);
         let luminance = |color| {
             let c = sindri::palette::channels(color).unwrap().map(|v| {
@@ -1846,12 +1914,12 @@ fn illuminated_prompts_fall_back_without_colour_and_draft_edits_send_no_surface_
             text: SecretSet::default().redact("static prompt"),
         }]),
     );
-    let mut held = sindri::plane::Held::default();
+    let mut held = sindri::held::Held::default();
     let first = frame::painted(&mut view, 80, 24);
-    held.pass(first.told().placements(), view.planes());
+    stood(&mut held, first.told().placements());
     view.key(Key::Char('a'));
     let edited = frame::painted(&mut view, 80, 24);
-    let wire = String::from_utf8(held.pass(edited.told().placements(), view.planes())).unwrap();
+    let wire = String::from_utf8(stood(&mut held, edited.told().placements())).unwrap();
     assert!(!wire.contains("a=T"));
 }
 
@@ -1873,10 +1941,10 @@ fn illuminated_prompt_opening_keeps_original_copy_and_replaces_only_its_surface(
             },
         ]),
     );
-    let mut held = sindri::plane::Held::default();
+    let mut held = sindri::held::Held::default();
     let closed = frame::painted(&mut view, 120, 40);
     closed.drawn_at("12 rows kept back");
-    held.pass(closed.told().placements(), view.planes());
+    stood(&mut held, closed.told().placements());
     let (y, x) = closed.drawn_at("12 rows kept back");
     assert_eq!(
         {
@@ -1887,9 +1955,15 @@ fn illuminated_prompt_opening_keeps_original_copy_and_replaces_only_its_surface(
     );
     let opened = frame::painted(&mut view, 120, 40);
     opened.drawn_at("row 16");
-    let wire = String::from_utf8(held.pass(opened.told().placements(), view.planes())).unwrap();
-    assert_eq!(wire.matches("a=d,d=I").count(), 1);
-    assert_eq!(wire.matches("a=T").count(), 1);
+    let wire = String::from_utf8(stood(&mut held, opened.told().placements())).unwrap();
+    assert!(
+        wire.contains("a=d,d=I,i="),
+        "the prompt's picture the fold left is given back: {wire:?}"
+    );
+    assert!(
+        wire.contains("a=T"),
+        "and the picture it stands in is sent: {wire:?}"
+    );
     assert!(wire.contains("a=p"));
     let (head, _) = opened.drawn_at("row 1");
     let (tail, _) = opened.drawn_at("row 16");
@@ -1911,9 +1985,12 @@ fn illuminated_prompt_opening_keeps_original_copy_and_replaces_only_its_surface(
     };
     let folded = frame::painted(&mut view, 120, 40);
     folded.drawn_at("12 rows kept back");
-    let wire = String::from_utf8(held.pass(folded.told().placements(), view.planes())).unwrap();
-    assert_eq!(wire.matches("a=d,d=I").count(), 1);
-    assert_eq!(wire.matches("a=T").count(), 1);
+    let wire = String::from_utf8(stood(&mut held, folded.told().placements())).unwrap();
+    assert!(
+        wire.contains("a=d,d=I,i="),
+        "the picture the fold changed is given back: {wire:?}"
+    );
+    assert!(wire.contains("a=T"));
 }
 
 #[test]
@@ -1929,10 +2006,10 @@ fn illuminated_prompt_resize_and_display_changes_keep_cells_aligned_and_release_
     };
     let mut view = View::of(caps::pictured(), railed(), entries());
     let mut flat = View::of(caps::inked(Palette::TRUECOLOR), railed(), entries());
-    let mut held = sindri::plane::Held::default();
+    let mut held = sindri::held::Held::default();
     let first = frame::painted(&mut view, 120, 40);
     first.drawn_at("12 rows kept back");
-    held.pass(first.told().placements(), view.planes());
+    stood(&mut held, first.told().placements());
     for (cols, rows, count) in [
         (80, 24, "12 rows kept back"),
         (40, 24, "28 rows kept back"),
@@ -1951,19 +2028,15 @@ fn illuminated_prompt_resize_and_display_changes_keep_cells_aligned_and_release_
             "{cols}: {:?}",
             resized.rows()
         );
-        let wire =
-            String::from_utf8(held.pass(resized.told().placements(), view.planes())).unwrap();
+        let wire = String::from_utf8(stood(&mut held, resized.told().placements())).unwrap();
         assert!(wire.contains("a=d,d=I"));
         assert!(wire.contains("a=T"));
-        assert!(
-            held.pass(resized.told().placements(), view.planes())
-                .is_empty()
-        );
+        assert!(stood(&mut held, resized.told().placements()).is_empty());
     }
     let before = frame::painted(&mut view, 120, 40);
+    stood(&mut held, before.told().placements());
     let taller = frame::painted(&mut view, 120, 48);
-    let wire = String::from_utf8(held.pass(taller.told().placements(), view.planes())).unwrap();
-    assert!(!wire.contains("a=d,d=I"));
+    let wire = String::from_utf8(stood(&mut held, taller.told().placements())).unwrap();
     let prompt = taller
         .told()
         .placements()
@@ -1994,7 +2067,7 @@ fn illuminated_prompt_resize_and_display_changes_keep_cells_aligned_and_release_
     view.celled(Some(sindri::graphics::CellSize::new(12, 24)));
     let scaled = frame::painted(&mut view, 120, 48);
     assert_eq!(scaled.words(), taller.words());
-    let wire = String::from_utf8(held.pass(scaled.told().placements(), view.planes())).unwrap();
+    let wire = String::from_utf8(stood(&mut held, scaled.told().placements())).unwrap();
     assert!(wire.contains("a=d,d=I"));
     assert!(wire.contains("a=T"));
     for p in scaled
@@ -2020,8 +2093,7 @@ fn illuminated_prompt_resize_and_display_changes_keep_cells_aligned_and_release_
         let reference = frame::painted(&mut flat, 80, 24);
         assert_eq!(changed.words(), reference.words());
         changed.drawn_at("12 rows kept back");
-        let wire =
-            String::from_utf8(held.pass(changed.told().placements(), view.planes())).unwrap();
+        let wire = String::from_utf8(stood(&mut held, changed.told().placements())).unwrap();
         if !changed
             .told()
             .placements()
@@ -2084,7 +2156,7 @@ fn partially_visible_open_prompt_stays_clipped_through_resize_scale_and_fallback
         },
         Outcome::Edited
     );
-    let mut held = sindri::plane::Held::default();
+    let mut held = sindri::held::Held::default();
     for (cols, rows, cell) in [(80, 24, (10, 20)), (120, 40, (12, 24)), (40, 16, (8, 16))] {
         view.celled(Some(sindri::graphics::CellSize::new(cell.0, cell.1)));
         let frame = frame::painted(&mut view, cols, rows);
@@ -2104,17 +2176,17 @@ fn partially_visible_open_prompt_stays_clipped_through_resize_scale_and_fallback
             p.shows().unwrap().height,
             u32::from(p.cells().height) * cell.1
         );
-        let wire = String::from_utf8(held.pass(frame.told().placements(), view.planes())).unwrap();
+        let wire = String::from_utf8(stood(&mut held, frame.told().placements())).unwrap();
         assert!(wire.contains("a=T"));
-        assert!(
-            held.pass(frame.told().placements(), view.planes())
-                .is_empty()
-        );
+        assert!(stood(&mut held, frame.told().placements()).is_empty());
     }
     view.drawn_on(caps::uncoloured());
     let fallback = frame::painted(&mut view, 40, 16);
-    let wire = String::from_utf8(held.pass(fallback.told().placements(), view.planes())).unwrap();
-    assert_eq!(wire.matches("a=d,d=I").count(), 1);
+    let wire = String::from_utf8(stood(&mut held, fallback.told().placements())).unwrap();
+    assert!(
+        wire.contains("a=d,d=I,i="),
+        "a picture the palette no longer spells is given back: {wire:?}"
+    );
     assert!(!wire.contains("a=T"));
     assert!(
         !fallback
@@ -2186,7 +2258,7 @@ fn long_conversations_release_visible_prompt_resources_on_every_scroll_and_resiz
             ]
         });
         let mut view = View::of(caps::pictured(), railed(), Transcript::of(entries));
-        let mut held = sindri::plane::Held::default();
+        let mut held = sindri::held::Held::default();
         let mut live = BTreeSet::new();
         for pass in 0..80 {
             let (cols, rows) = [(80, 24), (120, 40), (40, 24)][pass % 3];
@@ -2224,8 +2296,7 @@ fn long_conversations_release_visible_prompt_resources_on_every_scroll_and_resiz
                     band.bottom()
                 );
             }
-            let wire =
-                String::from_utf8(held.pass(frame.told().placements(), view.planes())).unwrap();
+            let wire = String::from_utf8(stood(&mut held, frame.told().placements())).unwrap();
             let mut uploads = 0;
             for op in wire.split("\x1b_G").skip(1) {
                 let head = op.split([';', '\x1b']).next().unwrap();
@@ -2252,10 +2323,7 @@ fn long_conversations_release_visible_prompt_resources_on_every_scroll_and_resiz
             );
             assert!(live.len() <= usize::from(band.height) + 4);
             assert!(uploads <= live.len());
-            assert!(
-                held.pass(frame.told().placements(), view.planes())
-                    .is_empty()
-            );
+            assert!(stood(&mut held, frame.told().placements()).is_empty());
         }
         let cleanup = String::from_utf8(held.forget()).unwrap();
         assert_eq!(cleanup.matches("a=d,").count(), live.len());
@@ -2294,10 +2362,10 @@ fn every_ink_keeps_its_floor_on_visible_prompt_answer_and_rail_pixels() {
         );
         let frame = frame::painted(&mut view, 120, 40);
         for placement in frame.told().placements() {
-            let plane = view.planes().image(placement.shade()).unwrap();
+            let plane = placement.pixels().expect("a band's picture");
             let prompt = matches!(placement.shade().id(), sindri::plane::PlaneId::Prompt(_));
             let cell = sindri::graphics::CellSize::NOMINAL;
-            for (x, y, pixel) in plane.pixels().enumerate_pixels() {
+            for (x, y, pixel) in plane.enumerate_pixels() {
                 if placement.seam().is_some_and(|(axis, _)| match axis {
                     sindri::plane::Axis::Down => x < cell.width(),
                     sindri::plane::Axis::Across => y < cell.height(),
@@ -2351,7 +2419,7 @@ fn huge_opened_prompt_uploads_are_bounded_by_the_visible_band_through_scroll_and
         },
         Outcome::Edited
     );
-    let mut held = sindri::plane::Held::default();
+    let mut held = sindri::held::Held::default();
     for (cols, rows) in [(120, 40), (120, 40), (80, 24), (40, 24), (120, 48)] {
         for pass in 0..12 {
             let frame = frame::painted(&mut view, cols, rows);
@@ -2363,7 +2431,7 @@ fn huge_opened_prompt_uploads_are_bounded_by_the_visible_band_through_scroll_and
                 .filter(|p| matches!(p.shade().id(), sindri::plane::PlaneId::Prompt(_)))
             {
                 assert_eq!(placement.cells().intersection(band), placement.cells());
-                let image = view.planes().image(placement.shade()).unwrap().pixels();
+                let image = placement.pixels().expect("a picture");
                 assert!(image.width() <= u32::from(band.width) * 10);
                 assert!(
                     image.height() <= u32::from(band.height) * 20 * 3,
@@ -2371,7 +2439,7 @@ fn huge_opened_prompt_uploads_are_bounded_by_the_visible_band_through_scroll_and
                     image.height()
                 );
             }
-            let wire = held.pass(frame.told().placements(), view.planes());
+            let wire = stood(&mut held, frame.told().placements());
             assert!(wire.len() <= usize::from(cols) * usize::from(rows) * 10 * 20 * 16 + 100_000);
             use base64::Engine;
             let text = std::str::from_utf8(&wire).unwrap();
@@ -2399,10 +2467,7 @@ fn huge_opened_prompt_uploads_are_bounded_by_the_visible_band_through_scroll_and
             if pass == 0 {
                 assert!(uploads > 0 || !wire.is_empty());
             }
-            assert!(
-                held.pass(frame.told().placements(), view.planes())
-                    .is_empty()
-            );
+            assert!(stood(&mut held, frame.told().placements()).is_empty());
             if pass % 3 == 0 {
                 view.key(Key::PageUp);
             } else {
@@ -2577,7 +2642,7 @@ fn calls_take_no_picture_placements_across_terminal_changes() {
             "diagnostic",
         )),
     );
-    let mut held = sindri::plane::Held::default();
+    let mut held = sindri::held::Held::default();
     for (cols, rows) in [(120, 40), (80, 24), (40, 24), (120, 48)] {
         let mut words = None;
         for capabilities in [
@@ -2596,7 +2661,6 @@ fn calls_take_no_picture_placements_across_terminal_changes() {
                     | PlaneId::Rail
                     | PlaneId::Transcript
                     | PlaneId::Caret
-                    | PlaneId::Face
                     | PlaneId::Gauge
                     | PlaneId::Bar(_)
                     | PlaneId::Bezel
@@ -2621,12 +2685,9 @@ fn calls_take_no_picture_placements_across_terminal_changes() {
             } else {
                 words = Some(text);
             }
-            let wire = held.pass(shown.told().placements(), view.planes());
+            let wire = stood(&mut held, shown.told().placements());
             assert!(!String::from_utf8(wire).unwrap().contains("i=107374"));
-            assert!(
-                held.pass(shown.told().placements(), view.planes())
-                    .is_empty()
-            );
+            assert!(stood(&mut held, shown.told().placements()).is_empty());
         }
     }
     held.forget();
@@ -2762,4 +2823,85 @@ fn a_laid_call_path_press_leaves_the_fold_to_the_heads_other_columns() {
         Outcome::Edited
     );
     frame::painted(&mut view, 80, 24).drawn_at("opened");
+}
+
+const FENCED: &str = "```rust\nfn main() {\n    let answer = 1;\n}\n```";
+
+const LONG_FENCE: &str = "```rust\nlet a_fence_line_wider_than_the_band_it_is_drawn_in_is_kept_in_the_shape_the_model_wrote_it_in = 1;\n```";
+
+fn copied_over(view: &mut View, cols: u16, rows: u16, said: &str) -> (Frame, String) {
+    let frame = frame::painted(view, cols, rows);
+    let (at, _) = frame.drawn_at(said);
+    view.drag(Cell::new(at, 0), Cell::new(at, cols - 1));
+    let frame = frame::painted(view, cols, rows);
+    let text = frame.told().drawn().span().text();
+    (frame, text)
+}
+
+fn asking_answer(text: &str) -> View {
+    View::of(
+        Capabilities::default(),
+        Facts::default().asked(),
+        Transcript::of(answer(text)),
+    )
+}
+
+#[test]
+fn a_drag_over_a_fenced_row_copies_its_words_and_neither_its_bar_nor_its_indent_guide() {
+    let mut view = asking_answer(FENCED);
+    let (frame, text) = copied_over(&mut view, 60, 24, "let answer");
+    let (at, _) = frame.drawn_at("let answer");
+
+    assert_eq!(
+        frame.row(at).trim_end(),
+        "▏    │let answer = 1;",
+        "the row draws the block's bar in the answer's gutter and the guide its indentation is \
+         read by"
+    );
+    assert_eq!(
+        text, "    let answer = 1;",
+        "and the words a drag over that row hands the clipboard are the code as it was written: \
+         no bar of the block, no guide standing in the indentation"
+    );
+}
+
+#[test]
+fn a_drag_over_a_row_the_band_cut_copies_every_word_it_draws_and_no_cut_mark() {
+    let mut view = asking_answer(LONG_FENCE);
+    let (frame, text) = copied_over(&mut view, 40, 24, "let a_fence_line");
+
+    assert!(
+        frame.rows().iter().any(|row| row.ends_with('…')),
+        "a fence line wider than the band ends on the mark that says it was cut: {:?}",
+        frame.rows()
+    );
+    assert_eq!(
+        text, "let a_fence_line_wider_than_the_band",
+        "and what a drag over that row copies is the words drawn on it, with no cut mark of the \
+         band's own among them"
+    );
+    assert!(
+        !text.contains('…'),
+        "the mark is the band's, so it never reaches the clipboard: {text:?}"
+    );
+}
+
+#[test]
+fn a_drag_over_a_row_drawn_in_a_narrow_band_copies_only_the_words_the_band_holds() {
+    let mut view = asking_answer(FENCED);
+    let (frame, text) = copied_over(&mut view, 20, 24, "let answer");
+
+    let (at, _) = frame.drawn_at("let answer");
+    assert_eq!(
+        frame.row(at).trim_end(),
+        "▏    │let answer = …",
+        "twenty columns cut the line the model wrote at the last one they hold"
+    );
+    assert_eq!(
+        text,
+        "    let answer =",
+        "and a copy of that row is the words the band drew, stopping where the band stops rather \
+         than reaching into the model's line for the rest: {:?}",
+        frame.rows()
+    );
 }

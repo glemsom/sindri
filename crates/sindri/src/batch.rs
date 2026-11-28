@@ -4,10 +4,9 @@ use std::time::Instant;
 
 use sindri_core::config::Config;
 use sindri_core::launch::{Machine, Turns};
-use sindri_core::outcome::Outcome;
 use sindri_core::provider::Deltas;
 use sindri_core::records::Told;
-use sindri_core::run::{Cancel, Stop, Turn};
+use sindri_core::run::{Cancel, Turn};
 use sindri_core::tools::FrontEnd;
 
 use crate::cli::{Cli, Format};
@@ -86,7 +85,6 @@ pub fn run(job: Job, cli: &Cli, first_run: &sindri_core::first_run::FirstRun) ->
         Err(refusal) => return refuse(refusal.message(), refusal.code()),
     };
     let figure = launch.figure();
-    let max_turns = launch.max_turns();
     let mut telling = Window::new(io::stderr(), tells(config), &figure.workspace, false);
 
     narrate(
@@ -130,7 +128,7 @@ pub fn run(job: Job, cli: &Cli, first_run: &sindri_core::first_run::FirstRun) ->
             outcome.tool_calls()
         ),
     );
-    if let Some(reason) = why(&outcome, max_turns) {
+    if let Some(reason) = outcome.stopped().sentence() {
         eprintln!("sindri: {reason}");
     }
 
@@ -189,16 +187,6 @@ fn quietly(written: io::Result<()>) {
 fn narrate(cli: &Cli, line: &str) {
     if cli.is_verbose() {
         eprintln!("sindri: {line}");
-    }
-}
-
-fn why(outcome: &Outcome, max_turns: u32) -> Option<String> {
-    match outcome.stopped() {
-        Stop::Final => None,
-        Stop::MaxTurns => Some(format!("the run reached its cap of {max_turns} turns")),
-        Stop::Budget(budget) => Some(format!("the run spent its {budget} budget")),
-        Stop::Cancelled => Some(String::from("the run was cancelled")),
-        Stop::Error(message) => Some(message.to_string()),
     }
 }
 
