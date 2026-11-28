@@ -1182,6 +1182,34 @@ fn every_stop_reason_writes_its_own_word_and_nothing_else() {
 }
 
 #[test]
+fn a_stop_read_back_from_a_record_words_no_cap_it_never_recorded() {
+    let ground = Ground::new();
+    let session = ground.session();
+    let mut record = ground.record(&session);
+    record
+        .stopped(&State::Stopped(Stop::MaxTurns(3)))
+        .expect("a stop reason is recorded");
+
+    let transcript = read_transcript(session.directory()).expect("the transcript reads");
+    let Some(Entry::Stop { stop }) = transcript.entries().last() else {
+        panic!(
+            "the record ends on the stop it was given: {:?}",
+            transcript.entries()
+        );
+    };
+    assert_eq!(
+        stop.sentence().as_deref(),
+        Some("the run reached its cap"),
+        "the cap the run reached is no fact of the record, so a stop read back names none"
+    );
+    assert_eq!(
+        (stop.word(), stop.exit_code()),
+        ("max_turns", 100),
+        "and the word it is spelled by and the exit it leaves are the same either way"
+    );
+}
+
+#[test]
 fn a_stop_appends_one_entry_after_everything_the_run_did() {
     let ground = Ground::new();
     let session = ground.session();
