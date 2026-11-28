@@ -1628,6 +1628,29 @@ fn a_whole_frame_clear_drops_every_plane_before_it_clears_the_screen() {
 }
 
 #[test]
+fn a_frame_clear_gives_back_the_pictures_it_holds_and_no_picture_it_does_not() {
+    let wire = Wire::default();
+    let mut backend = Backend::new(wire.clone(), true);
+    backend.pictures(&[rail_placement()], None).unwrap();
+    let painted = wire.drawn().len();
+
+    backend.clear().unwrap();
+    drop(backend);
+    let cleared = &wire.drawn()[painted..];
+
+    assert!(
+        cleared.contains("_Ga=d,d=I,i="),
+        "a clear between frames gives back each picture the frame holds by the identity it holds \
+         it by: {cleared:?}"
+    );
+    assert!(
+        !cleared.contains("_Ga=d,d=A"),
+        "and no picture another holder keeps: the terminal is one, and a launch draws pictures \
+         of more than one holder on it: {cleared:?}"
+    );
+}
+
+#[test]
 fn giving_the_screen_back_deletes_every_plane_before_the_shell_returns() {
     let _one_screen = lock(&ONE_SCREEN);
     let pty = Pty::open();
