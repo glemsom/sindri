@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use base64::Engine;
 use ratatui::layout::Rect;
 
-use crate::graphics::CellSize;
+use crate::graphics::{CellSize, Footprint};
 use crate::pulse::Turning;
 
 /// The first identity a picture is held under, and the one past the last: an identity is the
@@ -58,10 +58,7 @@ pub enum Pixels {
 /// frames the terminal keeps are turned in, and none where the run settled on the root frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Motion {
-    /// The terminal keeps one image and turns no frame of it.
     Still,
-    /// The terminal keeps the picture's frames: the loop they are turned in, and none where the
-    /// run settled on the root frame.
     Turning(Option<Turning>),
 }
 
@@ -90,18 +87,17 @@ impl Kept {
             && self.material.same(other.material.as_ref())
     }
 
-    /// The whole of the picture's pixels, on the ground it is placed at.
     fn whole(&self) -> image::math::Rect {
+        let (width, height) = Footprint::new(self.cols, self.rows).pixels(self.cell);
         image::math::Rect {
             x: 0,
             y: 0,
-            width: u32::from(self.cols) * self.cell.width(),
-            height: u32::from(self.rows) * self.cell.height(),
+            width,
+            height,
         }
     }
 }
 
-/// The cells a picture stands on and the pixels of it they show.
 type Stood = (Rect, Option<image::math::Rect>);
 
 #[derive(Clone)]
@@ -126,16 +122,12 @@ enum Speech {
     Cells,
 }
 
-/// What a client brings a picture the holder is to keep: the pixels the terminal is sent as the
-/// image it holds, or the fact that the client tells the terminal of it in the frame's own cells.
 #[derive(Clone)]
 pub enum Told {
     Pixels(Pixels),
     Cells,
 }
 
-/// What a terminal keeps: the pictures it holds, sent once under an identity of their own and put
-/// on the cells they stand on with no pixel travelling, and the order one frame's bytes go in.
 #[derive(Clone, Default)]
 pub struct Held {
     places: Vec<Place>,
@@ -263,7 +255,6 @@ impl Held {
         sent
     }
 
-    /// The bytes that give back every picture the terminal holds, and none held after.
     pub fn forget(&mut self) -> Vec<u8> {
         self.frame.clear();
         std::mem::take(&mut self.places)
@@ -273,7 +264,6 @@ impl Held {
             .collect()
     }
 
-    /// The pictures the terminal was sent, and the images made for them.
     pub fn sent(&self) -> usize {
         self.sent
     }
@@ -378,7 +368,6 @@ fn given(id: u32) -> Vec<u8> {
     format!("\x1b_Ga=d,d=I,i={id},q=2\x1b\\").into_bytes()
 }
 
-/// The rectangle of pixels a frame differs from the root in, and none where it differs in nothing.
 fn differing(root: &image::RgbaImage, frame: &image::RgbaImage) -> Option<(u32, u32, u32, u32)> {
     let width = root.width();
     let mut bounds: Option<(u32, u32, u32, u32)> = None;

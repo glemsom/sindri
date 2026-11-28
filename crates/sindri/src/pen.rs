@@ -43,15 +43,17 @@ pub fn pad(text: &str, columns: u16) -> String {
     padded
 }
 
+/// Answers the columns it clipped the row to, so what a copy of that row holds stops where its glyphs
+/// stop.
 pub fn write<S: AsRef<str>, D: Copy + Into<Look>>(
     buffer: &mut Buffer,
     row: Rect,
     spans: &[(S, D)],
     clip: Clip,
     palette: &Palette,
-) {
+) -> u16 {
     if clip == Clip::Whole && width(spans) > row.width {
-        return;
+        return 0;
     }
     let mut x = row.x;
     for (text, look) in spans {
@@ -76,6 +78,7 @@ pub fn write<S: AsRef<str>, D: Copy + Into<Look>>(
         }
         x = next;
     }
+    row.width
 }
 
 pub fn run(
@@ -111,8 +114,6 @@ pub fn glyph(
     });
 }
 
-/// A row the terminal speaks for itself: the first cell carries the sequence it reads the row by,
-/// and every cell after it is left to the terminal, so the frame writes none of them.
 pub fn spoken(buffer: &mut Buffer, row: Rect, sequence: &str) {
     if let Some(cell) = buffer.cell_mut((row.x, row.y)) {
         cell.set_symbol(sequence);

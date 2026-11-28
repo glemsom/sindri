@@ -1055,7 +1055,7 @@ fn wire_refused() -> Stop {
 fn stops() -> Vec<Entry> {
     vec![
         Stop::Final,
-        Stop::MaxTurns(250),
+        Stop::MaxTurns(Some(250)),
         Stop::Budget(Budget::Clock),
         Stop::Cancelled,
         wire_refused(),

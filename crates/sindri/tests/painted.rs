@@ -1695,6 +1695,71 @@ fn illuminated_prompts_keep_native_words_and_independent_unmasked_surfaces() {
 }
 
 #[test]
+fn a_prompts_picture_is_held_after_the_band_pictures_it_stands_over() {
+    let mut view = View::of(
+        caps::pictured(),
+        railed(),
+        Transcript::of([
+            Entry::Prompt {
+                text: SecretSet::default().redact("the words a plate is read on"),
+            },
+            Entry::Assistant {
+                turn: 1,
+                text: SecretSet::default().redact("an answer over the well"),
+            },
+        ]),
+    );
+    let frame = frame::painted(&mut view, 80, 24);
+    let placements = frame.told().placements();
+    let prompt = placements
+        .iter()
+        .position(|at| matches!(at.shade().id(), sindri::plane::PlaneId::Prompt(_)))
+        .expect("a submitted prompt's plate is drawn as a picture");
+    let mut held = sindri::held::Held::default();
+    let wire = String::from_utf8(stood(&mut held, placements)).unwrap();
+    let heads: Vec<&str> = wire
+        .split("\x1b_G")
+        .filter(|op| op.starts_with("a=T,"))
+        .collect();
+    let ids: Vec<u32> = heads
+        .iter()
+        .map(|head| {
+            head.split("i=")
+                .nth(1)
+                .and_then(|rest| rest.split(',').next())
+                .and_then(|id| id.parse().ok())
+                .expect("a picture is sent under an identity")
+        })
+        .collect();
+
+    assert_eq!(
+        ids.len(),
+        placements.len(),
+        "every picture the frame holds is sent: {heads:?}"
+    );
+    let band = placements
+        .iter()
+        .position(|at| matches!(at.shade().id(), sindri::plane::PlaneId::Transcript))
+        .expect("the transcript band is drawn as a picture");
+    assert!(
+        band < prompt && ids[band] < ids[prompt],
+        "the prompt's picture is held after the band picture it stands over, so the one depth the \
+         frame places them all at draws it over that band: {ids:?}"
+    );
+    let depth = |head: &str| {
+        head.split(",z=")
+            .nth(1)
+            .and_then(|rest| rest.split(',').next())
+            .map(str::to_owned)
+    };
+    assert!(
+        heads.iter().all(|head| depth(head) == depth(heads[0])),
+        "and every picture of the frame is placed at the one depth, so the order of their \
+         identities is the order they stand in: {heads:?}"
+    );
+}
+
+#[test]
 fn illuminated_prompts_scroll_by_placement_then_release_and_return_without_ghosts() {
     let mut entries = vec![Entry::Prompt {
         text: SecretSet::default().redact("landmark prompt"),

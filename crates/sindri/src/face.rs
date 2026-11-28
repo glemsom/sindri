@@ -92,8 +92,6 @@ impl Face {
         held.turn(&kept, self.motion);
     }
 
-    /// The pixels the face is held as: the picture as it is carried where the terminal turns
-    /// nothing, and the frames past it where the motion turns them.
     fn pixels(&self) -> Option<Pixels> {
         let root = self.picture.rasterise(self.cell)?;
         Some(match self.motion {

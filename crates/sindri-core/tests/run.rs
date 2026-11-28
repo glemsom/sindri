@@ -280,7 +280,7 @@ fn a_run_of_three_asking_turns_tells_the_runs_own_turns_never_renumbered() {
         watching.told.last(),
         Some(&Told::Stopped {
             turn: 3,
-            stop: Stop::MaxTurns(3),
+            stop: Stop::MaxTurns(Some(3)),
         }),
         "the stop names the turn the run actually took"
     );
@@ -845,7 +845,7 @@ fn a_running_run_says_running_and_the_stop_set_is_five_words() {
     let closed: Vec<(State, &str, u8)> = vec![
         (State::Running, "running", 0),
         (State::Stopped(Stop::Final), "final", 0),
-        (State::Stopped(Stop::MaxTurns(3)), "max_turns", 100),
+        (State::Stopped(Stop::MaxTurns(Some(3))), "max_turns", 100),
         (State::Stopped(Stop::Budget(Budget::Clock)), "budget", 101),
         (State::Stopped(Stop::Budget(Budget::Output)), "budget", 101),
         (State::Stopped(Stop::Cancelled), "cancelled", 130),

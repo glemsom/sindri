@@ -98,7 +98,7 @@ impl fmt::Display for Budget {
 pub enum Stop {
     Final,
     // A record keeps a stop's own word and never the cap it reached.
-    MaxTurns(#[serde(skip)] u32),
+    MaxTurns(#[serde(skip)] Option<u32>),
     Budget(Budget),
     Cancelled,
     Error(Redacted),
@@ -128,7 +128,10 @@ impl Stop {
     pub fn sentence(&self) -> Option<String> {
         match self {
             Stop::Final => None,
-            Stop::MaxTurns(cap) => Some(format!("the run reached its cap of {cap} turns")),
+            // A record keeps a stop's own word and never the cap it reached, so a stop read back
+            // from one holds no cap: the sentence says the cap was reached and never sizes it.
+            Stop::MaxTurns(None) => Some(String::from("the run reached its cap")),
+            Stop::MaxTurns(Some(cap)) => Some(format!("the run reached its cap of {cap} turns")),
             Stop::Budget(budget) => Some(format!("the run spent its {budget} budget")),
             Stop::Cancelled => Some(String::from("the run was cancelled")),
             Stop::Error(message) => Some(message.to_string()),
@@ -627,7 +630,7 @@ impl<R: Responder, A: Executor> Run<R, A> {
             return self.state();
         }
         if self.turns >= self.limits.max_turns {
-            self.settle(Stop::MaxTurns(self.limits.max_turns));
+            self.settle(Stop::MaxTurns(Some(self.limits.max_turns)));
             return self.state();
         }
 

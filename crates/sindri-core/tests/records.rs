@@ -1163,7 +1163,7 @@ fn every_stop_reason_writes_its_own_word_and_nothing_else() {
     let ground = Ground::new();
     let stops: [State; 5] = [
         State::Stopped(Stop::Final),
-        State::Stopped(Stop::MaxTurns(3)),
+        State::Stopped(Stop::MaxTurns(Some(3))),
         State::Stopped(Stop::Budget(Budget::Clock)),
         State::Stopped(Stop::Cancelled),
         State::Stopped(Stop::Error(SecretSet::default().redact("the wire refused"))),
@@ -1179,6 +1179,34 @@ fn every_stop_reason_writes_its_own_word_and_nothing_else() {
             "the document says the word the rule says"
         );
     }
+}
+
+#[test]
+fn a_stop_read_back_from_a_record_words_no_cap_it_never_recorded() {
+    let ground = Ground::new();
+    let session = ground.session();
+    let mut record = ground.record(&session);
+    record
+        .stopped(&State::Stopped(Stop::MaxTurns(Some(3))))
+        .expect("a stop reason is recorded");
+
+    let transcript = read_transcript(session.directory()).expect("the transcript reads");
+    let Some(Entry::Stop { stop }) = transcript.entries().last() else {
+        panic!(
+            "the record ends on the stop it was given: {:?}",
+            transcript.entries()
+        );
+    };
+    assert_eq!(
+        stop.sentence().as_deref(),
+        Some("the run reached its cap"),
+        "the cap the run reached is no fact of the record, so a stop read back names none"
+    );
+    assert_eq!(
+        (stop.word(), stop.exit_code()),
+        ("max_turns", 100),
+        "and the word it is spelled by and the exit it leaves are the same either way"
+    );
 }
 
 #[test]
@@ -1217,7 +1245,7 @@ fn every_stop_reason_appends_its_own_word_to_the_transcript() {
             r#"{"kind":"stop","stop":"final"}"#,
         ),
         (
-            State::Stopped(Stop::MaxTurns(3)),
+            State::Stopped(Stop::MaxTurns(Some(3))),
             r#"{"kind":"stop","stop":"max_turns"}"#,
         ),
         (

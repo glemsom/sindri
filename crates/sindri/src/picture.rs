@@ -1,7 +1,7 @@
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
-use crate::graphics::{self, CellSize, Footprint, Svg};
+use crate::graphics::{self, CellSize, Footprint, Room, Svg};
 use crate::link;
 
 /// The ground a picture is drawn over and the room it may take: the workspace a target is read
@@ -13,7 +13,7 @@ pub struct Surface {
     cell: CellSize,
     draws: bool,
     sizing: bool,
-    room: Footprint,
+    room: Room,
 }
 
 impl Default for Surface {
@@ -33,22 +33,20 @@ impl Surface {
             cell,
             draws,
             sizing,
-            room: Footprint::MAX,
+            room: Room::MAX,
         }
     }
 
-    /// The rows the band a picture stands in gives it.
     pub fn band(self, rows: u16) -> Surface {
         Surface {
-            room: Footprint::new(self.room.cols(), rows),
+            room: Room::new(self.room.cols(), rows),
             ..self
         }
     }
 
-    /// The columns the line a picture stands on gives it.
     pub fn across(self, cols: u16) -> Surface {
         Surface {
-            room: Footprint::new(cols, self.room.rows()),
+            room: Room::new(cols, self.room.rows()),
             ..self
         }
     }

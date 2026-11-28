@@ -660,6 +660,13 @@ impl RailBand {
         }
     }
 
+    /// The row under the face, where the frame draws the hairline that closes it.
+    pub fn ruled(self) -> Option<u16> {
+        let picture = self.picture?;
+        let y = picture.y.saturating_add(picture.height);
+        (y >= self.facts.y && y < self.area.bottom()).then(|| y.saturating_sub(self.facts.y))
+    }
+
     pub fn with_picture(mut self, cells: Footprint) -> RailBand {
         let opened = self.area.x.saturating_add(1);
         let across = self.area.width.saturating_sub(1);
@@ -766,13 +773,10 @@ pub(crate) fn rows(facts: &Facts, shape: Shape, band: Rect, marker: Option<&Puls
 pub(crate) fn draw(rows: &[Row], at: Rect, spelled: bool, buffer: &mut Buffer, palette: &Palette) {
     for row in rows.iter().take(usize::from(at.height)) {
         let y = at.y.saturating_add(row.y());
-        let blank = spelled && row.blanks();
+        let blanked = spelled && row.blanks();
         for (x, part) in row.parts() {
             let x = at.x.saturating_add(MARGIN).saturating_add(*x);
-            match blank && matches!(part, Part::Value(_)) {
-                true => part.blank(buffer, x, y, palette),
-                false => part.draw(buffer, x, y, palette),
-            }
+            part.draw(buffer, x, y, blanked, palette);
         }
     }
 }
@@ -836,6 +840,39 @@ fn rail_rows(facts: &Facts, rail: Rail, area: Rect, marker: Option<&Pulse>) -> V
         }
         Rail::Strip => vec![strip(&kept, area)],
     }
+}
+
+// A State's word stands two rows tall, so it is laid only where no word of another row stands in
+// the columns it claims: a run set over a word already written draws two in one cell.
+pub(crate) fn withheld_state_word(rows: &mut [Row], ruled: Option<u16>) {
+    let claimed: Vec<(usize, usize)> = {
+        let laid: &[Row] = rows;
+        laid.iter()
+            .enumerate()
+            .filter(|(_, row)| row.kind == Some(Kind::State))
+            .flat_map(|(at, row)| {
+                let under = row.y().saturating_add(1);
+                let claimed = row.runs.iter().enumerate().filter(move |(_, run)| {
+                    run.scale() > 1 && written_under(laid, ruled, under, run)
+                });
+                claimed.map(move |(which, _)| (at, which))
+            })
+            .collect()
+    };
+    for (at, which) in claimed.into_iter().rev() {
+        rows[at].runs.remove(which);
+    }
+}
+
+fn written_under(rows: &[Row], ruled: Option<u16>, y: u16, run: &Sized) -> bool {
+    ruled == Some(y)
+        || rows
+            .iter()
+            .filter(|row| row.y() == y)
+            .flat_map(|row| row.parts())
+            .any(|(at, part)| {
+                (*at..at.saturating_add(part.columns())).any(|column| run.covers(column))
+            })
 }
 
 fn skill_rows(names: &[String], area: Rect, room: usize) -> Vec<Row> {
@@ -1014,30 +1051,34 @@ impl Part {
         u16::try_from(columns).unwrap_or(u16::MAX)
     }
 
-    pub(crate) fn draw(&self, buffer: &mut Buffer, x: u16, y: u16, palette: &Palette) {
-        match self {
-            Part::Run(text, ink) => {
-                pen::run(buffer, x, y, text, *ink, palette);
-            }
-            Part::Value(value) => {
-                value.draw(buffer, x, y, palette);
-            }
-        }
-    }
-
     // A bigger figure stands over the plain text of its value, so the whole of that text goes: a
     // picture under a sized word shows through the glyph it covers. Only a frame that spells its
     // runs draws this one, because a terminal that scales no text draws the value as it stands.
-    fn blank(&self, buffer: &mut Buffer, x: u16, y: u16, palette: &Palette) {
-        if let Part::Value(value) = self {
-            pen::run(
-                buffer,
-                x,
-                y,
-                &pen::blank(pen::cells(value.text())),
-                value.ink(),
-                palette,
-            );
+    pub(crate) fn draw(
+        &self,
+        buffer: &mut Buffer,
+        x: u16,
+        y: u16,
+        blanked: bool,
+        palette: &Palette,
+    ) {
+        match (self, blanked) {
+            (Part::Run(text, ink), _) => {
+                pen::run(buffer, x, y, text, *ink, palette);
+            }
+            (Part::Value(value), false) => {
+                value.draw(buffer, x, y, palette);
+            }
+            (Part::Value(value), true) => {
+                pen::run(
+                    buffer,
+                    x,
+                    y,
+                    &pen::blank(pen::cells(value.text())),
+                    value.ink(),
+                    palette,
+                );
+            }
         }
     }
 }

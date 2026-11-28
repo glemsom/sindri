@@ -38,7 +38,8 @@ pub fn paint(
     if rail == Rail::Ledger {
         under_the_face(band, buffer, palette);
     }
-    let rows = ledger::rows(facts, rail.into(), band.facts, marker);
+    let mut rows = ledger::rows(facts, rail.into(), band.facts, marker);
+    ledger::withheld_state_word(&mut rows, band.ruled());
     ledger::draw(&rows, band.facts, sized.is_some(), buffer, palette);
     placements.extend(instruments(facts, rail, band, pictures, &rows, palette));
     if let Some(sized) = sized {

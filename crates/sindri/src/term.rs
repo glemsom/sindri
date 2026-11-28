@@ -453,6 +453,8 @@ impl Restore {
     /// is drawn on a screen about to be somebody else's, and then raw mode and the signals return.
     fn put_back(self) {
         let mut giving = CLOSE_FRAME.to_vec();
+        // The account the frames keep is the backend's, which a panic hook cannot reach: a way out
+        // gives back every picture any terminal holds, whatever the launch sent.
         giving.extend(held::give_back());
         giving.extend_from_slice(GIVE_BACK_SCREEN);
         if self.window {

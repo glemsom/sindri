@@ -414,9 +414,7 @@ fn the_rails_plane_is_one_tone_in_every_pixel_it_covers() {
     .into_iter()
     .next()
     .expect("a palette that spells its colours is handed the band's shading");
-    let plane = placement.pixels().expect("a band a plane is drawn under");
-
-    let pixels = plane;
+    let pixels = placement.pixels().expect("a band a plane is drawn under");
     let (width, height) = pixels.dimensions();
     let tone = channels(PALETTE.band(Band::Rail)).expect("a band in pixels");
     let seam = CellSize::NOMINAL.width();
@@ -2017,7 +2015,51 @@ fn the_states_word_is_set_big_past_the_mark_in_front_of_it() {
 }
 
 #[test]
-fn a_rail_with_no_big_text_lays_nothing_a_terminal_scales() {
+fn a_states_word_is_laid_nowhere_over_a_row_already_written() {
+    let facts = Facts {
+        state: Some(sindri_core::run::State::Running),
+        ..Facts::default()
+    };
+    let area = band(COLUMNS, 8);
+    let face = RailBand {
+        picture: Some(Rect { height: 1, ..area }),
+        ..RailBand::of(area)
+    };
+    let mut sized = Buffer::empty(area);
+    let mut sizes = Sizes::none();
+    super::paint(
+        &facts,
+        Rail::Ledger,
+        face,
+        None,
+        (None, Some(&mut sizes)),
+        &mut sized,
+        &PALETTE,
+    );
+
+    assert!(
+        sizes
+            .laid()
+            .iter()
+            .all(|one| one.run().words() != "running"),
+        "a State's word stands two rows tall, so it is laid only where the row under it is blank \
+         on every column the run claims: {:?}",
+        sizes.laid().iter().map(Laid::run).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        glyphs(&sized, area.y).trim_end(),
+        format!("{}{}running", pen::blank(MARGIN), pen::pad("state", FIELD)),
+        "and the word is left as the cells it is read as"
+    );
+    assert_eq!(
+        glyphs(&sized, area.y + 1),
+        format!(" {}", pen::filled(area.width - 1, '─')),
+        "the rule the face closes on stands as the frame drew it"
+    );
+}
+
+#[test]
+fn a_rail_with_no_state_word_and_no_figure_sets_no_text_big() {
     let area = band(COLUMNS, 8);
     let mut plain = Buffer::empty(area);
     paint(&frame(), Rail::Ledger, area, None, &mut plain, &PALETTE);
@@ -2025,7 +2067,8 @@ fn a_rail_with_no_big_text_lays_nothing_a_terminal_scales() {
     let (laid, sized) = sized_rail(&frame(), Rail::Ledger, area, None);
     assert!(
         laid.laid().iter().all(|one| one.run().scale() == 1),
-        "a rail with no state word and no figure offers the terminal no run it scales: {:?}",
+        "a rail with no state word and no figure sets no run big: every run it lays is one cell \
+         tall, and only its labels ask the terminal for a fraction: {:?}",
         laid.laid().iter().map(Laid::run).collect::<Vec<_>>()
     );
     for y in 0..area.height {

@@ -670,7 +670,7 @@ fn the_readers_own_words_open_the_exchange_and_no_row_names_them() {
         "and its own words follow down the spine they are quoted by, with the sigil in the column \
          beside it"
     );
-    assert_eq!(inks(&rows[1]), [Ink::Accent, Ink::Plain, Ink::Plain]);
+    assert_eq!(inks(&rows[1]), [Ink::Accent, Ink::Plain]);
     assert_eq!(
         rows.len(),
         2,
@@ -805,7 +805,7 @@ fn a_sent_prompt_draws_its_spine_down_every_row_it_occupies() {
         );
         assert_eq!(
             inks(row),
-            [Ink::Accent, Ink::Plain, Ink::Plain],
+            [Ink::Accent, Ink::Plain],
             "the spine is drawn in the accent and the reader's own words in the plain ink: {row:?}"
         );
     }
@@ -1076,7 +1076,7 @@ fn three_exchanges_are_three_prompts_and_three_answers_and_no_row_saying_a_run_e
 fn the_stop_row_and_the_mark_at_the_head_of_the_answer_say_one_word() {
     let secrets = SecretSet::default();
     for stop in [
-        Stop::MaxTurns(250),
+        Stop::MaxTurns(Some(250)),
         Stop::Budget(Budget::Clock),
         Stop::Cancelled,
         failed(),
@@ -1483,12 +1483,40 @@ fn an_entry_with_nothing_to_say_is_still_one_row() {
     }
 }
 
+fn painted_cells(row: &Row) -> Vec<(char, Look)> {
+    let buffer = painted_row(row, row.width().saturating_add(MARGIN));
+    let mut cells = Vec::new();
+    let mut column = 0u16;
+    while column < row.width() {
+        let cell = buffer
+            .cell((column, 0))
+            .unwrap_or_else(|| panic!("column {column} is outside the row"));
+        let Some(look) = Look::of(cell, &Palette::TRUECOLOR) else {
+            column = column.saturating_add(1);
+            continue;
+        };
+        let glyph = glyph_at(&buffer, column).expect("one glyph a cell");
+        cells.push((glyph, look));
+        column = column.saturating_add(pen::cell(glyph).max(1));
+    }
+    cells
+}
+
 fn words(row: &Row) -> String {
-    row.spans().iter().map(|(text, _)| text.as_str()).collect()
+    painted_cells(row)
+        .into_iter()
+        .map(|(glyph, _)| glyph)
+        .collect()
 }
 
 fn inks(row: &Row) -> Vec<Ink> {
-    row.spans().iter().map(|(_, look)| look.ink()).collect()
+    let mut inks: Vec<Ink> = Vec::new();
+    for (_, look) in painted_cells(row) {
+        if inks.last() != Some(&look.ink()) {
+            inks.push(look.ink());
+        }
+    }
+    inks
 }
 
 #[test]
@@ -1503,16 +1531,13 @@ fn a_thought_and_an_answer_each_keep_their_own_gutter_and_ink() {
     );
     assert!(!thought.is_empty(), "a thought is rows like anything else");
     for row in &thought {
-        let spans = row.spans();
-        assert_eq!(
-            spans.first(),
-            Some(&(String::from("│ "), Look::plain(Ink::Dim))),
+        assert!(
+            words(row).starts_with("│ "),
             "a thought opens with its own rule: {row:?}"
         );
-        assert!(
-            spans[1..]
-                .iter()
-                .all(|(_, look)| *look == Look::plain(Ink::Muted)),
+        assert_eq!(
+            inks(row),
+            [Ink::Dim, Ink::Muted],
             "a thought is read in the ink reasoning is read in: {row:?}"
         );
     }
@@ -1537,8 +1562,8 @@ fn a_thought_and_an_answer_each_keep_their_own_gutter_and_ink() {
     }
 
     assert_eq!(
-        pen::cells(&thought[0].spans()[0].0),
-        2,
+        words_column(&thought[0]),
+        Some(2),
         "a thought's gutter is the width of an answer's"
     );
 }
@@ -1585,7 +1610,7 @@ fn a_fenced_block_is_guttered_by_its_language_and_the_prose_resumes_after_it() {
     );
     assert_eq!(
         inks(&rows[7]),
-        [Ink::Plain, Ink::Plain],
+        [Ink::Plain],
         "and the prose after the fence is the answer's own ink again: {:?}",
         rows[7]
     );
@@ -1614,9 +1639,8 @@ fn a_fence_that_is_still_open_draws_the_rest_of_the_answer_as_code() {
         "the tail is drawn as code rather than swallowed as prose"
     );
     for row in &rows[2..] {
-        assert_eq!(
-            row.spans()[0],
-            (String::from("▏ "), Look::plain(Ink::Dim)),
+        assert!(
+            words(row).starts_with("▏ ") && inks(row)[0] == Ink::Dim,
             "every row under an open fence is a code row: {row:?}"
         );
     }
@@ -1685,9 +1709,9 @@ fn the_rows_module_lays_the_turn_in_flight_from_the_words_it_has_said() {
         laid.iter().map(inks).collect::<Vec<_>>(),
         [
             vec![Ink::Dim, Ink::Muted],
-            vec![Ink::Plain, Ink::Plain],
+            vec![Ink::Plain],
             vec![Ink::Dim, Ink::Muted],
-            vec![Ink::Plain, Ink::Plain],
+            vec![Ink::Plain],
         ],
         "a thought is read in reasoning's ink, inside its rule; an answer in the frame's"
     );
@@ -1903,7 +1927,7 @@ fn a_fragment_that_lands_lays_the_answers_rows_and_leaves_the_markers_cells() {
     rows.text("an answer arriving");
     let head = Pulse::live(4_200).head();
     rows.live(Some(&head));
-    let marker: Vec<(String, Look)> = rows.rows(0)[0].spans()[..3].to_vec();
+    let marker: Vec<(char, Look)> = painted_cells(&rows.rows(0)[0])[..3].to_vec();
     let laid = rows.laid();
 
     rows.text(" one word at a time, and the wrap under it moves with them");
@@ -1917,7 +1941,7 @@ fn a_fragment_that_lands_lays_the_answers_rows_and_leaves_the_markers_cells() {
         "its rows are laid again, the one the marker heads among them"
     );
     assert_eq!(
-        drawn[0].spans()[..3],
+        painted_cells(&drawn[0])[..3],
         marker[..],
         "and the marker's own cells stand where they stood"
     );
@@ -1979,8 +2003,8 @@ fn a_marker_whose_words_widen_lays_the_rows_under_it_again() {
         "a wider marker lays the rows under it again, because what they wrap at moved"
     );
     assert_ne!(
-        narrow[0].spans()[3..],
-        wide[0].spans()[3..],
+        painted_cells(&narrow[0])[3..],
+        painted_cells(&wide[0])[3..],
         "and the answer's first words wrap at the columns the marker's own words reserve"
     );
 }
@@ -4427,7 +4451,7 @@ fn failed() -> Stop {
 #[test]
 fn every_stop_but_a_final_one_is_drawn_under_its_own_word_on_the_mark_it_wears() {
     let stops = [
-        (Stop::MaxTurns(250), "✗ max_turns", Ink::Err),
+        (Stop::MaxTurns(Some(250)), "✗ max_turns", Ink::Err),
         (Stop::Budget(Budget::Clock), "✗ budget", Ink::Err),
         (Stop::Budget(Budget::Output), "✗ budget", Ink::Err),
         (Stop::Cancelled, "✗ cancelled", Ink::Err),
@@ -4463,7 +4487,7 @@ fn an_error_stop_carries_one_line_of_its_words_and_no_other_stop_carries_a_line(
     );
 
     for stop in [
-        Stop::MaxTurns(250),
+        Stop::MaxTurns(Some(250)),
         Stop::Budget(Budget::Clock),
         Stop::Cancelled,
     ] {
@@ -4939,26 +4963,6 @@ fn one_of_every_kind() -> Vec<Entry> {
     ]
 }
 
-fn marks_in(row: &Row, cols: u16) -> Vec<(char, Look)> {
-    let drawn = painted(row, cols);
-    let mut marks = Vec::new();
-    let mut column = 0u16;
-    for (text, _) in row.spans() {
-        let mut glyphs = text.trim().chars();
-        if let (Some(glyph), None) = (glyphs.next(), glyphs.next()) {
-            let lead = pen::cells(&text[..text.len() - text.trim_start().len()]);
-            let painted = drawn[usize::from(column.saturating_add(lead))];
-            assert_eq!(
-                painted.0, glyph,
-                "the glyph {glyph:?} a run of one draws is painted in the cell the run opens at"
-            );
-            marks.push(painted);
-        }
-        column = column.saturating_add(pen::cells(text));
-    }
-    marks
-}
-
 fn cells_of(frame: &frame::Frame) -> Vec<(char, Look)> {
     let area = frame.area();
     let mut cells = Vec::new();
@@ -4973,12 +4977,15 @@ fn cells_of(frame: &frame::Frame) -> Vec<(char, Look)> {
     cells
 }
 
+/// The glyph a result's detail sets between its words: no mark, and named on no screen.
+const SEPARATOR: char = '·';
+
 #[test]
 fn the_marks_the_keys_screen_names_are_the_marks_the_band_draws_and_no_others() {
     let mut drawn: BTreeSet<(char, &str)> = BTreeSet::new();
     let mut note = |cells: Vec<(char, Look)>| {
         for (glyph, look) in cells {
-            if !glyph.is_ascii() || glyph == FAILED {
+            if (!glyph.is_ascii() && glyph != SEPARATOR) || glyph == FAILED {
                 drawn.insert((glyph, look.ink().name()));
             }
         }
@@ -4986,7 +4993,7 @@ fn the_marks_the_keys_screen_names_are_the_marks_the_band_draws_and_no_others() 
 
     for entry in one_of_every_kind() {
         for row in layout(&entry, 120) {
-            note(marks_in(&row, 120));
+            note(painted_cells(&row));
         }
     }
 
@@ -4996,7 +5003,7 @@ fn the_marks_the_keys_screen_names_are_the_marks_the_band_draws_and_no_others() 
     failed.push(result(1, Exit::Code(1)));
     for at in 0..failed.len() {
         for row in failed.rows(at) {
-            note(marks_in(row, 120));
+            note(painted_cells(row));
         }
     }
 
@@ -5007,7 +5014,7 @@ fn the_marks_the_keys_screen_names_are_the_marks_the_band_draws_and_no_others() 
     running.heading(Some(Pulse::live(0).head()));
     for at in 0..running.len() {
         for row in running.rows(at) {
-            note(marks_in(row, 120));
+            note(painted_cells(row));
         }
     }
 
