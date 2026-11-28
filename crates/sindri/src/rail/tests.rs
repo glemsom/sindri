@@ -12,7 +12,7 @@ use crate::ledger::{Ctx, FIELD, FLOOR, FULL_CELL, GAP, METER, Rail, tokens};
 const COLUMNS: u16 = FLOOR;
 use crate::palette::{Band, channels};
 use crate::pen;
-use crate::plane::{Axis, Bar, Placement, Plane, PlaneId};
+use crate::plane::{Axis, Bar, Placement, PlaneId};
 use crate::readback::{column_of, inks, under};
 use crate::rows::{MARGIN, margins};
 use crate::size::{Laid, Sizes};
@@ -339,7 +339,7 @@ fn a_ledger_handed_a_cell_is_handed_a_shade_of_its_own_band_and_a_seam_in_its_fi
     .into_iter()
     .next()
     .expect("a palette that spells its colours is handed the band's shading");
-    let plane = Plane::draw(*placement.shade()).expect("a band a plane is drawn under");
+    let plane = placement.pixels().expect("a band a plane is drawn under");
 
     assert_eq!(
         placement.cells(),
@@ -347,7 +347,7 @@ fn a_ledger_handed_a_cell_is_handed_a_shade_of_its_own_band_and_a_seam_in_its_fi
         "the placement covers the rail's own rows and columns, and no column beside it"
     );
     assert_eq!(
-        plane.pixels().dimensions(),
+        plane.dimensions(),
         (
             u32::from(rail.width) * CellSize::NOMINAL.width(),
             u32::from(rail.height) * CellSize::NOMINAL.height()
@@ -413,9 +413,9 @@ fn the_rails_plane_is_one_tone_in_every_pixel_it_covers() {
     .into_iter()
     .next()
     .expect("a palette that spells its colours is handed the band's shading");
-    let plane = Plane::draw(*placement.shade()).expect("a band a plane is drawn under");
+    let plane = placement.pixels().expect("a band a plane is drawn under");
 
-    let pixels = plane.pixels();
+    let pixels = plane;
     let (width, height) = pixels.dimensions();
     let tone = channels(PALETTE.band(Band::Rail)).expect("a band in pixels");
     let seam = CellSize::NOMINAL.width();
@@ -503,8 +503,8 @@ fn a_strip_is_handed_a_plane_of_its_one_row_and_no_seam() {
         placement.seam().is_none(),
         "a strip lies under the transcript band and parts nothing, so it makes no seam"
     );
-    let plane = Plane::draw(*placement.shade()).expect("a band a plane is drawn under");
-    let (width, height) = plane.pixels().dimensions();
+    let plane = placement.pixels().expect("a band a plane is drawn under");
+    let (width, height) = plane.dimensions();
     let tone = channels(PALETTE.band(Band::Rail)).expect("a band in pixels");
     assert_eq!(
         height,
@@ -514,7 +514,7 @@ fn a_strip_is_handed_a_plane_of_its_one_row_and_no_seam() {
     for y in 0..height {
         for x in 0..width {
             assert_eq!(
-                plane.pixels().get_pixel(x, y).0[..3],
+                plane.get_pixel(x, y).0[..3],
                 tone,
                 "pixel row {y}, column {x} of the strip's plane is not the rail's own band \
                  colour: one row has no shadow to fall into and no column to fall across"

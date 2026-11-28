@@ -10,6 +10,7 @@ pub mod face;
 pub mod facts;
 pub mod files;
 pub mod graphics;
+pub mod held;
 pub mod ink;
 pub mod instrument;
 pub mod kept;

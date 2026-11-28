@@ -1,10 +1,10 @@
-use base64::Engine;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Color;
 
 use crate::face::Motion;
 use crate::graphics::CellSize;
+use crate::held::{DEPTH, Held, Kept, PLACEMENT, encoded, transmit};
 use crate::ink::Ink;
 use crate::instrument;
 use crate::ledger::{Rail, RailBand};
@@ -22,13 +22,10 @@ pub const LIGHT_COLS: u16 = 25;
 /// box it is drawn in, so the box leaves no step of its own.
 const LIGHT_REACH: u16 = 12;
 
-/// The placement identity every image is put under. An image whose light moved is put under the
-/// identity it stood by before, so the terminal replaces it and no pixel of it travels.
-const PLACEMENT: u32 = 1;
-
-/// The depth every plane is placed at. Kitty draws an image under a cell that carries a
-/// background only below `INT32_MIN / 2`, and a seam's edge ink is one such cell.
-const DEPTH: i64 = i32::MIN as i64 / 2 - 1;
+/// The identity Sindri's face is held under: the top of the range a picture is held in, because two
+/// images at the frame's one depth stand in the order of their identities, and the face must stand
+/// over the rail's picture rather than under it.
+const FACE: u32 = 0x7FFF_FFFF;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Bar {
@@ -42,42 +39,10 @@ pub enum PlaneId {
     Rail,
     Transcript,
     Caret,
-    Face,
     Gauge,
     Bar(Bar),
     Bezel,
     Prompt(u32),
-}
-
-impl PlaneId {
-    const ALL: [PlaneId; 9] = [
-        PlaneId::Composer,
-        PlaneId::Rail,
-        PlaneId::Transcript,
-        PlaneId::Caret,
-        PlaneId::Face,
-        PlaneId::Gauge,
-        PlaneId::Bar(Bar::Input),
-        PlaneId::Bar(Bar::Output),
-        PlaneId::Bezel,
-    ];
-
-    /// The identity the image is held under and layered by: two images at the frame's one depth
-    /// stand by identity, so the caret's light is read over the band it lights.
-    fn image(self) -> u32 {
-        match self {
-            PlaneId::Composer => 333,
-            PlaneId::Rail => 334,
-            PlaneId::Transcript => 335,
-            PlaneId::Caret => 336,
-            PlaneId::Face => 337,
-            PlaneId::Gauge => 338,
-            PlaneId::Bar(Bar::Input) => 339,
-            PlaneId::Bar(Bar::Output) => 340,
-            PlaneId::Bezel => 341,
-            PlaneId::Prompt(id) => 0x8000_0000 | id,
-        }
-    }
 }
 
 /// What a band sits on: the facts its plane is drawn from and no word about where it stands.
@@ -698,7 +663,7 @@ impl Placement {
         let cell = cell?;
         let tone = palette.band(Band::Prompt);
         channels(tone)?;
-        if !covers(cells) || rows == 0 || id >= 0x8000_0000 {
+        if !covers(cells) || rows == 0 {
             return None;
         }
         let reach = usize::from(band_rows.max(cells.height).max(1));
@@ -1091,124 +1056,22 @@ impl Placement {
     pub fn places(&self) -> bool {
         self.shade.places()
     }
-}
 
-#[derive(Clone, Debug)]
-pub struct Plane {
-    shade: Shade,
-    pixels: image::RgbaImage,
-}
-
-impl Plane {
-    pub(crate) fn draw(shade: Shade) -> Option<Plane> {
-        Some(Plane {
-            pixels: shade.pixels()?,
-            shade,
-        })
+    /// The picture this placement is drawn as, and none where the band is drawn in cells alone.
+    pub fn pixels(&self) -> Option<image::RgbaImage> {
+        self.shade.pixels()
     }
 
-    pub fn id(&self) -> PlaneId {
-        self.shade.id()
-    }
-
-    pub fn pixels(&self) -> &image::RgbaImage {
-        &self.pixels
-    }
-}
-
-#[derive(Clone, Debug, Default)]
-pub struct Planes {
-    held: Vec<Plane>,
-    made: usize,
-}
-
-impl Planes {
-    pub fn hold(&mut self, placements: &[Placement]) {
-        let mut held = Vec::with_capacity(placements.len());
-        for placement in placements.iter().filter(|placement| placement.places()) {
-            if held
-                .iter()
-                .any(|plane: &Plane| plane.shade == placement.shade)
-            {
-                continue;
-            }
-            match self
-                .held
-                .iter()
-                .position(|plane| plane.shade == placement.shade)
-            {
-                Some(at) => held.push(self.held.remove(at)),
-                None => {
-                    if let Some(plane) = Plane::draw(placement.shade) {
-                        held.push(plane);
-                        self.made += 1;
-                    }
-                }
-            }
-        }
-        self.held = held;
-    }
-
-    pub fn image(&self, shade: &Shade) -> Option<&Plane> {
-        self.held.iter().find(|plane| plane.shade == *shade)
-    }
-
-    pub fn held(&self) -> &[Plane] {
-        &self.held
-    }
-
-    pub fn made(&self) -> usize {
-        self.made
-    }
-}
-
-#[derive(Clone, Debug, Default)]
-pub struct Held {
-    standing: Vec<Placement>,
-}
-
-impl Held {
-    /// The bytes that bring the terminal up to date for one pass, in the order it must apply
-    /// them: a delete for every picture it holds and the frame no longer stands, then a
-    /// transmission or a bare placement for each placement in the frame's order.
-    pub fn pass(&mut self, placements: &[Placement], planes: &Planes) -> Vec<u8> {
-        let placing: Vec<Placement> = placements
-            .iter()
-            .copied()
-            .filter(|at| at.places())
-            .collect();
-        let before = std::mem::take(&mut self.standing);
-        let mut sent = Vec::new();
-        for held in before
-            .iter()
-            .filter(|held| placing.iter().all(|at| at.shade != held.shade))
-        {
-            sent.extend(delete(held.shade.id()));
-        }
-        let mut stands = Vec::with_capacity(placing.len());
-        for at in placing {
-            let (Some(shows), Some(plane)) = (at.shows(), planes.image(&at.shade)) else {
-                continue;
-            };
-            match before.iter().find(|held| held.shade == at.shade) {
-                None => sent.extend(upload(plane, at, shows)),
-                Some(held) if held.cells != at.cells || held.shows != Some(shows) => {
-                    sent.extend(place(at.shade.id(), at, shows));
-                }
-                Some(_) => {}
-            }
-            stands.push(at);
-        }
-        self.standing = stands;
-        sent
-    }
-
-    /// The bytes that give back every picture the terminal holds, and none held after.
-    pub fn forget(&mut self) -> Vec<u8> {
-        std::mem::take(&mut self.standing)
-            .into_iter()
-            .flat_map(|held| delete(held.shade.id()))
-            .collect()
+    /// Holds the picture this placement stands and puts it on the cells it claims, through the
+    /// terminal's own account of what it keeps.
+    pub fn stand(&self, held: &mut Held<Shade>) {
+        let Some(cell) = self.shade.cell() else {
+            return;
+        };
+        let size = self.shade.size();
+        let kept = Kept::of(self.shade, size.cols, size.rows, cell);
+        held.hold(&kept, || self.pixels());
+        held.place(&kept, self.cells, self.shows);
     }
 }
 
@@ -1224,91 +1087,6 @@ fn seam_of(shape: Rail, palette: &Palette) -> Option<Seam> {
     }
 }
 
-/// One plane transmitted as the picture a terminal keeps under a band: its pixels as a PNG, in
-/// the chunks the protocol allows, under its identity, its placement and the frame's depth. `C=1`
-/// keeps a tall placement from scrolling, and `q=2` leaves no reply to read as a keystroke.
-fn upload(plane: &Plane, at: Placement, shows: image::math::Rect) -> Vec<u8> {
-    let cells = at.cells();
-    let head = format!(
-        "a=T,f=100,i={},p={},q=2,z={},C=1,c={},r={},x={},y={},w={},h={}",
-        plane.id().image(),
-        PLACEMENT,
-        DEPTH,
-        cells.width,
-        cells.height,
-        shows.x,
-        shows.y,
-        shows.width,
-        shows.height
-    );
-    let mut sent = format!("\x1b7\x1b[{};{}H", cells.y + 1, cells.x + 1).into_bytes();
-    transmit(&mut sent, &head, &encoded(plane.pixels()));
-    sent.extend_from_slice(b"\x1b8");
-    sent
-}
-
-/// The image the terminal already holds, put on the cells it stands on now: no byte of it is
-/// sent again, and the placement it is put under is the one it was held by.
-fn place(id: PlaneId, at: Placement, shows: image::math::Rect) -> Vec<u8> {
-    let cells = at.cells();
-    let head = format!(
-        "a=p,i={},p={},q=2,z={},C=1,c={},r={},x={},y={},w={},h={}",
-        id.image(),
-        PLACEMENT,
-        DEPTH,
-        cells.width,
-        cells.height,
-        shows.x,
-        shows.y,
-        shows.width,
-        shows.height
-    );
-    let mut sent = format!("\x1b7\x1b[{};{}H", cells.y + 1, cells.x + 1).into_bytes();
-    sent.extend_from_slice(format!("\x1b_G{head}\x1b\\").as_bytes());
-    sent.extend_from_slice(b"\x1b8");
-    sent
-}
-
-/// The pixels as a PNG in base64: the encoder writes into a buffer in memory, and a picture a
-/// shade draws is inside the format's bounds, so no step here can fail.
-fn encoded(pixels: &image::RgbaImage) -> String {
-    let mut png = Vec::new();
-    image::DynamicImage::ImageRgba8(pixels.clone())
-        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
-        .expect("a picture in memory encodes as a PNG");
-    base64::engine::general_purpose::STANDARD.encode(png)
-}
-
-/// One image, in the chunks the protocol allows: the first chunk carries the head, and each chunk
-/// after it says only whether another follows.
-fn transmit(sent: &mut Vec<u8>, head: &str, encoded: &str) {
-    for (index, chunk) in encoded.as_bytes().chunks(4096).enumerate() {
-        let more = usize::from((index + 1) * 4096 < encoded.len());
-        match index {
-            0 => sent.extend_from_slice(format!("\x1b_G{head},m={more};").as_bytes()),
-            _ => sent.extend_from_slice(format!("\x1b_Gm={more};").as_bytes()),
-        }
-        sent.extend_from_slice(chunk);
-        sent.extend_from_slice(b"\x1b\\");
-    }
-}
-
-fn delete(id: PlaneId) -> Vec<u8> {
-    let mode = if matches!(id, PlaneId::Prompt(_)) {
-        'I'
-    } else {
-        'i'
-    };
-    format!("\x1b_Ga=d,d={mode},i={},q=2\x1b\\", id.image()).into_bytes()
-}
-
-/// The bytes that give every picture the frame can hold back, each identity named once.
-pub fn give_back() -> Vec<u8> {
-    let mut bytes: Vec<u8> = PlaneId::ALL.into_iter().flat_map(delete).collect();
-    bytes.extend_from_slice(b"\x1b_Ga=d,d=A,q=2\x1b\\");
-    bytes
-}
-
 /// The face's picture sent at `at`, each frame past the root composed against it in the overwrite
 /// mode and cropped to the pixels that differ, and how many frames the terminal is left keeping.
 pub fn face_sent(
@@ -1318,11 +1096,7 @@ pub fn face_sent(
 ) -> (Vec<u8>, usize) {
     let head = format!(
         "a=T,f=100,i={},p={},q=2,z={},C=1,c={},r={}",
-        PlaneId::Face.image(),
-        PLACEMENT,
-        DEPTH,
-        at.width,
-        at.height
+        FACE, PLACEMENT, DEPTH, at.width, at.height
     );
     let mut sent = format!("\x1b7\x1b[{};{}H", at.y + 1, at.x + 1).into_bytes();
     transmit(&mut sent, &head, &encoded(root));
@@ -1334,7 +1108,7 @@ pub fn face_sent(
         };
         let head = format!(
             "a=f,f=100,i={},q=2,c=1,X=1,x={left},y={top},s={width},v={height}",
-            PlaneId::Face.image()
+            FACE
         );
         let shown = image::imageops::crop_imm(frame, left, top, width, height).to_image();
         transmit(&mut sent, &head, &encoded(&shown));
@@ -1348,11 +1122,7 @@ pub fn face_sent(
 pub fn face_placed(at: Rect) -> Vec<u8> {
     let head = format!(
         "a=p,i={},p={},q=2,z={},C=1,c={},r={}",
-        PlaneId::Face.image(),
-        PLACEMENT,
-        DEPTH,
-        at.width,
-        at.height
+        FACE, PLACEMENT, DEPTH, at.width, at.height
     );
     let mut sent = format!("\x1b7\x1b[{};{}H", at.y + 1, at.x + 1).into_bytes();
     sent.extend_from_slice(format!("\x1b_G{head}\x1b\\").as_bytes());
@@ -1367,20 +1137,16 @@ pub fn face_turned(motion: Motion, frames: usize) -> Vec<u8> {
     match motion {
         Motion::Still => {}
         Motion::Turning(None) => {
-            let stopped = format!("a=a,i={},s=1,c=1,q=2", PlaneId::Face.image());
+            let stopped = format!("a=a,i={},s=1,c=1,q=2", FACE);
             sent.extend_from_slice(format!("\x1b_G{stopped}\x1b\\").as_bytes());
         }
         Motion::Turning(Some(turning)) => {
             for frame in 1..=frames {
-                let looped = format!(
-                    "a=a,i={},r={frame},z={},q=2",
-                    PlaneId::Face.image(),
-                    turning.gap_ms()
-                );
+                let looped = format!("a=a,i={},r={frame},z={},q=2", FACE, turning.gap_ms());
                 sent.extend_from_slice(format!("\x1b_G{looped}\x1b\\").as_bytes());
             }
             let cycles = turning.cycles().unwrap_or(1);
-            let spent = format!("a=a,i={},s=3,v={cycles},q=2", PlaneId::Face.image());
+            let spent = format!("a=a,i={},s=3,v={cycles},q=2", FACE);
             sent.extend_from_slice(format!("\x1b_G{spent}\x1b\\").as_bytes());
         }
     }
@@ -1389,7 +1155,7 @@ pub fn face_turned(motion: Motion, frames: usize) -> Vec<u8> {
 
 /// The bytes that give back the face's picture and the cells it stands on.
 pub fn face_back() -> Vec<u8> {
-    delete(PlaneId::Face)
+    format!("\x1b_Ga=d,d=I,i={FACE},q=2\x1b\\").into_bytes()
 }
 
 /// The two features a terminal is asked about a picture's frames and their turning: frames composed
@@ -1397,7 +1163,7 @@ pub fn face_back() -> Vec<u8> {
 pub fn frames_asked() -> Vec<u8> {
     let mut asked = Vec::new();
     for feature in ["e=f,c=1,X=1", "e=a"] {
-        let query = format!("a=q,i={},{feature}", PlaneId::Face.image());
+        let query = format!("a=q,i={},{feature}", FACE);
         asked.extend_from_slice(format!("\x1b_G{query}\x1b\\").as_bytes());
     }
     asked

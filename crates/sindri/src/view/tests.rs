@@ -1430,7 +1430,7 @@ fn a_frame_that_places_pictures_and_one_that_does_not_agree_on_the_shade_of_ever
             .placements()
             .iter()
             .find(|placement| placement.cells() == area)
-            .and_then(|placement| pictured.planes().image(placement.shade()))
+            .and_then(|placement| placement.pixels())
         else {
             panic!("the frame holds no plane over {band}");
         };
@@ -1459,7 +1459,7 @@ fn a_frame_that_places_pictures_and_one_that_does_not_agree_on_the_shade_of_ever
                 .unwrap_or_else(|| {
                     panic!("row {row} of {band} is claimed in no colour a pixel can hold")
                 });
-            let pixel = plane.pixels().get_pixel(
+            let pixel = plane.get_pixel(
                 u32::from(area.width / 2) * cell.width(),
                 u32::from(row) * cell.height() + cell.height() / 2,
             );
