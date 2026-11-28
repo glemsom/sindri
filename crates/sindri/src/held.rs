@@ -56,16 +56,36 @@ impl<K> Kept<K> {
 /// The cells a picture stands on and the pixels of it they show.
 type Stood = (Rect, Option<image::math::Rect>);
 
+#[derive(Clone)]
 struct Place<K> {
     kept: Kept<K>,
     id: u32,
-    pixels: Option<image::RgbaImage>,
-    told: Option<Stood>,
+    speech: Speech,
     now: Option<Stood>,
+}
+
+/// How the terminal is told of a picture: by the holder, as the pixels it sends until they are sent,
+/// or by the client itself, where the frame's own cells speak for it and the holder only keeps it.
+#[derive(Clone)]
+enum Speech {
+    Sent {
+        pixels: Option<image::RgbaImage>,
+        told: Option<Stood>,
+    },
+    Cells,
+}
+
+/// What a client brings a picture the holder is to keep: the pixels the terminal is sent as the
+/// image it holds, or the fact that the client tells the terminal of it in the frame's own cells.
+#[derive(Clone)]
+pub enum Told {
+    Pixels(image::RgbaImage),
+    Cells,
 }
 
 /// What a terminal keeps: the pictures it holds, sent once under an identity of their own and put
 /// on the cells they stand on with no pixel travelling, and the order one frame's bytes go in.
+#[derive(Clone)]
 pub struct Held<K> {
     places: Vec<Place<K>>,
     frame: Vec<u32>,
@@ -86,34 +106,46 @@ impl<K> Default for Held<K> {
 
 impl<K: Clone + PartialEq> Held<K> {
     /// Holds the picture at the size it is drawn for, sending its pixels only where the terminal
-    /// holds none for it: a picture the terminal already keeps is no image made again.
-    pub fn hold(&mut self, kept: &Kept<K>, make: impl FnOnce() -> Option<image::RgbaImage>) {
+    /// holds none for it: a picture the terminal already keeps is no image made again. `make` is
+    /// handed the identity it is held under, and answers what the terminal is told of it.
+    pub fn hold(&mut self, kept: &Kept<K>, make: impl FnOnce(u32) -> Option<Told>) {
         if self.places.iter().any(|place| place.kept == *kept) {
             return;
         }
-        let Some(pixels) = make() else {
+        let id = identity();
+        let Some(told) = make(id) else {
             return;
         };
         self.rastered += 1;
         self.places.push(Place {
             kept: kept.clone(),
-            id: identity(),
-            pixels: Some(pixels),
-            told: None,
+            id,
+            speech: match told {
+                Told::Pixels(pixels) => Speech::Sent {
+                    pixels: Some(pixels),
+                    told: None,
+                },
+                Told::Cells => Speech::Cells,
+            },
             now: None,
         });
     }
 
     /// Stands the picture on the cells the frame gives it, showing the window of its pixels they
-    /// are read through, or the whole of it.
-    pub fn place(&mut self, kept: &Kept<K>, cells: Rect, shows: Option<image::math::Rect>) {
-        let Some(place) = self.places.iter_mut().find(|place| place.kept == *kept) else {
-            return;
-        };
+    /// are read through, or the whole of it: answers the identity it stands under, which a client
+    /// that tells the terminal of its picture itself names in the frame's own cells.
+    pub fn place(
+        &mut self,
+        kept: &Kept<K>,
+        cells: Rect,
+        shows: Option<image::math::Rect>,
+    ) -> Option<u32> {
+        let place = self.places.iter_mut().find(|place| place.kept == *kept)?;
         place.now = Some((cells, shows));
         if !self.frame.contains(&place.id) {
             self.frame.push(place.id);
         }
+        Some(place.id)
     }
 
     /// The bytes that bring the terminal up to date for one pass, in the order it must apply
@@ -122,7 +154,10 @@ impl<K: Clone + PartialEq> Held<K> {
     pub fn pass(&mut self) -> Vec<u8> {
         let mut sent = Vec::new();
         for place in &self.places {
-            if place.now.is_none() && place.told.is_some() {
+            let Speech::Sent { told, .. } = &place.speech else {
+                continue;
+            };
+            if place.now.is_none() && told.is_some() {
                 sent.extend(given(place.id));
             }
         }
@@ -136,15 +171,18 @@ impl<K: Clone + PartialEq> Held<K> {
                 continue;
             };
             let window = stood.1.unwrap_or_else(|| place.kept.whole());
-            match place.pixels.take() {
+            let Speech::Sent { pixels, told } = &mut place.speech else {
+                continue;
+            };
+            match pixels.take() {
                 Some(pixels) => {
                     sent.extend(upload(id, stood.0, window, &pixels));
                     images += 1;
                 }
-                None if place.told != Some(stood) => sent.extend(placed(id, stood.0, window)),
+                None if *told != Some(stood) => sent.extend(placed(id, stood.0, window)),
                 None => {}
             }
-            place.told = Some(stood);
+            *told = Some(stood);
         }
         self.sent += images;
         sent
@@ -155,7 +193,7 @@ impl<K: Clone + PartialEq> Held<K> {
         self.frame.clear();
         std::mem::take(&mut self.places)
             .into_iter()
-            .filter(|place| place.told.is_some())
+            .filter(|place| matches!(place.speech, Speech::Sent { told: Some(_), .. }))
             .flat_map(|place| given(place.id))
             .collect()
     }

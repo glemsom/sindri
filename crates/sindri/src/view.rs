@@ -1487,7 +1487,7 @@ impl View {
                 place(self.capabilities.pictures_mut(), cell, row, area, y, buffer);
             }
         }
-        self.capabilities.pictures_mut().retain_shown();
+        self.capabilities.pictures_mut().pass();
         if reflowed || self.visible_band != Some(area) || self.visible != lines {
             self.cancel_selection();
         }
