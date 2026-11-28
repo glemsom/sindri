@@ -856,20 +856,26 @@ fn a_launch_blocked_on_the_wire_leaves_the_face_turning_and_a_settled_run_stops_
     );
 
     assert!(
-        drawn.wait_for(b"_Ga=a,i=2147483647,r=1,z=1000"),
-        "a launch with no run in flight leaves the face breathing at the slow gap: {:?}",
+        drawn.wait_for(b"_Ga=a,i="),
+        "a launch with no run in flight leaves the face breathing: {:?}",
+        drawn.text()
+    );
+    let face = face_held(&drawn.text());
+    assert!(
+        drawn.wait_for(format!("_Ga=a,i={face},r=1,z=1000").as_bytes()),
+        "at the slow gap: {:?}",
         drawn.text()
     );
 
     ask(&mut pty, &drawn, &wire);
     assert!(
-        drawn.wait_for(b"_Ga=a,i=2147483647,r=1,z=250"),
+        drawn.wait_for(format!("_Ga=a,i={face},r=1,z=250").as_bytes()),
         "a run in flight leaves the face turning at the quickened gap: {:?}",
         drawn.text()
     );
     let live = drawn.text();
     assert_eq!(
-        live.matches("_Ga=T,f=100,i=2147483647").count(),
+        live.matches(&format!("_Ga=T,f=100,i={face}")).count(),
         1,
         "and the face's picture is transmitted once, however many frames the run paints: {live:?}"
     );
@@ -877,7 +883,7 @@ fn a_launch_blocked_on_the_wire_leaves_the_face_turning_and_a_settled_run_stops_
     wire.release();
     answered(&drawn);
     assert!(
-        drawn.wait_for(b"_Ga=a,i=2147483647,s=1,c=1"),
+        drawn.wait_for(format!("_Ga=a,i={face},s=1,c=1").as_bytes()),
         "a settled run stops the loop and holds the root frame: {:?}",
         drawn.text()
     );
@@ -886,10 +892,23 @@ fn a_launch_blocked_on_the_wire_leaves_the_face_turning_and_a_settled_run_stops_
     assert_eq!(session.wait().code(), Some(0), "{:?}", drawn.text());
     let all = drawn.text();
     assert_eq!(
-        all.matches("_Ga=T,f=100,i=2147483647").count(),
+        all.matches(&format!("_Ga=T,f=100,i={face}")).count(),
         1,
         "and the whole launch sent the picture once: {all:?}"
     );
+}
+
+/// The identity the face's picture is held under, read off the loop the terminal is told to turn it
+/// in: the one identity a launch's frames allocate rather than choose.
+fn face_held(text: &str) -> String {
+    let at = text
+        .find("_Ga=a,i=")
+        .expect("the face is told the loop it turns in");
+    text[at + "_Ga=a,i=".len()..]
+        .split(',')
+        .next()
+        .expect("an identity on the loop of the face")
+        .to_owned()
 }
 
 fn notifications(bytes: &[u8]) -> usize {

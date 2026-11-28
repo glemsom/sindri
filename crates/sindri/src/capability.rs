@@ -1,10 +1,10 @@
 use sindri_core::config::Environment;
 
 use crate::graphics::CellSize;
+use crate::held;
 use crate::palette::Palette;
 use crate::picture;
 use crate::pictures::Pictures;
-use crate::plane;
 use crate::pointer;
 use crate::size;
 
@@ -29,7 +29,7 @@ impl Question {
         match self {
             Question::Cell => ASK_CELL.to_vec(),
             Question::Sizing => ASK_SIZING.to_vec(),
-            Question::Animation => plane::frames_asked(),
+            Question::Animation => held::frames_asked(),
         }
     }
 }

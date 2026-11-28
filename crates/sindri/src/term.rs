@@ -7,18 +7,17 @@ use std::time::Duration;
 
 use ratatui::backend::{Backend as RatatuiBackend, ClearType, CrosstermBackend, WindowSize};
 use ratatui::buffer::Cell;
-use ratatui::layout::{Position, Rect, Size};
+use ratatui::layout::{Position, Size};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::termios::{
     InputModes, OptionalActions, Termios, Winsize, tcgetattr, tcgetwinsize, tcsetattr,
 };
 use sindri::capability::{Asked, Question};
-use sindri::face::{self, Motion};
-use sindri::graphics::{CellSize, Footprint};
+use sindri::face;
+use sindri::graphics::CellSize;
 use sindri::held::{self, Held};
 use sindri::link::Links;
-use sindri::picture::Picture;
-use sindri::plane::{self, Placement, Shade};
+use sindri::plane::Placement;
 use sindri::size::{Laid, Sizes};
 use sindri::view::{Painted, View};
 
@@ -201,8 +200,7 @@ pub(crate) struct Backend<W: Write> {
     links: Links,
     sizes: Sizes,
     places: bool,
-    held: Held<Shade>,
-    faced: Animated,
+    held: Held,
     framed: bool,
 }
 
@@ -215,7 +213,6 @@ impl<W: Write> Backend<W> {
             sizes: Sizes::none(),
             places,
             held: Held::default(),
-            faced: Animated::default(),
             framed: false,
         }
     }
@@ -235,19 +232,14 @@ impl<W: Write> Backend<W> {
         holding(&mut self.screen, &mut self.writing).write_all(OPEN_FRAME)
     }
 
-    fn placements(&mut self, placements: &[Placement]) -> io::Result<()> {
+    fn pictures(&mut self, placements: &[Placement], face: Option<&face::Face>) -> io::Result<()> {
         for at in placements {
             at.stand(&mut self.held);
         }
-        let sent = self.held.pass();
-        if sent.is_empty() {
-            return Ok(());
+        if let Some(face) = face {
+            face.stand(&mut self.held);
         }
-        holding(&mut self.screen, &mut self.writing).tell(&sent)
-    }
-
-    fn face(&mut self, face: Option<&face::Face>) -> io::Result<()> {
-        let sent = self.faced.hand(face)?;
+        let sent = self.held.pass();
         if sent.is_empty() {
             return Ok(());
         }
@@ -296,111 +288,6 @@ impl<W: Write> Backend<W> {
             screen.write_all(&osc::link(""))?;
         }
         Ok(())
-    }
-}
-
-/// What the terminal holds of the face: what it was made from, where it stands, how many frames of
-/// it the terminal keeps, and the motion it was last handed.
-struct Facing {
-    made: Made,
-    area: Rect,
-    frames: usize,
-    motion: Motion,
-}
-
-/// The picture a face was made from: its source, the cells it takes and the cell it is drawn at, so
-/// a picture of the same source at another size is another face.
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct Made {
-    source: String,
-    cells: Footprint,
-    cell: CellSize,
-}
-
-impl Made {
-    fn of(picture: &Picture, cell: CellSize) -> Made {
-        Made {
-            source: picture.source().to_owned(),
-            cells: picture.cells(),
-            cell,
-        }
-    }
-}
-
-#[derive(Default)]
-struct Animated {
-    holding: Option<Facing>,
-}
-
-impl Animated {
-    /// The bytes the terminal needs to hold the face this frame asks for, and none at all where it
-    /// already holds it where the frame stands.
-    fn hand(&mut self, face: Option<&face::Face>) -> io::Result<Vec<u8>> {
-        let Some(face) = face else {
-            return Ok(self.take());
-        };
-        let made = Made::of(face.picture(), face.cell());
-        if self
-            .holding
-            .as_ref()
-            .is_some_and(|facing| facing.made == made)
-        {
-            return Ok(self.again(face));
-        }
-        let mut sent = self.take();
-        sent.extend(self.transmit(made, face)?);
-        Ok(sent)
-    }
-
-    /// The face the terminal already holds put where the frame stands now, and the loop its motion
-    /// asks for where the motion changed.
-    fn again(&mut self, face: &face::Face) -> Vec<u8> {
-        let Some(facing) = self.holding.as_mut() else {
-            return Vec::new();
-        };
-        let mut sent = Vec::new();
-        if facing.area != face.area() {
-            facing.area = face.area();
-            sent.extend(plane::face_placed(face.area()));
-        }
-        if facing.motion != face.motion() {
-            facing.motion = face.motion();
-            sent.extend(plane::face_turned(face.motion(), facing.frames));
-        }
-        sent
-    }
-
-    /// The face's picture sent under its own identity, the frames past it composed against the
-    /// root, and the loop the motion asks for read off the frames the terminal keeps.
-    fn transmit(&mut self, made: Made, face: &face::Face) -> io::Result<Vec<u8>> {
-        let root = face
-            .picture()
-            .rasterise(face.cell())
-            .ok_or_else(|| io::Error::other("the face's picture could not be made into pixels"))?;
-        let frames = face::frames(&root);
-        let at = face.area();
-        let wanted = match face.motion() {
-            Motion::Still => 1,
-            Motion::Turning(_) => frames.len(),
-        };
-        let (mut sent, kept) = plane::face_sent(at, &root, &frames[..wanted]);
-        sent.extend(plane::face_turned(face.motion(), kept));
-        self.holding = Some(Facing {
-            made,
-            area: at,
-            frames: kept,
-            motion: face.motion(),
-        });
-        Ok(sent)
-    }
-
-    /// The bytes that give back whatever image the terminal holds of the face, and none where it
-    /// holds none.
-    fn take(&mut self) -> Vec<u8> {
-        match self.holding.take() {
-            Some(_) => plane::face_back(),
-            None => Vec::new(),
-        }
     }
 }
 
@@ -473,8 +360,7 @@ impl<W: Write> RatatuiBackend for Backend<W> {
     }
 
     fn clear(&mut self) -> io::Result<()> {
-        let mut giving = self.faced.take();
-        giving.extend(self.held.forget());
+        let giving = self.held.forget();
         if !giving.is_empty() {
             holding(&mut self.screen, &mut self.writing).tell(&giving)?;
         }
@@ -536,8 +422,9 @@ pub(crate) fn paint<W: Write>(canvas: &mut CanvasOver<W>, view: &mut View) -> io
     let painted = view.paint(area, canvas.current_buffer_mut());
     canvas.backend_mut().links(painted.links());
     canvas.backend_mut().sizes(painted.sizes());
-    canvas.backend_mut().placements(painted.placements())?;
-    canvas.backend_mut().face(painted.face())?;
+    canvas
+        .backend_mut()
+        .pictures(painted.placements(), painted.face())?;
     let caret = painted.caret();
     canvas.draw(|frame| {
         if let Some(caret) = caret {

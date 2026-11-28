@@ -22,7 +22,7 @@ const CHUNK: usize = 4096 / 4 * 3;
 #[derive(Clone, Default)]
 pub struct Pictures {
     cell: Option<CellSize>,
-    held: Held<String>,
+    held: Held,
 }
 
 impl Pictures {
