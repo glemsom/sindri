@@ -111,6 +111,19 @@ pub fn glyph(
     });
 }
 
+/// A row the terminal speaks for itself: the first cell carries the sequence it reads the row by,
+/// and every cell after it is left to the terminal, so the frame writes none of them.
+pub fn spoken(buffer: &mut Buffer, row: Rect, sequence: &str) {
+    if let Some(cell) = buffer.cell_mut((row.x, row.y)) {
+        cell.set_symbol(sequence);
+    }
+    for x in row.x.saturating_add(1)..row.right() {
+        if let Some(cell) = buffer.cell_mut((x, row.y)) {
+            cell.set_skip(true);
+        }
+    }
+}
+
 pub fn claim(buffer: &mut Buffer, area: Rect, style: Style) {
     each(area, buffer, |cell| {
         cell.set_style(style);

@@ -6,6 +6,7 @@ use ratatui::layout::Rect;
 
 use crate::graphics::{CellSize, Footprint};
 use crate::held::{Held, Kept, Told};
+use crate::pen;
 use crate::picture::Picture;
 
 /// The glyph a terminal reads a picture out of, one cell of it at a time.
@@ -65,7 +66,12 @@ impl Pictures {
             return;
         }
         let cells = picture.cells();
-        let kept = Kept::of(picture.source().to_owned(), cells.cols(), cells.rows(), cell);
+        let kept = Kept::of(
+            picture.source().to_owned(),
+            cells.cols(),
+            cells.rows(),
+            cell,
+        );
         let mut said = String::new();
         self.held.hold(&kept, |id| {
             let pixels = picture.rasterise(cell)?;
@@ -126,14 +132,7 @@ fn place(id: u32, cells: Footprint, shown: Rect, sent: &str, buffer: &mut Buffer
             shown.width.saturating_sub(1),
             shown.height.saturating_sub(1),
         );
-        for x in 1..width {
-            if let Some(cell) = buffer.cell_mut((shown.x + x, shown.y + row)) {
-                cell.set_skip(true);
-            }
-        }
-        if let Some(cell) = buffer.cell_mut((shown.x, shown.y + row)) {
-            cell.set_symbol(&symbol);
-        }
+        pen::spoken(buffer, Rect::new(shown.x, shown.y + row, width, 1), &symbol);
     }
 }
 
