@@ -934,7 +934,7 @@ fn a_picture_in_the_workspace() -> (tempfile::TempDir, picture::Picture, Rect) {
 }
 
 #[test]
-fn a_cache_moved_to_another_cell_makes_the_picture_again_and_sends_it_again() {
+fn a_picture_drawn_at_another_cell_is_made_again_and_sent_again() {
     let moved_to = CellSize::new(20, 40);
     let (_root, measured, block) = a_picture_in_the_workspace();
     let mut pictures = Pictures::kitty(cell());
@@ -948,7 +948,7 @@ fn a_cache_moved_to_another_cell_makes_the_picture_again_and_sends_it_again() {
     assert_eq!(
         moved.cell(),
         Some(moved_to),
-        "the cache is measured at the cell the window moved to"
+        "the pictures are drawn at the cell the window moved to"
     );
     assert_eq!(
         moved.rastered(),
@@ -963,7 +963,7 @@ fn a_cache_moved_to_another_cell_makes_the_picture_again_and_sends_it_again() {
 }
 
 #[test]
-fn a_cache_moved_to_the_cell_it_already_is_makes_nothing_again_and_sends_nothing() {
+fn a_picture_drawn_at_the_cell_it_already_is_makes_nothing_again_and_sends_nothing() {
     let (_root, measured, block) = a_picture_in_the_workspace();
     let mut pictures = Pictures::kitty(cell());
     let mut first = Buffer::empty(Rect::new(0, 0, 60, 30));

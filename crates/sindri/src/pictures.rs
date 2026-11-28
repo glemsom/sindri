@@ -72,21 +72,20 @@ impl Pictures {
             cells.rows(),
             cell,
         );
-        let mut said = String::new();
+        let mut told = String::new();
         self.held.hold(&kept, |id| {
             let pixels = picture.rasterise(cell)?;
-            said = sent(id, &pixels);
+            told = sent(id, &pixels);
             Some(Told::Cells)
         });
         let Some(id) = self.held.place(&kept, shown, None) else {
             return;
         };
-        place(id, cells, shown, &said, buffer);
+        spell(id, cells, shown, &told, buffer);
     }
 
-    /// The frame's pass: a picture no row of this frame stood is the holder's to drop, and the
-    /// terminal is told nothing of it, because a picture the frame speaks in cells says where it
-    /// stands in the cells themselves.
+    /// The frame's pass: the holder drops every picture no row of this frame stood, and answers no
+    /// byte, because a picture the frame speaks in its own cells is told where it is drawn.
     pub fn pass(&mut self) {
         self.held.pass();
     }
@@ -102,10 +101,10 @@ impl std::fmt::Debug for Pictures {
     }
 }
 
-/// The picture as the terminal's own placeholders: the first cell of every row carries that row's
-/// glyphs and the moves that put them where they stand, and the transmission of the image rides on
-/// the first row the first time the frame stands the picture.
-fn place(id: u32, cells: Footprint, shown: Rect, sent: &str, buffer: &mut Buffer) {
+/// The picture spelled in the terminal's own placeholders: the first cell of every row carries that
+/// row's glyphs and the moves that put them where they stand, and the transmission of the image
+/// rides on the first row the first time the frame stands the picture.
+fn spell(id: u32, cells: Footprint, shown: Rect, sent: &str, buffer: &mut Buffer) {
     let [extra, red, green, blue] = id.to_be_bytes();
     let ink = format!("\x1b[38;2;{red};{green};{blue}m");
     let width = shown.width.min(cells.cols());
@@ -145,17 +144,17 @@ fn sent(id: u32, pixels: &image::RgbaImage) -> String {
         pixels.height()
     );
     let raw = pixels.as_raw();
-    let mut said = String::new();
+    let mut sent = String::new();
     for (index, chunk) in raw.chunks(CHUNK).enumerate() {
         let more = usize::from((index + 1) * CHUNK < raw.len());
         match index {
-            0 => said.push_str(&format!("\x1b_Gq=2,{head},m={more};")),
-            _ => said.push_str(&format!("\x1b_Gq=2,m={more};")),
+            0 => sent.push_str(&format!("\x1b_Gq=2,{head},m={more};")),
+            _ => sent.push_str(&format!("\x1b_Gq=2,m={more};")),
         }
-        said.push_str(&base64::engine::general_purpose::STANDARD.encode(chunk));
-        said.push_str("\x1b\\");
+        sent.push_str(&base64::engine::general_purpose::STANDARD.encode(chunk));
+        sent.push_str("\x1b\\");
     }
-    said
+    sent
 }
 
 /// The mark a placeholder carries the row and the column of its cell in, and the one it names the
