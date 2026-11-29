@@ -1742,16 +1742,34 @@ fn a_fence_of_no_language_carries_the_frames_own_guide_over_plain_words() {
 }
 
 #[test]
-fn a_language_no_syntax_definition_names_is_drawn_plain_and_says_nothing() {
-    let rows = markdown::rows("```frobnicate\nlet x = 1; # not rust\n```", 40);
+fn a_language_no_syntax_definition_names_wears_the_dim_ink_and_its_file_beside_it_the_same() {
+    let rows = markdown::rows(
+        "```frobnicate one/file.frob\nlet x = 1; # not rust\n```",
+        60,
+    );
+    assert_eq!(
+        rows[0].spans(),
+        [
+            (String::from("▏ "), Look::plain(Ink::Dim)),
+            (String::from("frobnicate"), Look::plain(Ink::Dim)),
+            (String::from(" "), Look::plain(Ink::Plain)),
+            (String::from("one/file.frob"), Look::plain(Ink::Dim)),
+            (String::from(" "), Look::plain(Ink::Plain)),
+            (hairline(33), Look::plain(Ink::Dim)),
+        ],
+        "a language nothing in this build parses claims no accent: the tag wears the frame's dim \
+         ink, and the file beside it the same, because the two are one row's words: {:?}",
+        rows[0].spans()
+    );
     assert_eq!(
         drawn(&rows),
         [
-            ruled_tag("frobnicate", 27),
+            ruled_tag("frobnicate one/file.frob", 33),
             String::from("▏ let x = 1; # not rust"),
-            block_rule(38),
+            block_rule(58),
         ],
-        "an unknown language is a tag, its lines, and the rules around them"
+        "an unknown language is a tag, its lines, and the rules around them, and the ink it wears \
+         claims no row of its own"
     );
     assert!(
         rows[1].spans()[1..]
@@ -1759,6 +1777,44 @@ fn a_language_no_syntax_definition_names_is_drawn_plain_and_says_nothing() {
             .all(|(_, look)| *look == Look::plain(Ink::Plain)),
         "not one word of it is highlighted, the bar aside: {:?}",
         rows[1].spans()
+    );
+}
+
+#[test]
+fn a_fence_nothing_parses_differs_from_a_parsed_one_in_its_tags_ink_alone() {
+    let told = markdown::rows("```rust\nlet x = 1;\n```", 40);
+    let untold = markdown::rows("```frobnicate\nlet x = 1;\n```", 40);
+
+    assert_eq!(
+        drawn(&untold)[1..],
+        drawn(&told)[1..],
+        "the rows under a tag are the words the model wrote and the rules around them, whatever \
+         ink the tag above them wears"
+    );
+    assert_ne!(
+        looks(&untold[0]),
+        looks(&told[0]),
+        "and the tag row is the only row that reads differently: {:?} against {:?}",
+        untold[0].spans(),
+        told[0].spans()
+    );
+}
+
+#[test]
+fn a_diffs_tag_wears_the_accent_a_parsed_language_wears() {
+    let rows = markdown::rows("```diff\n-gone\n+here\n```", 40);
+
+    assert_eq!(
+        rows[0].spans(),
+        [
+            (String::from("▏ "), Look::plain(Ink::Dim)),
+            (String::from("diff"), Look::new(Ink::Accent, Face::Faint)),
+            (String::from(" "), Look::plain(Ink::Plain)),
+            (hairline(33), Look::plain(Ink::Dim)),
+        ],
+        "a diff is told apart by the ink it gives its own rows, so its tag claims the accent the \
+         tag of a parsed language claims: {:?}",
+        rows[0].spans()
     );
 }
 
@@ -2168,6 +2224,19 @@ fn the_picture_a_mermaid_fence_draws_lands_on_the_row_its_tag_was_drawn_on() {
         Some(format!("▏ {}", hairline(58)).as_str()),
         "the block is still ruled shut under the room the picture takes: {:?}",
         drawn(&rows)
+    );
+}
+
+#[test]
+fn a_mermaid_fence_that_draws_keeps_the_accent_its_tag_wears_today() {
+    let drawing = Surface::of(None, CellSize::NOMINAL, true, false);
+    let rows = markdown::rows_on("```mermaid\nflowchart TD\n  A-->B\n```", 60, 0, &drawing);
+
+    assert!(
+        wears(&rows[0], "mermaid", Look::new(Ink::Accent, Face::Faint)),
+        "a diagram is told apart by the renderer that draws it, so its tag keeps the accent it \
+         wears today: {:?}",
+        rows[0].spans()
     );
 }
 
