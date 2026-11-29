@@ -302,10 +302,15 @@ _Avoid_: Layout, size, metrics, measurement
 **Fold**:
 An entry drawn as its head and one row counting the rows kept back, which the reader opens and folds
 again: a call's closed row (and one diagnostic when it failed), a result's body and a **Prompt**'s
-words under their heads, and the one row a settled **Exchange**'s work is drawn as. The head and the count are the same shape and the same words for every kind, and
-the count is a fact of the **Measure** the rows were last laid at — so a width change re-lays it and
-never leaves a count that lies. A fold the reader opened is theirs, held on the entry, and no reflow
-closes it.
+words under their heads, and the one row a settled **Exchange**'s work is drawn as. A fence of more
+than twelve rows folds the same way, to its first eight rows, one row counting the rows it keeps back
+and its last three; a fence still arriving is never folded, so a fence that was never folded has no
+fold to open. The head and the count are the same shape and the same words for every kind, and the
+count is a fact of the **Measure** the rows were last laid at — so a width change re-lays it and never
+leaves a count that lies. A fold the reader opened is theirs, held on the entry — a fence's by its own
+id, so two fences in one answer open and close apart — and no reflow closes it. Folding hides rows
+from the reader's eyes and never from the clipboard: a fence is copied whole whether it was opened or
+folded.
 _Avoid_: Collapse, truncate, expand (that one is the other half), summary, preview
 **Plane**:
 A band's surface drawn as one image placed under its cells, so it is drawn at the pixels

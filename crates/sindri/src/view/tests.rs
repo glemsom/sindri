@@ -3129,6 +3129,61 @@ fn one_key_opens_the_newest_settled_work_and_the_same_key_closes_it_again() {
     assert!(!holds(&closed, "test rows::a_row_of_output_1 ... ok"));
 }
 
+fn fenced_answer() -> Entry {
+    let code: Vec<String> = (1..=20)
+        .map(|at| format!("let line_{at} = {at};"))
+        .collect();
+    Entry::Assistant {
+        turn: 1,
+        text: SecretSet::default().redact(format!("```rust\n{}\n```", code.join("\n"))),
+    }
+}
+
+#[test]
+fn the_key_that_opens_a_fold_opens_the_folded_fence_the_mark_stands_on_and_closes_it_again() {
+    let mut view = View::of(
+        pointing(),
+        Facts::default().asked(),
+        Transcript::of(vec![fenced_answer()]),
+    );
+    let (folded, told) = painted_and_told(&mut view, 120, 40);
+    let count = row_holding(&folded, "rows kept back");
+    view.pointer(&told, Pointer::Press(Cell::new(count, 4)));
+    view.pointer(&told, Pointer::Drag(Cell::new(count, 30)));
+    view.pointer(&told, Pointer::Release(Cell::new(count, 30)));
+    let _ = painted_and_told(&mut view, 120, 40);
+
+    assert_eq!(
+        view.key(Key::Fold),
+        Outcome::Edited,
+        "the key that opens a fold opens the fence the mark stands on"
+    );
+    let (opened, told) = painted_and_told(&mut view, 120, 40);
+    assert!(
+        !holds(&opened, "rows kept back") && holds(&opened, "let line_20 = 20;"),
+        "the fence is drawn whole, its head and its count gone: {:?}",
+        frame_rows(&opened)
+    );
+
+    let line = row_holding(&opened, "let line_9 = 9;");
+    view.pointer(&told, Pointer::Press(Cell::new(line, 4)));
+    view.pointer(&told, Pointer::Drag(Cell::new(line, 30)));
+    view.pointer(&told, Pointer::Release(Cell::new(line, 30)));
+    let _ = painted_and_told(&mut view, 120, 40);
+
+    assert_eq!(
+        view.key(Key::Fold),
+        Outcome::Edited,
+        "and the same key closes it again"
+    );
+    let closed = painted(&mut view, 120, 40);
+    assert!(
+        holds(&closed, "rows kept back") && !holds(&closed, "let line_9 = 9;"),
+        "back to the head, the count of rows kept back and the tail: {:?}",
+        frame_rows(&closed)
+    );
+}
+
 #[test]
 fn a_fold_the_mark_opened_stays_open_through_a_scroll_and_a_resize_is_replaced_by_release_only_selection()
  {
