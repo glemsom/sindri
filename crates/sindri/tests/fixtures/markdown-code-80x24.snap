@@ -3,7 +3,7 @@ source: crates/sindri/tests/frame/mod.rs
 expression: self.text(name)
 ---
 markdown-code at 80x24
-00 |▏ rust                                                                          | dim:2 accent+faint:4 plain:74
+00 |▏ rust ───────────────────────────────────────────────────────────────────────  | dim:2 accent+faint:4 plain:1 dim:71 plain:2
 01 |▏ #[derive(Debug)]                                                              | dim:2 plain:2 mark:6 plain:70
 02 |▏ struct Fence {                                                                | dim:2 accent+bold:6 plain:1 err:5 plain:66
 03 |▏ │   tag: &'static str,                                                        | dim:3 plain:9 accent+bold:7 plain:1 accent+bold:3 plain:57
@@ -21,7 +21,7 @@ markdown-code at 80x24
 15 |▏ fn rust() -> Fence {                                                          | dim:2 accent+bold:2 plain:1 plain+bold:4 plain:71
 16 |▏ │   Fence::open("rust")                                                       | dim:3 plain:15 ok:6 plain:56
 17 |▏ }                                                                             | dim:2 plain:78
-18 |                                                                                | plain:80
+18 |▏ ────────────────────────────────────────────────────────────────────────────  | dim:78 plain:2
 19 |                                                                                | plain:80
 20 |                                                                                | plain:80
 21 |                                                                                | plain:80

@@ -1408,14 +1408,15 @@ fn a_code_block_keeps_its_bar_in_the_gutter() {
     assert_eq!(
         rows.iter().map(words).collect::<Vec<String>>(),
         [
-            "  The rule is one line:",
-            "",
-            "▏ rust",
-            "▏ fn main() {",
-            "▏ let x = 1;",
-            "▏ }",
-            "",
-            "  and back to prose.",
+            String::from("  The rule is one line:"),
+            String::new(),
+            format!("▏ rust {}", "─".repeat(33)),
+            String::from("▏ fn main() {"),
+            String::from("▏ let x = 1;"),
+            String::from("▏ }"),
+            format!("▏ {}", "─".repeat(38)),
+            String::new(),
+            String::from("  and back to prose."),
         ],
         "the bar of a block stands in the answer's gutter and never past it"
     );
@@ -1428,10 +1429,10 @@ fn a_code_block_keeps_its_bar_in_the_gutter() {
         );
     }
     assert_eq!(
-        words_column(&rows[7]),
+        words_column(&rows[8]),
         Some(2),
         "and the prose the fence closed under begins there too: {:?}",
-        rows[7]
+        rows[8]
     );
 }
 
@@ -1584,20 +1585,21 @@ fn a_fenced_block_is_guttered_by_its_language_and_the_prose_resumes_after_it() {
     assert_eq!(
         drawn,
         [
-            "  The closing fence is what ends a block:",
-            "",
-            "▏ rust",
-            "▏ fn main() {",
-            "▏ │   let  x = 1;",
-            "▏ }",
-            "",
-            "  and the prose goes on.",
+            String::from("  The closing fence is what ends a block:"),
+            String::new(),
+            format!("▏ rust {}", "─".repeat(53)),
+            String::from("▏ fn main() {"),
+            String::from("▏ │   let  x = 1;"),
+            String::from("▏ }"),
+            format!("▏ {}", "─".repeat(58)),
+            String::new(),
+            String::from("  and the prose goes on."),
         ],
         "the tag stands over the code, the code is the code it was written as behind a guide, \
          and the answer's own prose resumes after the closing fence"
     );
     assert_eq!(
-        inks(&rows[2]),
+        inks(&rows[2])[..2],
         [Ink::Dim, Ink::Accent],
         "the bar is the dim ink of a fact and the language tag the accent drawn faint: {:?}",
         rows[2]
@@ -1609,10 +1611,10 @@ fn a_fenced_block_is_guttered_by_its_language_and_the_prose_resumes_after_it() {
         rows[3]
     );
     assert_eq!(
-        inks(&rows[7]),
+        inks(&rows[8]),
         [Ink::Plain],
-        "and the prose after the fence is the answer's own ink again: {:?}",
-        rows[7]
+        "and the prose under the rule the fence is closed by is the answer's own ink again: {:?}",
+        rows[8]
     );
 }
 
@@ -1631,10 +1633,12 @@ fn a_fence_that_is_still_open_draws_the_rest_of_the_answer_as_code() {
     assert_eq!(
         drawn,
         [
-            "  Here is the rule:",
-            "",
-            "▏ a fence still open",
-            "▏ │   is a code block",
+            String::from("  Here is the rule:"),
+            String::new(),
+            format!("▏ {}", "─".repeat(38)),
+            String::from("▏ a fence still open"),
+            String::from("▏ │   is a code block"),
+            format!("▏ {}", "─".repeat(38)),
         ],
         "the tail is drawn as code rather than swallowed as prose"
     );
@@ -1745,15 +1749,21 @@ fn a_streaming_answer_adds_rows_and_a_fence_still_open_is_code() {
     assert_eq!(
         tail,
         [
-            "  open is a code block, never prose.",
-            "",
-            "▏ rust",
-            "▏ fn main() {"
+            String::from("  open is a code block, never prose."),
+            String::new(),
+            format!("▏ rust {}", "─".repeat(33)),
+            String::from("▏ fn main() {"),
+            format!("▏ {}", "─".repeat(38)),
         ],
         "the fence and its still-streaming contents are drawn as the block they opened"
     );
+    let line = more
+        .len()
+        .checked_sub(2)
+        .and_then(|at| more.get(at))
+        .expect("a row of the fence above the rule that closes it");
     assert_eq!(
-        inks(more.last().expect("a row under the fence"))[..2],
+        inks(line)[..2],
         [Ink::Dim, Ink::Accent],
         "and behind the bar a code block is set behind, not as prose"
     );
@@ -4977,15 +4987,16 @@ fn cells_of(frame: &frame::Frame) -> Vec<(char, Look)> {
     cells
 }
 
-/// The glyph a result's detail sets between its words: no mark, and named on no screen.
-const SEPARATOR: char = '·';
+/// The glyph a result's detail sets between its words and the hairline the frame rules a block
+/// with: neither is a mark, and neither is named on a screen.
+const UNMARKED: [char; 2] = ['·', '─'];
 
 #[test]
 fn the_marks_the_keys_screen_names_are_the_marks_the_band_draws_and_no_others() {
     let mut drawn: BTreeSet<(char, &str)> = BTreeSet::new();
     let mut note = |cells: Vec<(char, Look)>| {
         for (glyph, look) in cells {
-            if (!glyph.is_ascii() && glyph != SEPARATOR) || glyph == FAILED {
+            if (!glyph.is_ascii() && !UNMARKED.contains(&glyph)) || glyph == FAILED {
                 drawn.insert((glyph, look.ink().name()));
             }
         }
