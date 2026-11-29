@@ -28,6 +28,8 @@ const BOLD_PLAIN: Look = Look::plain(Ink::Plain).wearing(Faces::BOLD);
 
 const HAIRLINE: char = '─';
 
+pub(crate) const COPY: char = '\u{29c9}';
+
 pub(crate) const GUIDE: char = '│';
 
 // A fence still streaming would move the step, and every guide with it, as each line landed.
@@ -741,8 +743,9 @@ impl Room {
             return;
         }
         self.extend(" ", Look::plain(Ink::Plain));
-        let run = pen::filled(pen::columns(room), HAIRLINE);
+        let run = pen::filled(pen::columns(room.saturating_sub(1)), HAIRLINE);
         self.extend(&run, Look::plain(Ink::Dim));
+        self.extend(&COPY.to_string(), Look::plain(Ink::Dim));
     }
 
     fn draw_code_rule(&mut self) {

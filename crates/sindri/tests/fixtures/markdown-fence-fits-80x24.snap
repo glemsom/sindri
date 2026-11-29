@@ -3,7 +3,7 @@ source: crates/sindri/tests/frame/mod.rs
 expression: self.text(name)
 ---
 markdown-fence-fits at 80x24
-00 |▏ rust ───────────────────────────────────────────────────────────────────────  | dim:2 accent+faint:4 plain:1 dim:71 plain:2
+00 |▏ rust ──────────────────────────────────────────────────────────────────────⧉  | dim:2 accent+faint:4 plain:1 dim:71 plain:2
 01 |▏ let a_fence_line_that_fits = 1;                                               | dim:2 accent+bold:3 plain:26 muted:1 plain:48
 02 |▏ ────────────────────────────────────────────────────────────────────────────  | dim:78 plain:2
 03 |                                                                                | plain:80

@@ -37,7 +37,7 @@ transcript-scrolled at 120x40
 31 |  A row says the exit code and not the command, because the verdict is a  █                                             | plain:74 dim:1 plain:45
 32 |  fact the record holds and the command is a fact the row above it holds. █                                             | plain:74 dim:1 plain:45
 33 |                                                                          █                                             | plain:74 dim:1 plain:45
-34 |▏ rust ───────────────────────────────────────────────────────────────────    input     48.2k                           | dim:2 accent+faint:4 plain:1 dim:67 plain:4 dim:10 plain:32
+34 |▏ rust ──────────────────────────────────────────────────────────────────⧉    input     48.2k                           | dim:2 accent+faint:4 plain:1 dim:67 plain:4 dim:10 plain:32
 35 |▏ fn main() {                                                                 output    3.1k                            | dim:2 accent+bold:2 plain:1 plain+bold:4 plain:69 dim:10 plain:32
 36 |  prompt 4 / 6 · 4 rows back · End follows the run                            total     51.3k                           | plain:2 muted:12 dim:3 muted:11 dim:3 plain+bold:3 muted:16 plain:28 dim:10 plain:32
 37 |                                                                                                                        | plain:120

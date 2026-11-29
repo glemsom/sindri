@@ -3,7 +3,7 @@ source: crates/sindri/tests/frame/mod.rs
 expression: self.text(name)
 ---
 markdown-diff-quoted at 80x24
-00 |▏ ▏ diff ─────────────────────────────────────────────────────────────────────  | dim:4 accent+faint:4 plain:1 dim:69 plain:2
+00 |▏ ▏ diff ────────────────────────────────────────────────────────────────────⧉  | dim:4 accent+faint:4 plain:1 dim:69 plain:2
 01 |▏ ▏ --- a/crates/sindri/src/rows.rs                                             | dim:4 muted:31 plain:45
 02 |▏ ▏ +++ b/crates/sindri/src/rows.rs                                             | dim:4 muted:31 plain:45
 03 |▏ ▏ @@ -12,7 +12,9 @@ impl Row {                                                | dim:32 plain:48

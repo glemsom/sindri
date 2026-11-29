@@ -10,7 +10,7 @@ gutter at 120x40
 04 |│ the marker of a row stands in the gutter ahead of its words                                                           | dim:2 muted:59 plain:59
 05 |  Every row begins at one column:                                                                                       | plain:120
 06 |                                                                                                                        | plain:120
-07 |▏ rust ───────────────────────────────────────────────────────────────────────────────────────────────────────────────  | dim:2 accent+faint:4 plain:1 dim:111 plain:2
+07 |▏ rust ──────────────────────────────────────────────────────────────────────────────────────────────────────────────⧉  | dim:2 accent+faint:4 plain:1 dim:111 plain:2
 08 |▏ fn gutter() {                                                                                                         | dim:2 accent+bold:2 plain:1 plain+bold:6 plain:109
 09 |▏ │   let row = Row::of(spans);                                                                                         | dim:3 plain:3 accent+bold:3 plain:111
 10 |▏ }                                                                                                                     | dim:2 plain:118

@@ -3,7 +3,7 @@ source: crates/sindri/tests/frame/mod.rs
 expression: self.text(name)
 ---
 markdown-fence-named at 80x24
-00 |▏ rust crates/sindri/src/rows.rs ─────────────────────────────────────────────  | dim:2 accent+faint:4 plain:1 accent+faint:25 plain:1 dim:45 plain:2
+00 |▏ rust crates/sindri/src/rows.rs ────────────────────────────────────────────⧉  | dim:2 accent+faint:4 plain:1 accent+faint:25 plain:1 dim:45 plain:2
 01 |▏ let rows = markdown::rows(text, cols);                                        | dim:2 accent+bold:3 plain:75
 02 |▏ ────────────────────────────────────────────────────────────────────────────  | dim:78 plain:2
 03 |                                                                                | plain:80

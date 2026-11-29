@@ -126,3 +126,24 @@ fn the_mark_a_cut_row_wears_is_named_apart_from_the_one_a_running_call_wears() {
         "the count a fold keeps rows back in is named as it was"
     );
 }
+
+#[test]
+fn the_mark_a_fences_tag_row_ends_in_is_named_as_a_fence_copied_whole() {
+    let copy = marks()
+        .into_iter()
+        .find(|mark| mark.glyph() == markdown::COPY)
+        .unwrap_or_else(|| panic!("the marks table names {}: {:?}", markdown::COPY, marks()));
+
+    assert_eq!(
+        copy.ink(),
+        Ink::Dim,
+        "the copy mark is the frame's ruling ink, drawn where the hairline the tag row already \
+         carries ends"
+    );
+    assert_eq!(
+        copy.says(),
+        "a fence copied whole",
+        "and it is named in the frame's own words, so the reader learns before dragging a \
+         selection over forty rows that the fence can be taken in one"
+    );
+}

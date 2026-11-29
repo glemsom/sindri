@@ -107,7 +107,7 @@ fn block_rule(room: usize) -> String {
 }
 
 fn ruled_tag(words: &str, room: usize) -> String {
-    format!("▏ {words} {}", hairline(room))
+    format!("▏ {words} {}⧉", hairline(room.saturating_sub(1)))
 }
 
 fn ruled_row(rows: &[Row]) -> &Row {
@@ -1600,7 +1600,7 @@ fn a_guide_inside_a_quote_stands_behind_the_quotes_bar() {
     assert_eq!(
         drawn(&rows),
         [
-            format!("▏ ▏ rust {}", hairline(31)),
+            format!("▏ ▏ rust {}⧉", hairline(30)),
             String::from("▏ ▏ fn open() {"),
             String::from("▏ ▏ │   let x = 1;"),
             String::from("▏ ▏ }"),
@@ -1617,7 +1617,7 @@ fn a_guide_inside_an_item_stands_past_the_items_gutter() {
     assert_eq!(
         drawn(&rows),
         [
-            format!("▏ • rust {}", hairline(31)),
+            format!("▏ • rust {}⧉", hairline(30)),
             String::from("▏   fn open() {"),
             String::from("▏   │   let x = 1;"),
             String::from("▏   }"),
@@ -1636,7 +1636,7 @@ fn a_fence_that_interrupts_an_items_words_opens_on_the_row_under_them() {
         [
             String::from("• here is the line"),
             String::new(),
-            format!("▏   rust {}", hairline(31)),
+            format!("▏   rust {}⧉", hairline(30)),
             String::from("▏   let x = 1;"),
             format!("▏   {}", hairline(36)),
         ],
@@ -1911,7 +1911,7 @@ fn a_diff_inside_a_quote_keeps_the_quotes_bar_and_its_tint() {
     assert_eq!(
         drawn(&rows),
         [
-            format!("▏ ▏ diff {}", hairline(31)),
+            format!("▏ ▏ diff {}⧉", hairline(30)),
             String::from("▏ ▏ -gone"),
             String::from("▏ ▏ +here"),
             format!("▏ ▏ {}", hairline(36)),
@@ -1938,7 +1938,7 @@ fn a_diff_inside_an_item_keeps_the_items_gutter_and_its_tint() {
     assert_eq!(
         drawn(&rows),
         [
-            format!("▏ • diff {}", hairline(31)),
+            format!("▏ • diff {}⧉", hairline(30)),
             String::from("▏   -gone"),
             String::from("▏   +here"),
             format!("▏   {}", hairline(36)),
@@ -2021,7 +2021,7 @@ fn a_fences_tag_is_the_accent_drawn_faint_behind_a_dim_bar() {
             (String::from("▏ "), Look::plain(Ink::Dim)),
             (String::from("rust"), Look::new(Ink::Accent, Face::Faint)),
             (String::from(" "), Look::plain(Ink::Plain)),
-            (hairline(33), Look::plain(Ink::Dim)),
+            (format!("{}⧉", hairline(32)), Look::plain(Ink::Dim)),
         ],
         "the bar a fence stands behind is the dim ink of a fact, the tag over its code is the \
          accent drawn faint, and the rule that follows it is the frame's: {:?}",
@@ -2047,7 +2047,7 @@ fn a_fence_naming_a_file_draws_the_name_faint_beside_its_language() {
                 Look::plain(Ink::Accent).wearing(Faces::FAINT)
             ),
             (String::from(" "), Look::plain(Ink::Plain)),
-            (hairline(47), Look::plain(Ink::Dim)),
+            (format!("{}⧉", hairline(46)), Look::plain(Ink::Dim)),
         ],
         "the language stands on the tag row as it always did, one space of the band's own ink \
          and then the file the fence names in the same faint accent, the rule after them both: \
@@ -2078,7 +2078,7 @@ fn a_fence_naming_no_file_rules_the_rest_of_its_tag_row() {
                 Look::plain(Ink::Accent).wearing(Faces::FAINT)
             ),
             (String::from(" "), Look::plain(Ink::Plain)),
-            (hairline(33), Look::plain(Ink::Dim)),
+            (format!("{}⧉", hairline(32)), Look::plain(Ink::Dim)),
         ],
         "a fence that names no file is one word of info string and then the rule, with no name \
          between them: {:?}",
@@ -2108,7 +2108,7 @@ fn a_tagged_fence_opens_on_its_tag_and_a_hairline_out_to_the_bands_edge() {
                 Look::plain(Ink::Accent).wearing(Faces::FAINT)
             ),
             (String::from(" "), Look::plain(Ink::Plain)),
-            (hairline(33), Look::plain(Ink::Dim)),
+            (format!("{}⧉", hairline(32)), Look::plain(Ink::Dim)),
         ],
         "the tag of a fence is followed by one space of the band's own ink and a hairline in the \
          frame's ruling ink: {:?}",
@@ -2118,6 +2118,47 @@ fn a_tagged_fence_opens_on_its_tag_and_a_hairline_out_to_the_bands_edge() {
         rows[0].width(),
         40,
         "and the rule reaches the band's edge and no further: {:?}",
+        drawn(&rows)
+    );
+}
+
+#[test]
+fn a_fences_tag_row_ends_in_the_copy_mark_the_hairline_holds_room_for() {
+    let rows = markdown::rows("```rust\nfn main() {}\n```", 40);
+
+    assert_eq!(
+        rows[0].spans(),
+        [
+            (String::from("▏ "), Look::plain(Ink::Dim)),
+            (
+                String::from("rust"),
+                Look::plain(Ink::Accent).wearing(Faces::FAINT)
+            ),
+            (String::from(" "), Look::plain(Ink::Plain)),
+            (format!("{}⧉", hairline(32)), Look::plain(Ink::Dim)),
+        ],
+        "the rule a tag is followed by ends in the frame's dim copy mark, taking the last cell of \
+         the room the rule was drawn to: the reader learns a fence can be copied whole before \
+         dragging a selection over forty rows: {:?}",
+        rows[0].spans()
+    );
+    assert_eq!(
+        rows[0].width(),
+        40,
+        "and the mark stands inside the band's edge, claiming no column past the rule: {:?}",
+        drawn(&rows)
+    );
+}
+
+#[test]
+fn a_tag_row_the_name_fills_to_the_edge_carries_no_copy_mark() {
+    let file = "crates/sindri/src/provider/transport/hauling/the/whole/of/it.rs";
+    let rows = markdown::rows(&format!("```rust {file}\nfn main() {{}}\n```"), 40);
+
+    assert!(
+        !drawn(&rows)[0].contains('⧉'),
+        "a name the band cuts leaves the rule no room, so the mark it would end has none either: \
+         {:?}",
         drawn(&rows)
     );
 }

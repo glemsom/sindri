@@ -1410,7 +1410,7 @@ fn a_code_block_keeps_its_bar_in_the_gutter() {
         [
             String::from("  The rule is one line:"),
             String::new(),
-            format!("▏ rust {}", "─".repeat(33)),
+            format!("▏ rust {}⧉", "─".repeat(32)),
             String::from("▏ fn main() {"),
             String::from("▏ let x = 1;"),
             String::from("▏ }"),
@@ -1587,7 +1587,7 @@ fn a_fenced_block_is_guttered_by_its_language_and_the_prose_resumes_after_it() {
         [
             String::from("  The closing fence is what ends a block:"),
             String::new(),
-            format!("▏ rust {}", "─".repeat(53)),
+            format!("▏ rust {}⧉", "─".repeat(52)),
             String::from("▏ fn main() {"),
             String::from("▏ │   let  x = 1;"),
             String::from("▏ }"),
@@ -1616,6 +1616,32 @@ fn a_fenced_block_is_guttered_by_its_language_and_the_prose_resumes_after_it() {
         "and the prose under the rule the fence is closed by is the answer's own ink again: {:?}",
         rows[8]
     );
+}
+
+#[test]
+fn a_fence_copied_whole_is_its_source_and_no_row_of_its_chrome() {
+    let mut rows = Rows::new();
+    rows.push(answered(
+        "a fence under prose\n```rust\nfn main() {}\n```\n",
+    ));
+    rows.measure(Measure::new(60, Surface::none(), None));
+    rows.window(Scroll::Tail, 20);
+
+    let copied = rows
+        .source(0, 0)
+        .expect("the fence the answer holds is copied whole");
+
+    assert_eq!(
+        copied, "fn main() {}",
+        "a copy of a fence is the fence's own source, line for line"
+    );
+    for chrome in ['⧉', '─'] {
+        assert!(
+            !copied.contains(chrome),
+            "the mark and the hairline the tag row is ruled with are the block's chrome, and \
+             neither reaches the clipboard: {copied:?}"
+        );
+    }
 }
 
 #[test]
@@ -1751,7 +1777,7 @@ fn a_streaming_answer_adds_rows_and_a_fence_still_open_is_code() {
         [
             String::from("  open is a code block, never prose."),
             String::new(),
-            format!("▏ rust {}", "─".repeat(33)),
+            format!("▏ rust {}⧉", "─".repeat(32)),
             String::from("▏ fn main() {"),
             format!("▏ {}", "─".repeat(38)),
         ],
