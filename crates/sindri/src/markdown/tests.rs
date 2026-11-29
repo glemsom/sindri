@@ -1634,7 +1634,14 @@ fn a_table_that_interrupts_an_items_words_begins_on_a_row_of_its_own() {
 
     assert_eq!(
         drawn(&rows),
-        ["• here is the line", "", "  a │ b", "  ──┼──", "  1 │ 2"],
+        [
+            "• here is the line",
+            "",
+            "  a │ b",
+            "  ──┼──",
+            "  1 │ 2",
+            "  ──┴──"
+        ],
         "the item keeps its words and the table begins under them"
     );
 }
