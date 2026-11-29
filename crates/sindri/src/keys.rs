@@ -526,8 +526,11 @@ impl Stack {
             MEANING,
         );
         let mut rows = Vec::new();
-        for mode in modes {
-            rows.push(list::whole(mode.name(), Look::plain(Ink::Dim)));
+        for (at, mode) in modes.into_iter().enumerate() {
+            // The card is titled for the screen it opened on, so its top mode is not named twice.
+            if at > 0 {
+                rows.push(list::whole(mode.name(), Look::plain(Ink::Dim)));
+            }
             for binding in mode.table() {
                 rows.extend(column.hung(binding.name, binding.does));
             }

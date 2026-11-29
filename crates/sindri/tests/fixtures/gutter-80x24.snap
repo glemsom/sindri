@@ -10,15 +10,15 @@ gutter at 80x24
 04 |│ the marker of a row stands in the gutter ahead of its words                   | dim:2 muted:59 plain:19
 05 |  Every row begins at one column:                                               | plain:80
 06 |                                                                                | plain:80
-07 |▏ rust                                                                          | dim:2 accent+faint:4 plain:74
+07 |▏ rust ──────────────────────────────────────────────────────────────────────⧉  | dim:2 accent+faint:4 plain:1 dim:71 plain:2
 08 |▏ fn gutter() {                                                                 | dim:2 accent+bold:2 plain:1 plain+bold:6 plain:69
-09 |▏    │let row = Row::of(spans);                                                 | dim:2 plain:3 dim:1 accent+bold:3 plain:71
+09 |▏ │   let row = Row::of(spans);                                                 | dim:3 plain:3 accent+bold:3 plain:71
 10 |▏ }                                                                             | dim:2 plain:78
-11 |                                                                                | plain:80
-12 |  and the words follow the marker.                                              | plain:80
-13 |                                                                                | plain:80
-14 |  │ … bash running make check STAGES=rows                                       | dim:19 plain:61
-15 |                                                                                | plain:80
+11 |▏ ────────────────────────────────────────────────────────────────────────────  | dim:78 plain:2
+12 |                                                                                | plain:80
+13 |  and the words follow the marker.                                              | plain:80
+14 |                                                                                | plain:80
+15 |  │ … bash running make check STAGES=rows                                       | dim:19 plain:61
 16 |                                                                                | plain:80
 17 |                                                                                | plain:80
 18 |                                                                                | plain:80

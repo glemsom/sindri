@@ -55,11 +55,11 @@ const THOUGHT: &str = "│ ";
 const PENDING: char = '…';
 const CHECK: char = '✓';
 const CROSS: char = '✗';
-const KEPT: char = '⋯';
+pub(crate) const KEPT: char = '⋯';
 
 pub const FAILED: char = '!';
 
-const CUT: char = '…';
+pub(crate) const CUT: char = '▸';
 
 const RULE_INSET: &str = "  │ ";
 
@@ -95,7 +95,7 @@ impl Mark {
     }
 }
 
-pub fn marks() -> [Mark; 11] {
+pub fn marks() -> [Mark; 13] {
     [
         Mark::new(glyph_of(SPINE), SPINE_INK, "the spine a Prompt hangs on"),
         Mark::new(glyph_of(SIGIL), Ink::Plain, "the sigil a Prompt opens on"),
@@ -105,11 +105,13 @@ pub fn marks() -> [Mark; 11] {
             Ink::Dim,
             "the bar a fence or quote sets",
         ),
+        Mark::new(markdown::COPY, Ink::Dim, "a fence copied whole"),
         Mark::new(KEPT, Ink::Dim, "rows a Fold keeps back, as ⋯3"),
         Mark::new(CHECK, Ink::Ok, "a Call that settled well"),
         Mark::new(CROSS, Ink::Err, "a Call or a run that failed"),
         Mark::new(FAILED, Ink::Err, "every row of a failed Call"),
-        Mark::new(PENDING, Ink::Dim, "a running Call, or a cut word"),
+        Mark::new(CUT, Ink::Dim, "a row cut at the band's edge"),
+        Mark::new(PENDING, Ink::Dim, "a running Call"),
         Mark::new(pulse::FRAME, Ink::Accent, "a run still writing"),
         Mark::new(THUMB, Ink::Dim, "where the window stands"),
     ]
@@ -159,6 +161,7 @@ pub struct Row {
     sizes: Vec<Sized>,
     fence: Option<Fence>,
     source: Option<String>,
+    kept: Option<usize>,
     names: Option<usize>,
     band: Option<Band>,
 }
@@ -201,6 +204,7 @@ impl Row {
             sizes: Vec::new(),
             fence: None,
             source: None,
+            kept: None,
             names: None,
             band: None,
         }
@@ -228,6 +232,7 @@ impl Row {
             sizes: Vec::new(),
             fence: None,
             source: None,
+            kept: None,
             names: None,
             band: None,
         }
@@ -253,6 +258,15 @@ impl Row {
 
     pub fn fence(&self) -> Option<Fence> {
         self.fence
+    }
+
+    pub fn keeping(mut self, kept: usize) -> Row {
+        self.kept = Some(kept);
+        self
+    }
+
+    pub fn kept(&self) -> Option<usize> {
+        self.kept
     }
 
     pub fn sourced(mut self, source: impl Into<String>) -> Row {
@@ -319,6 +333,7 @@ impl Row {
             picture: self.picture,
             fence: self.fence,
             source: self.source,
+            kept: self.kept,
             names: self.names,
             band: self.band,
         }
@@ -512,7 +527,25 @@ pub fn layout(entry: &Entry, cols: u16) -> Vec<Row> {
 }
 
 pub fn layout_on(entry: &Entry, cols: u16, surface: &Surface, ground: Option<&Ground>) -> Vec<Row> {
-    laid(entry, cols, INDENT, surface, ground, Fold::Closed, None).0
+    laid(
+        entry,
+        cols,
+        INDENT,
+        surface,
+        ground,
+        Folding {
+            place: Fold::Closed,
+            open: &[],
+        },
+        None,
+    )
+    .0
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Folding<'a> {
+    place: Fold,
+    open: &'a [usize],
 }
 
 fn laid(
@@ -521,9 +554,10 @@ fn laid(
     gutter: &str,
     surface: &Surface,
     ground: Option<&Ground>,
-    fold: Fold,
+    folds: Folding<'_>,
     head: Option<&Head>,
 ) -> (Vec<Row>, Option<usize>) {
+    let fold = folds.place;
     let cols = cols.max(1);
     match entry {
         Entry::Turn { .. } | Entry::Stop { stop: Stop::Final } => (Vec::new(), None),
@@ -569,6 +603,7 @@ fn laid(
                 head,
                 surface,
                 markdown::Wholeness::Whole,
+                folds.open,
             ),
             None,
         ),
@@ -627,9 +662,17 @@ fn folded_prompt(mut words: Vec<Row>, cols: u16, fold: Fold) -> (Vec<Row>, Optio
     (words, Some(kept))
 }
 
-fn kept_back(kept: usize, cols: u16) -> Row {
+pub(crate) fn kept_back(kept: usize, room: u16) -> Row {
     let words = format!("{kept} rows kept back");
-    marked(&KEPT.to_string(), Ink::Dim, vec![(words, Ink::Dim)], cols)
+    let counted = vec![(words, Ink::Dim)];
+    match room > 2 {
+        true => Row::of([
+            (String::from(KEPT), Look::plain(Ink::Dim)),
+            (String::from(" "), Look::plain(Ink::Plain)),
+        ])
+        .followed_by(&fitted(counted, room - 2)),
+        false => fitted(counted, room),
+    }
 }
 
 #[derive(Debug, Default)]
@@ -785,9 +828,10 @@ fn answer_on(
     head: Option<&Head>,
     surface: &Surface,
     wholeness: markdown::Wholeness,
+    open: &[usize],
 ) -> Vec<Row> {
     let (head, reserve) = reserved(head, cols);
-    let mut rows = answer_rows(text, cols, reserve, surface, wholeness);
+    let mut rows = answer_rows(text, cols, reserve, surface, wholeness, open);
     if let Some(head) = head
         && let Some(first) = rows.first_mut()
     {
@@ -820,9 +864,10 @@ fn answer_rows(
     reserve: u16,
     surface: &Surface,
     wholeness: markdown::Wholeness,
+    open: &[usize],
 ) -> Vec<Row> {
     let (gutter, _) = margin(INDENT, cols);
-    markdown::rows_in(text, cols, reserve, gutter, surface, wholeness)
+    markdown::rows_in(text, cols, reserve, gutter, surface, wholeness, open)
 }
 
 fn head_row(head: &Head, cols: u16) -> Row {
@@ -1087,9 +1132,10 @@ fn answered(
     gutter: &str,
     surface: &Surface,
     ground: Option<&Ground>,
-    fold: Fold,
+    folds: Folding<'_>,
 ) -> (Vec<Row>, Option<usize>) {
     let cols = cols.max(1);
+    let fold = folds.place;
     let (
         Entry::Call {
             name, arguments, ..
@@ -1103,8 +1149,8 @@ fn answered(
         },
     ) = (call, result)
     else {
-        let (mut rows, _) = laid(call, cols, gutter, surface, ground, fold, None);
-        let (under, kept) = laid(result, cols, gutter, surface, ground, fold, None);
+        let (mut rows, _) = laid(call, cols, gutter, surface, ground, folds, None);
+        let (under, kept) = laid(result, cols, gutter, surface, ground, folds, None);
         rows.extend(under);
         return (rows, kept);
     };
@@ -1407,6 +1453,7 @@ struct Held {
     place: Place,
     fold: Fold,
     kept: Option<usize>,
+    open: Vec<usize>,
     walks: Vec<(usize, u16)>,
 }
 
@@ -1508,6 +1555,7 @@ impl Rows {
             place,
             fold: Fold::Closed,
             kept: None,
+            open: Vec::new(),
             walks: Vec::new(),
         });
     }
@@ -1605,6 +1653,7 @@ impl Rows {
                     place: Place::Alone,
                     fold: Fold::Closed,
                     kept: None,
+                    open: Vec::new(),
                     walks: Vec::new(),
                 };
                 match self.ended {
@@ -1674,9 +1723,14 @@ impl Rows {
             };
             let mut drawn = match said {
                 Said::Reasoning => thought(words, cols),
-                Said::Answer => {
-                    answer_rows(words, cols, reserve, surface, markdown::Wholeness::Arriving)
-                }
+                Said::Answer => answer_rows(
+                    words,
+                    cols,
+                    reserve,
+                    surface,
+                    markdown::Wholeness::Arriving,
+                    &[],
+                ),
             };
             if heads && let Some(row) = drawn.first().cloned() {
                 unmarked = Some(Unmarked {
@@ -1825,6 +1879,40 @@ impl Rows {
         }
     }
 
+    pub fn fence_at(&self, at: usize, row: u16) -> Option<usize> {
+        self.held
+            .get(at)?
+            .rows
+            .as_ref()?
+            .get(usize::from(row))?
+            .fence_id()
+    }
+
+    pub fn toggle_fence(&mut self, at: usize, fence: usize) -> bool {
+        let Some(held) = self.held.get(at) else {
+            return false;
+        };
+        if !matches!(held.what, What::Fact(_)) {
+            return false;
+        }
+        let open = held.open.contains(&fence);
+        if !open && !self.folds(at, fence) {
+            return false;
+        }
+        match open {
+            true => self.held[at].open.retain(|id| *id != fence),
+            false => self.held[at].open.push(fence),
+        }
+        self.held[at].rows = None;
+        true
+    }
+
+    fn folds(&mut self, at: usize, fence: usize) -> bool {
+        self.rows(at)
+            .iter()
+            .any(|row| row.line_of(fence) && row.kept().is_some())
+    }
+
     fn unlay(&mut self) {
         for held in &mut self.held {
             held.rows = None;
@@ -1853,6 +1941,10 @@ impl Rows {
         let surface = &self.measure.surface;
         let ground = self.measure.ground.as_ref();
         let held = &self.held[at];
+        let folds = Folding {
+            place: held.fold,
+            open: &held.open,
+        };
         if held.rows.is_none() {
             let laid = match (&held.what, held.result.as_ref()) {
                 _ if one => Some((vec![self.work_row(&work, cols)], None)),
@@ -1861,11 +1953,11 @@ impl Rows {
                         true => self.head.as_ref(),
                         false => None,
                     };
-                    Some(laid(entry, cols, gutter, surface, ground, held.fold, head))
+                    Some(laid(entry, cols, gutter, surface, ground, folds, head))
                 }
-                (What::Fact(call), Some(result)) => Some(answered(
-                    call, result, cols, gutter, surface, ground, held.fold,
-                )),
+                (What::Fact(call), Some(result)) => {
+                    Some(answered(call, result, cols, gutter, surface, ground, folds))
+                }
                 (What::Live { .. }, _) => None,
             };
             if let Some((mut rows, kept)) = laid {

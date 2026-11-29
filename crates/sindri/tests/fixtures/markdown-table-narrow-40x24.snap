@@ -16,7 +16,7 @@ markdown-table-narrow at 40x24
 10 |                   │ tag and            | plain:18 dim:3 plain:19
 11 |                   │ highlighted by     | plain:18 dim:3 plain:19
 12 |                   │ syntect            | plain:18 dim:3 plain:19
-13 |                                        | plain:40
+13 |  ─────────────────┴──────────────────  | plain:2 dim:36 plain:2
 14 |                                        | plain:40
 15 |                                        | plain:40
 16 |                                        | plain:40

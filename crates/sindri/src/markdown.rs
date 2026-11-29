@@ -10,7 +10,7 @@ use crate::link::Way;
 use crate::mermaid::{self, Fence};
 use crate::pen;
 use crate::picture::{self, Picture, Surface};
-use crate::rows::{Row, split_at};
+use crate::rows::{CUT, Row, kept_back, split_at};
 use crate::size::{self, Sized};
 
 const OPTIONS: Options = Options::ENABLE_TABLES
@@ -28,7 +28,18 @@ const BOLD_PLAIN: Look = Look::plain(Ink::Plain).wearing(Faces::BOLD);
 
 const HAIRLINE: char = '─';
 
+pub(crate) const COPY: char = '\u{29c9}';
+
 pub(crate) const GUIDE: char = '│';
+
+// A fence still streaming would move the step, and every guide with it, as each line landed.
+const GUIDED_EVERY: usize = 4;
+
+const FOLD_HEAD: usize = 8;
+
+const FOLD_TAIL: usize = 3;
+
+const FOLD_WHOLE: usize = 12;
 
 const SUPERSCRIPT: [char; 10] = ['⁰', '¹', '²', '³', '⁴', '⁵', '⁶', '⁷', '⁸', '⁹'];
 
@@ -54,7 +65,7 @@ pub fn rows_under(text: &str, cols: u16, reserve: u16) -> Vec<Row> {
 }
 
 pub fn rows_on(text: &str, cols: u16, reserve: u16, surface: &Surface) -> Vec<Row> {
-    rows_in(text, cols, reserve, "", surface, Wholeness::Whole)
+    rows_in(text, cols, reserve, "", surface, Wholeness::Whole, &[])
 }
 
 pub(crate) fn rows_in(
@@ -64,10 +75,12 @@ pub(crate) fn rows_in(
     gutter: &str,
     surface: &Surface,
     wholeness: Wholeness,
+    open: &[usize],
 ) -> Vec<Row> {
     let mut room = Room::new(cols.max(1), surface);
     room.reserve = usize::from(reserve);
     room.wholeness = wholeness;
+    room.open = open.to_vec();
     if !gutter.is_empty() {
         room.base = vec![(String::from(gutter), Look::plain(Ink::Plain))];
     }
@@ -224,7 +237,9 @@ struct Room {
     gathering: Option<Note>,
     wholeness: Wholeness,
     fence: Option<usize>,
-    opened: usize,
+    fold: Option<Foldable>,
+    next_fence: usize,
+    open: Vec<usize>,
     source: Option<String>,
     naming: Option<usize>,
 }
@@ -261,7 +276,9 @@ impl Room {
             gathering: None,
             wholeness: Wholeness::Whole,
             fence: None,
-            opened: 0,
+            fold: None,
+            next_fence: 0,
+            open: Vec::new(),
             source: None,
             naming: None,
         }
@@ -646,13 +663,17 @@ impl Room {
             let row = joined(&line, &widths, &table.aligns);
             self.guttered(row);
         }
-        let rule = header_rule(&widths);
+        let rule = table_rule(&widths, '┼');
         self.guttered(rule);
         for cells in table.body() {
             for line in lines_of(cells, &widths) {
                 let row = joined(&line, &widths, &table.aligns);
                 self.guttered(row);
             }
+        }
+        if !table.body().is_empty() {
+            let foot = table_rule(&widths, '┴');
+            self.guttered(foot);
         }
     }
 
@@ -685,22 +706,44 @@ impl Room {
     fn open_code(&mut self, kind: CodeBlockKind, span: &str) {
         self.open_block();
         self.lead.push((String::from(BAR), Look::plain(Ink::Dim)));
-        let tag = match kind {
-            CodeBlockKind::Fenced(tag) => tag.trim().to_owned(),
-            CodeBlockKind::Indented => String::new(),
+        let (tag, fenced) = match kind {
+            CodeBlockKind::Fenced(tag) => (tag.trim().to_owned(), true),
+            CodeBlockKind::Indented => (String::new(), false),
         };
         let info = info(&tag);
-        self.code = Some(Code::of(info.language));
-        if !tag.is_empty() {
-            self.place(info.language, FAINT_ACCENT, false);
-            self.draw_name(info.file);
-            self.naming = Some(self.opened);
-            self.flush();
+        let code = Code::of(info.language);
+        // No syntax definition in this build names mermaid: a surface that can draw is what tells
+        // its words apart, so its tag keeps the accent the frame gives a fence it understands.
+        let told_apart = code.told_apart() || info.language == "mermaid" && self.surface.draws();
+        let look = match told_apart {
+            true => FAINT_ACCENT,
+            false => Look::plain(Ink::Dim),
+        };
+        self.code = Some(code);
+        match tag.is_empty() {
+            true => self.open_code_rule(),
+            false => {
+                self.place(info.language, look, false);
+                self.draw_name(info.file, look);
+                self.rule_to_the_edge();
+                self.naming = Some(self.next_fence);
+                self.flush();
+            }
         }
-        self.fence = Some(self.opened);
-        self.opened = self.opened.saturating_add(1);
+        let fence = self.next_fence;
+        self.fence = Some(fence);
+        self.next_fence = self.next_fence.saturating_add(1);
+        let arrived = match fenced {
+            true => closed(span),
+            false => self.wholeness == Wholeness::Whole,
+        };
+        self.fold = Some(Foldable {
+            fence,
+            at: self.rows.len(),
+            closed: arrived,
+        });
         if info.language == "mermaid" {
-            let fence = match closed(span) {
+            let fence = match arrived {
                 true => Fence::Closed,
                 false => Fence::Streaming,
             };
@@ -716,36 +759,107 @@ impl Room {
         }
     }
 
-    fn draw_name(&mut self, file: &str) {
+    fn rule_to_the_edge(&mut self) {
+        let room = self.room().saturating_sub(self.used).saturating_sub(1);
+        if room == 0 {
+            return;
+        }
+        self.extend(" ", Look::plain(Ink::Plain));
+        let run = pen::filled(pen::columns(room.saturating_sub(1)), HAIRLINE);
+        self.extend(&run, Look::plain(Ink::Dim));
+        self.extend(&COPY.to_string(), Look::plain(Ink::Dim));
+    }
+
+    fn close_code_rule(&mut self) {
+        let mut spans = self.gutter();
+        let run = pen::filled(pen::columns(self.room_cells()), HAIRLINE);
+        spans.push((run, Look::plain(Ink::Dim)));
+        self.first = false;
+        self.push(Row::of(spans));
+    }
+
+    fn open_code_rule(&mut self) {
+        let mut spans = self.gutter();
+        let run = pen::filled(pen::columns(self.room_cells().saturating_sub(1)), HAIRLINE);
+        spans.push((format!("{run}{COPY}"), Look::plain(Ink::Dim)));
+        self.first = false;
+        self.push(Row::of(spans));
+    }
+
+    fn draw_name(&mut self, file: &str, look: Look) {
         let room = self.room().saturating_sub(self.used).saturating_sub(1);
         if file.is_empty() || room == 0 {
             return;
         }
         let (kept, _) = split_at(file, room);
         self.extend(" ", Look::plain(Ink::Plain));
-        self.extend(&kept, FAINT_ACCENT);
+        self.extend(&kept, look);
     }
 
     fn close_code(&mut self) {
         self.fence = None;
         self.flush_if_written();
         self.code = None;
-        if let Some(mermaid) = self.mermaid.take() {
-            match mermaid::block(&mermaid.source, mermaid.fence) {
-                mermaid::Block::Refused { caption } => self.caption(&caption),
-                mermaid::Block::Picture(diagram) if self.surface.draws() => {
-                    match self
-                        .pictured_on()
-                        .drawing(diagram.source(), diagram.picture().clone())
-                    {
-                        Ok(measured) => self.pictured(mermaid.at, &measured),
-                        Err(refusal) => self.caption(&refusal.message()),
-                    }
-                }
-                _ => {}
-            }
+        // The picture pads its rows from the fence's tag row down, so a fold over it would cut
+        // away the rows the diagram is drawn on.
+        let (drew, reason) = self.settle_mermaid();
+        if !drew {
+            self.fold_code();
+        }
+        self.close_code_rule();
+        if let Some(reason) = reason {
+            self.caption(&reason);
         }
         self.lead.pop();
+    }
+
+    fn fold_code(&mut self) {
+        let Some(fold) = self.fold.take() else {
+            return;
+        };
+        let kept = self.rows.len().saturating_sub(fold.at);
+        if !fold.closed || kept <= FOLD_WHOLE || self.open.contains(&fold.fence) {
+            return;
+        }
+        let tail = self.rows.split_off(self.rows.len() - FOLD_TAIL);
+        let hid = self.rows.split_off(fold.at + FOLD_HEAD);
+        let hides = hid.len();
+        let source = hid
+            .iter()
+            .filter_map(Row::source)
+            .collect::<Vec<&str>>()
+            .join("\n");
+        let room = self.room_cells().saturating_sub(self.columns());
+        let room = u16::try_from(room).unwrap_or(u16::MAX);
+        let marker = Row::of(self.gutter())
+            .followed_by(&kept_back(hides, room))
+            .fenced(fold.fence, pen::columns(self.columns()))
+            .keeping(hides)
+            .sourced(source);
+        self.push(marker);
+        self.rows.extend(tail);
+    }
+
+    fn settle_mermaid(&mut self) -> (bool, Option<String>) {
+        let Some(mermaid) = self.mermaid.take() else {
+            return (false, None);
+        };
+        match mermaid::block(&mermaid.source, mermaid.fence) {
+            mermaid::Block::Refused { caption } => (false, Some(caption)),
+            mermaid::Block::Picture(diagram) if self.surface.draws() => {
+                match self
+                    .pictured_on()
+                    .drawing(diagram.source(), diagram.picture().clone())
+                {
+                    Ok(measured) => {
+                        self.pictured(mermaid.at, &measured);
+                        (true, None)
+                    }
+                    Err(refusal) => (false, Some(refusal.message())),
+                }
+            }
+            _ => (false, None),
+        }
     }
 
     fn pictured(&mut self, at: usize, picture: &Picture) {
@@ -787,7 +901,7 @@ impl Room {
             true => kept,
             false => {
                 let (kept, _) = split_at(name, self.room_cells().saturating_sub(1));
-                format!("{kept}…")
+                format!("{kept}{CUT}")
             }
         };
         let mut spans = self.gutter();
@@ -867,6 +981,7 @@ impl Room {
     }
 
     fn open_block(&mut self) {
+        self.flush_if_written();
         self.faces.clear();
         self.gap();
     }
@@ -1062,7 +1177,7 @@ impl Room {
 
     fn definitions(&mut self) -> Vec<Row> {
         let mut laid = Vec::new();
-        let mut opened = self.opened;
+        let mut next_fence = self.next_fence;
         for (at, name) in self.refs.iter().enumerate() {
             let Some(note) = self.notes.iter().find(|note| note.name == *name) else {
                 continue;
@@ -1074,7 +1189,7 @@ impl Room {
             let mut room = Room::new(self.wide, &self.surface);
             room.base.clone_from(&self.base);
             room.refs.clone_from(&self.refs);
-            room.opened = opened;
+            room.next_fence = next_fence;
             room.marks.push(Mark {
                 text: format!("{} ", superscript(number)),
                 ink: Ink::Dim,
@@ -1087,10 +1202,10 @@ impl Room {
                 let gutter = room.gutter();
                 room.push(Row::of(gutter));
             }
-            opened = room.opened;
+            next_fence = room.next_fence;
             laid.extend(room.rows);
         }
-        self.opened = opened;
+        self.next_fence = next_fence;
         laid
     }
 }
@@ -1107,6 +1222,12 @@ struct Mermaid {
     at: usize,
 }
 
+struct Foldable {
+    fence: usize,
+    at: usize,
+    closed: bool,
+}
+
 /// Whether the closing line of a fenced block has arrived, read off the span the parser
 /// handed over: the parse closes the block at the end of whatever text it was given, so a
 /// fence still streaming and one that closed arrive as the same two events.
@@ -1120,10 +1241,20 @@ fn closed(span: &str) -> bool {
     let Some((marker, width, _)) = fence_line(open) else {
         return false;
     };
-    match fence_line(close) {
+    match fence_line(bare(close)) {
         Some((last, run, tail)) => last == marker && run >= width && tail.trim().is_empty(),
         None => false,
     }
+}
+
+/// The line with the quote markers and the indent a block's container puts before it taken away:
+/// a fence's closing line arrives carrying them and its opening line never does.
+fn bare(line: &str) -> &str {
+    let mut rest = line.trim_start_matches(' ');
+    while let Some(after) = rest.strip_prefix('>') {
+        rest = after.trim_start_matches(' ');
+    }
+    rest
 }
 
 /// Whether the blank line that ends a definition's block has arrived, read off the span the parser
@@ -1200,6 +1331,10 @@ impl Code {
             parse,
             diff: language == "diff",
         }
+    }
+
+    fn told_apart(&self) -> bool {
+        self.parse.is_some() || self.diff
     }
 
     fn highlight(&mut self, text: &str) -> Vec<CodeLine> {
@@ -1284,33 +1419,33 @@ struct Info<'a> {
 
 fn guided(runs: Vec<(String, Look)>) -> Vec<(String, Look)> {
     let mut lead = 0;
-    let mut last = None;
-    for (at, (text, _)) in runs.iter().enumerate() {
+    for (text, _) in &runs {
         let spaces = leading(text);
-        if spaces > 0 {
-            lead += spaces;
-            last = Some((at, spaces));
-        }
+        lead += spaces;
         if spaces < text.len() {
             break;
         }
     }
-    let Some((at, spaces)) = last.filter(|_| lead >= 2) else {
+    if lead < 2 {
         return runs;
-    };
+    }
     let mut laid = Vec::with_capacity(runs.len() + 2);
-    for (index, (text, look)) in runs.into_iter().enumerate() {
-        if index != at {
-            laid.push((text, look));
-            continue;
+    let mut at = 0;
+    for (text, look) in runs {
+        let mut kept = String::new();
+        for glyph in text.chars() {
+            if at < lead && at % GUIDED_EVERY == 0 {
+                if !kept.is_empty() {
+                    laid.push((std::mem::take(&mut kept), look));
+                }
+                laid.push((GUIDE.to_string(), Look::plain(Ink::Dim)));
+            } else {
+                kept.push(glyph);
+            }
+            at += 1;
         }
-        let (before, after) = (&text[..spaces - 1], &text[spaces..]);
-        if !before.is_empty() {
-            laid.push((String::from(before), look));
-        }
-        laid.push((GUIDE.to_string(), Look::plain(Ink::Dim)));
-        if !after.is_empty() {
-            laid.push((String::from(after), look));
+        if !kept.is_empty() {
+            laid.push((kept, look));
         }
     }
     laid
@@ -1531,11 +1666,13 @@ fn blanks(cells: usize) -> Row {
     Row::of([(pen::blank(pen::columns(cells)), Look::plain(Ink::Plain))])
 }
 
-fn header_rule(widths: &[usize]) -> Row {
+fn table_rule(widths: &[usize], joint: char) -> Row {
     let mut text = String::new();
     for (at, width) in widths.iter().enumerate() {
         if at > 0 {
-            text.push_str("─┼─");
+            text.push('─');
+            text.push(joint);
+            text.push('─');
         }
         text.push_str(&pen::filled(pen::columns(*width), '─'));
     }

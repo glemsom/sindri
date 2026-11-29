@@ -652,13 +652,29 @@ impl View {
 
     fn fold(&mut self) -> Outcome {
         if let Some(entry) = self.covered(self.drawn.span())
-            && self.rows.toggle_result(entry)
+            && (self.rows.toggle_result(entry) || self.toggle_fence(entry))
         {
             return Outcome::Edited;
         }
         match self.rows.toggle_newest() {
             true => Outcome::Edited,
             false => Outcome::Unchanged,
+        }
+    }
+
+    fn toggle_fence(&mut self, entry: usize) -> bool {
+        let Some(rows) = self.drawn.rows_of(entry..entry + 1) else {
+            return false;
+        };
+        let Some(first) = self.drawn.span().rows().first() else {
+            return false;
+        };
+        let Some(row) = first.row().checked_sub(rows.start) else {
+            return false;
+        };
+        match self.rows.fence_at(entry, row) {
+            Some(fence) => self.rows.toggle_fence(entry, fence),
+            None => false,
         }
     }
 

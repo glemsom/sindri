@@ -2854,7 +2854,7 @@ fn a_drag_over_a_fenced_row_copies_its_words_and_neither_its_bar_nor_its_indent_
 
     assert_eq!(
         frame.row(at).trim_end(),
-        "▏    │let answer = 1;",
+        "▏ │   let answer = 1;",
         "the row draws the block's bar in the answer's gutter and the guide its indentation is \
          read by"
     );
@@ -2866,12 +2866,30 @@ fn a_drag_over_a_fenced_row_copies_its_words_and_neither_its_bar_nor_its_indent_
 }
 
 #[test]
+fn a_drag_over_a_line_indented_eight_columns_copies_it_with_neither_guide() {
+    let mut view = asking_answer("```rust\nfn main() {\n        let answer = 1;\n}\n```");
+    let (frame, text) = copied_over(&mut view, 60, 24, "let answer");
+    let (at, _) = frame.drawn_at("let answer");
+
+    assert_eq!(
+        frame.row(at).trim_end(),
+        "▏ │   │   let answer = 1;",
+        "a guide stands in every fourth leading column, so eight columns are drawn as two"
+    );
+    assert_eq!(
+        text, "        let answer = 1;",
+        "and both guides stand in the indentation the source was written with, so a drag over \
+         the row hands the clipboard the columns the model wrote and no guide of the frame's"
+    );
+}
+
+#[test]
 fn a_drag_over_a_row_the_band_cut_copies_every_word_it_draws_and_no_cut_mark() {
     let mut view = asking_answer(LONG_FENCE);
     let (frame, text) = copied_over(&mut view, 40, 24, "let a_fence_line");
 
     assert!(
-        frame.rows().iter().any(|row| row.ends_with('…')),
+        frame.rows().iter().any(|row| row.ends_with('▸')),
         "a fence line wider than the band ends on the mark that says it was cut: {:?}",
         frame.rows()
     );
@@ -2881,7 +2899,7 @@ fn a_drag_over_a_row_the_band_cut_copies_every_word_it_draws_and_no_cut_mark() {
          band's own among them"
     );
     assert!(
-        !text.contains('…'),
+        !text.contains('▸'),
         "the mark is the band's, so it never reaches the clipboard: {text:?}"
     );
 }
@@ -2894,7 +2912,7 @@ fn a_drag_over_a_row_drawn_in_a_narrow_band_copies_only_the_words_the_band_holds
     let (at, _) = frame.drawn_at("let answer");
     assert_eq!(
         frame.row(at).trim_end(),
-        "▏    │let answer = …",
+        "▏ │   let answer = ▸",
         "twenty columns cut the line the model wrote at the last one they hold"
     );
     assert_eq!(

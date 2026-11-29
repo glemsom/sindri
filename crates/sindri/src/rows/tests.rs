@@ -88,3 +88,62 @@ fn the_facts_a_tally_states_are_joined_by_the_gap_the_rail_states_its_own_with()
         "and the bill's two figures are parted by the same gap"
     );
 }
+
+#[test]
+fn the_mark_a_cut_row_wears_is_named_apart_from_the_one_a_running_call_wears() {
+    let named = |glyph: char| {
+        marks()
+            .into_iter()
+            .find(|mark| mark.glyph() == glyph)
+            .unwrap_or_else(|| panic!("the marks table names {glyph}: {:?}", marks()))
+    };
+
+    let cut = named(CUT);
+    assert_eq!(cut.ink(), Ink::Dim, "a cut is the frame's ruling ink");
+    assert!(
+        cut.says().contains("cut") && !cut.says().contains("running"),
+        "the words for the mark a cut row wears say what a cut is, and never a call still \
+         writing: {}",
+        cut.says()
+    );
+
+    let pending = named(PENDING);
+    assert_eq!(pending.ink(), Ink::Dim, "a running call is dim as it was");
+    assert!(
+        pending.says().contains("running") && !pending.says().contains("cut"),
+        "the mark a running call wears says a call is running and nothing of a cut: {}",
+        pending.says()
+    );
+    assert_ne!(
+        cut.glyph(),
+        pending.glyph(),
+        "the two are drawn in different glyphs, so no row is read for the other"
+    );
+
+    assert_eq!(
+        named(KEPT).says(),
+        "rows a Fold keeps back, as ⋯3",
+        "the count a fold keeps rows back in is named as it was"
+    );
+}
+
+#[test]
+fn the_mark_a_fences_tag_row_ends_in_is_named_as_a_fence_copied_whole() {
+    let copy = marks()
+        .into_iter()
+        .find(|mark| mark.glyph() == markdown::COPY)
+        .unwrap_or_else(|| panic!("the marks table names {}: {:?}", markdown::COPY, marks()));
+
+    assert_eq!(
+        copy.ink(),
+        Ink::Dim,
+        "the copy mark is the frame's ruling ink, drawn where the hairline the tag row already \
+         carries ends"
+    );
+    assert_eq!(
+        copy.says(),
+        "a fence copied whole",
+        "and it is named in the frame's own words, so the reader learns before dragging a \
+         selection over forty rows that the fence can be taken in one"
+    );
+}

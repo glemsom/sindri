@@ -11,9 +11,9 @@ markdown-emphasis at 80x24
 05 |                                                                                | plain:80
 06 |▏ a quote keeps its ink and its gutter, even here                               | dim:2 plain:38 plain+italic:4 plain:1 plain+italic:4 plain:31
 07 |                                                                                | plain:80
-08 |▏ **bold** and *italic* stay glyphs in a fence                                  | dim:2 plain:78
-09 |                                                                                | plain:80
-10 |                                                                                | plain:80
+08 |▏ ───────────────────────────────────────────────────────────────────────────⧉  | dim:78 plain:2
+09 |▏ **bold** and *italic* stay glyphs in a fence                                  | dim:2 plain:78
+10 |▏ ────────────────────────────────────────────────────────────────────────────  | dim:78 plain:2
 11 |                                                                                | plain:80
 12 |                                                                                | plain:80
 13 |                                                                                | plain:80

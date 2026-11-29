@@ -4,26 +4,26 @@ expression: self.text(name)
 ---
 card at 40x24
 00 |── ? keys ──────────────────────────────| accent+faint:40
-01 |  keys                                  | plain:2 dim:4 plain:34
-02 |  Esc                  close this       | plain:2 plain+bold:21 muted:10 plain:7
-03 |                       screen           | plain:2 plain+bold:21 muted:6 plain:11
-04 |  ?                    close this       | plain:2 plain+bold:21 muted:10 plain:7
-05 |                       screen           | plain:2 plain+bold:21 muted:6 plain:11
-06 |  composer                              | plain:2 dim:8 plain:30
-07 |  Shift+Tab            the marked       | plain:2 plain+bold:21 muted:10 plain:7
-08 |                       commands row     | plain:2 plain+bold:21 muted:12 plain:5
-09 |                       back             | plain:2 plain+bold:21 muted:4 plain:13
-10 |  Tab                  complete the     | plain:2 plain+bold:21 muted:12 plain:5
-11 |                       marked commands  | plain:2 plain+bold:21 muted:15 plain:2
-12 |                       row into the     | plain:2 plain+bold:21 muted:12 plain:5
-13 |                       draft            | plain:2 plain+bold:21 muted:5 plain:12
-14 |  ?                    the keys, while  | plain:2 plain+bold:21 muted:15 plain:2
-15 |                       the draft is     | plain:2 plain+bold:21 muted:12 plain:5
-16 |                       empty            | plain:2 plain+bold:21 muted:5 plain:12
-17 |  @                    the files of     | plain:2 plain+bold:21 muted:12 plain:5
-18 |                       the workspace,   | plain:2 plain+bold:21 muted:14 plain:3
-19 |                       while it starts  | plain:2 plain+bold:21 muted:15 plain:2
-20 |                       a word           | plain:2 plain+bold:21 muted:6 plain:11
-21 |  Enter                send the prompt  | plain:2 plain+bold:21 muted:15 plain:2
-22 |  Esc                  close the        | plain:2 plain+bold:21 muted:9 plain:8
-23 |  ⋯ 61 rows kept back                   | plain:2 dim:19 plain:19
+01 |  Esc                  close this       | plain:2 plain+bold:21 muted:10 plain:7
+02 |                       screen           | plain:2 plain+bold:21 muted:6 plain:11
+03 |  ?                    close this       | plain:2 plain+bold:21 muted:10 plain:7
+04 |                       screen           | plain:2 plain+bold:21 muted:6 plain:11
+05 |  composer                              | plain:2 dim:8 plain:30
+06 |  Shift+Tab            the marked       | plain:2 plain+bold:21 muted:10 plain:7
+07 |                       commands row     | plain:2 plain+bold:21 muted:12 plain:5
+08 |                       back             | plain:2 plain+bold:21 muted:4 plain:13
+09 |  Tab                  complete the     | plain:2 plain+bold:21 muted:12 plain:5
+10 |                       marked commands  | plain:2 plain+bold:21 muted:15 plain:2
+11 |                       row into the     | plain:2 plain+bold:21 muted:12 plain:5
+12 |                       draft            | plain:2 plain+bold:21 muted:5 plain:12
+13 |  ?                    the keys, while  | plain:2 plain+bold:21 muted:15 plain:2
+14 |                       the draft is     | plain:2 plain+bold:21 muted:12 plain:5
+15 |                       empty            | plain:2 plain+bold:21 muted:5 plain:12
+16 |  @                    the files of     | plain:2 plain+bold:21 muted:12 plain:5
+17 |                       the workspace,   | plain:2 plain+bold:21 muted:14 plain:3
+18 |                       while it starts  | plain:2 plain+bold:21 muted:15 plain:2
+19 |                       a word           | plain:2 plain+bold:21 muted:6 plain:11
+20 |  Enter                send the prompt  | plain:2 plain+bold:21 muted:15 plain:2
+21 |  Esc                  close the        | plain:2 plain+bold:21 muted:9 plain:8
+22 |                       commands card,   | plain:2 plain+bold:21 muted:14 plain:3
+23 |  ⋯ 62 rows kept back                   | plain:2 dim:19 plain:19

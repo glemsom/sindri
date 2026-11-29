@@ -10,15 +10,15 @@ gutter at 120x40
 04 |│ the marker of a row stands in the gutter ahead of its words                                                           | dim:2 muted:59 plain:59
 05 |  Every row begins at one column:                                                                                       | plain:120
 06 |                                                                                                                        | plain:120
-07 |▏ rust                                                                                                                  | dim:2 accent+faint:4 plain:114
+07 |▏ rust ──────────────────────────────────────────────────────────────────────────────────────────────────────────────⧉  | dim:2 accent+faint:4 plain:1 dim:111 plain:2
 08 |▏ fn gutter() {                                                                                                         | dim:2 accent+bold:2 plain:1 plain+bold:6 plain:109
-09 |▏    │let row = Row::of(spans);                                                                                         | dim:2 plain:3 dim:1 accent+bold:3 plain:111
+09 |▏ │   let row = Row::of(spans);                                                                                         | dim:3 plain:3 accent+bold:3 plain:111
 10 |▏ }                                                                                                                     | dim:2 plain:118
-11 |                                                                                                                        | plain:120
-12 |  and the words follow the marker.                                                                                      | plain:120
-13 |                                                                                                                        | plain:120
-14 |  │ … bash running make check STAGES=rows                                                                               | dim:19 plain:101
-15 |                                                                                                                        | plain:120
+11 |▏ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────  | dim:118 plain:2
+12 |                                                                                                                        | plain:120
+13 |  and the words follow the marker.                                                                                      | plain:120
+14 |                                                                                                                        | plain:120
+15 |  │ … bash running make check STAGES=rows                                                                               | dim:19 plain:101
 16 |                                                                                                                        | plain:120
 17 |                                                                                                                        | plain:120
 18 |                                                                                                                        | plain:120

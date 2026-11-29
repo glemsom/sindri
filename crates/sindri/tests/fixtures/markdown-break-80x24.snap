@@ -19,7 +19,7 @@ markdown-break at 80x24
 13 |  ────┼──────                                                                   | plain:2 dim:11 plain:67
 14 |  one │ above                                                                   | plain:5 dim:3 plain:72
 15 |      │ below                                                                   | plain:5 dim:3 plain:72
-16 |                                                                                | plain:80
+16 |  ────┴──────                                                                   | plain:2 dim:11 plain:67
 17 |                                                                                | plain:80
 18 |                                                                                | plain:80
 19 |                                                                                | plain:80

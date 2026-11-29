@@ -3,14 +3,14 @@ source: crates/sindri/tests/frame/mod.rs
 expression: self.text(name)
 ---
 markdown-fence-nested at 80x24
-00 |▏ rust                                                                          | dim:2 accent+faint:4 plain:74
+00 |▏ rust ──────────────────────────────────────────────────────────────────────⧉  | dim:2 accent+faint:4 plain:1 dim:71 plain:2
 01 |▏ fn open() {                                                                   | dim:2 accent+bold:2 plain:1 plain+bold:4 plain:71
 02 |▏  let one = 1;                                                                 | dim:2 plain:1 accent+bold:3 plain:7 muted:1 plain:66
-03 |▏    │let four = 4;                                                             | dim:2 plain:3 dim:1 accent+bold:3 plain:8 muted:1 plain:62
-04 |▏        │let eight = 8;                                                        | dim:2 plain:7 dim:1 accent+bold:3 plain:9 muted:1 plain:57
-05 |▏            │let twelve = 12;                                                  | dim:2 plain:11 dim:1 accent+bold:3 plain:10 muted:2 plain:51
+03 |▏ │   let four = 4;                                                             | dim:3 plain:3 accent+bold:3 plain:8 muted:1 plain:62
+04 |▏ │   │   let eight = 8;                                                        | dim:3 plain:3 dim:1 plain:3 accent+bold:3 plain:9 muted:1 plain:57
+05 |▏ │   │   │   let twelve = 12;                                                  | dim:3 plain:3 dim:1 plain:3 dim:1 plain:3 accent+bold:3 plain:10 muted:2 plain:51
 06 |▏ }                                                                             | dim:2 plain:78
-07 |                                                                                | plain:80
+07 |▏ ────────────────────────────────────────────────────────────────────────────  | dim:78 plain:2
 08 |                                                                                | plain:80
 09 |                                                                                | plain:80
 10 |                                                                                | plain:80

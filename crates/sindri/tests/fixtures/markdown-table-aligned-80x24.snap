@@ -8,7 +8,7 @@ markdown-table-aligned at 80x24
 02 |  heading   │    bold, one blank row above    │     3                           | plain:11 dim:3 plain:31 dim:3 plain:32
 03 |  table     │ columns joined by a bar, a rule │    12                           | plain:11 dim:3 plain:31 dim:3 plain:32
 04 |  code      │       a bar down its left       │   128                           | plain:11 dim:3 plain:31 dim:3 plain:32
-05 |                                                                                | plain:80
+05 |  ──────────┴─────────────────────────────────┴──────                           | plain:2 dim:51 plain:27
 06 |                                                                                | plain:80
 07 |                                                                                | plain:80
 08 |                                                                                | plain:80

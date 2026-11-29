@@ -527,6 +527,269 @@ fn every_row_but_a_fences_line_fits_the_width_it_was_laid_out_for() {
     }
 }
 
+#[test]
+fn a_copy_of_a_folded_fence_is_the_whole_fence_line_for_line_and_no_marker_row_of_it() {
+    let code: Vec<String> = (1..=20)
+        .map(|at| format!("let line_{at} = {at};"))
+        .collect();
+    let mut rows = Rows::new();
+    rows.measure(Measure::new(80, Surface::none(), None));
+    rows.push(answered(&format!("```rust\n{}\n```", code.join("\n"))));
+
+    let (fence, drawn) = {
+        let laid = rows.rows(0);
+        let fence = laid
+            .iter()
+            .find_map(|row| row.fence())
+            .expect("a fence of twenty rows is a fence on the band")
+            .id();
+        (
+            fence,
+            laid.iter()
+                .filter(|row| row.line_of(fence))
+                .map(words)
+                .collect::<Vec<String>>(),
+        )
+    };
+
+    assert_eq!(
+        drawn.len(),
+        12,
+        "the fence is drawn as eight rows, the row counting what it keeps back and three: {drawn:?}"
+    );
+    assert_eq!(
+        drawn[8], "▏ ⋯ 9 rows kept back",
+        "the ninth row of it counts the rows kept back out of a reader's eyes: {drawn:?}"
+    );
+    assert_eq!(
+        rows.source(0, fence).as_deref(),
+        Some(code.join("\n").as_str()),
+        "and a copy of it is the fence it was written with, line for line, the marker row no line \
+         of what the reader pastes"
+    );
+}
+
+#[test]
+fn a_fences_count_of_rows_kept_back_is_the_shape_and_the_words_a_results_count_is() {
+    let code: Vec<String> = (1..=20)
+        .map(|at| format!("let line_{at} = {at};"))
+        .collect();
+    let mut rows = Rows::new();
+    rows.measure(Measure::new(80, Surface::none(), None));
+    rows.push(answered(&format!("```rust\n{}\n```", code.join("\n"))));
+
+    let counting = |laid: &[Row]| {
+        let row = laid
+            .iter()
+            .find(|row| words(row).contains("kept back"))
+            .unwrap_or_else(|| {
+                let said: Vec<String> = laid.iter().map(words).collect();
+                panic!("no row counting rows kept back: {said:?}")
+            });
+        (words(row), inks(row))
+    };
+    let (fence, fence_inks) = counting(rows.rows(0));
+    let (result, result_inks) = counting(&layout(&long_result(1), 80));
+
+    assert_eq!(
+        (fence.as_str(), result.as_str()),
+        ("▏ ⋯ 9 rows kept back", "⋯ 18 rows kept back"),
+        "each fold counts its own rows back behind the frame's own glyph"
+    );
+    let counted = |said: &str| {
+        let (_, counted) = said
+            .split_once('⋯')
+            .expect("the fold's glyph opens the count");
+        let (number, words) = counted
+            .trim_start()
+            .split_once(' ')
+            .expect("a count of its own and the words that say what it counts");
+        assert!(
+            number.chars().all(|glyph| glyph.is_ascii_digit()),
+            "the glyph is followed by the number it counts: {said:?}"
+        );
+        words.to_owned()
+    };
+    assert_eq!(
+        counted(&fence),
+        counted(&result),
+        "and a fence's count is the same shape and the same words as a result's: {fence:?}, \
+         {result:?}"
+    );
+    assert_eq!(
+        fence_inks, result_inks,
+        "drawn in the same inks, the glyph and its words in the dim ink a fold is counted in: \
+         {fence:?}, {result:?}"
+    );
+}
+
+fn fence_ids(rows: &mut Rows, at: usize) -> Vec<usize> {
+    let mut ids: Vec<usize> = rows
+        .rows(at)
+        .iter()
+        .filter_map(|row| row.fence().map(Fence::id))
+        .collect();
+    ids.dedup();
+    ids
+}
+
+fn drawn_of(rows: &mut Rows, at: usize, fence: usize) -> Vec<String> {
+    rows.rows(at)
+        .iter()
+        .filter(|row| row.line_of(fence))
+        .map(words)
+        .collect()
+}
+
+#[test]
+fn a_folded_fence_opens_on_the_key_a_fold_is_opened_with_and_closes_again_to_its_head_count_and_tail()
+ {
+    let code: Vec<String> = (1..=20)
+        .map(|at| format!("let line_{at} = {at};"))
+        .collect();
+    let mut rows = Rows::new();
+    rows.measure(Measure::new(80, Surface::none(), None));
+    rows.push(answered(&format!("```rust\n{}\n```", code.join("\n"))));
+    let folded = drawn_of(&mut rows, 0, 0);
+
+    assert!(rows.toggle_fence(0, 0), "the reader opens the fence");
+    let opened = drawn_of(&mut rows, 0, 0);
+    let mut whole = vec![String::from("▏ let line_1 = 1;")];
+    whole.extend(code[1..].iter().map(|line| format!("▏ {line}")));
+    assert_eq!(
+        opened, whole,
+        "the fence the reader opened is drawn whole, where its head and its count stood: {folded:?}"
+    );
+    assert_eq!(
+        rows.source(0, 0).as_deref(),
+        Some(code.join("\n").as_str()),
+        "and a copy of it is the whole fence, as a copy of a folded one is"
+    );
+
+    assert!(rows.toggle_fence(0, 0), "and the same key closes it again");
+    assert_eq!(
+        drawn_of(&mut rows, 0, 0),
+        folded,
+        "back to the head, the count of rows kept back and the tail it was drawn as"
+    );
+}
+
+#[test]
+fn a_fence_the_reader_opened_stays_open_through_a_reflow_and_one_left_closed_stays_closed() {
+    let code: Vec<String> = (1..=20)
+        .map(|at| format!("let line_{at} = {at};"))
+        .collect();
+    let mut rows = Rows::new();
+    rows.measure(Measure::new(80, Surface::none(), None));
+    rows.push(answered(&format!(
+        "```rust\n{}\n```\n\n```rust\n{}\n```",
+        code.join("\n"),
+        code.join("\n")
+    )));
+
+    assert!(rows.toggle_fence(0, 0), "the reader opens the first fence");
+    let opened = drawn_of(&mut rows, 0, 0);
+    let closed = drawn_of(&mut rows, 0, 1);
+
+    rows.measure(Measure::new(72, Surface::none(), None));
+    assert_eq!(
+        drawn_of(&mut rows, 0, 0),
+        opened,
+        "the fence the reader opened is laid again at the narrower width and stays open"
+    );
+    assert_eq!(
+        drawn_of(&mut rows, 0, 1),
+        closed,
+        "and the fence they left closed is laid again folded"
+    );
+}
+
+#[test]
+fn two_fences_in_one_answer_open_and_close_apart() {
+    let code: Vec<String> = (1..=20)
+        .map(|at| format!("let line_{at} = {at};"))
+        .collect();
+    let mut rows = Rows::new();
+    rows.measure(Measure::new(80, Surface::none(), None));
+    rows.push(answered(&format!(
+        "```rust\n{}\n```\n\n```rust\n{}\n```",
+        code.join("\n"),
+        code.join("\n")
+    )));
+    let folded = drawn_of(&mut rows, 0, 0);
+    assert_eq!(
+        fence_ids(&mut rows, 0),
+        vec![0, 1],
+        "the answer holds two fences"
+    );
+
+    assert!(rows.toggle_fence(0, 1), "the reader opens the second fence");
+    assert_eq!(
+        drawn_of(&mut rows, 0, 0),
+        folded,
+        "and the fence beside it keeps the fold it was left with"
+    );
+    assert_eq!(
+        drawn_of(&mut rows, 0, 1).len(),
+        20,
+        "the second is drawn whole"
+    );
+
+    assert!(rows.toggle_fence(0, 1), "and the second closes again");
+    assert!(rows.toggle_fence(0, 0), "as the first opens on its own");
+    assert_eq!(
+        drawn_of(&mut rows, 0, 0).len(),
+        20,
+        "the first is drawn whole"
+    );
+    assert_eq!(
+        drawn_of(&mut rows, 0, 1),
+        folded,
+        "and the second is still folded, opened apart from its neighbour"
+    );
+}
+
+#[test]
+fn a_fence_still_arriving_is_never_opened_because_it_is_never_folded() {
+    let code: Vec<String> = (1..=20)
+        .map(|at| format!("let line_{at} = {at};"))
+        .collect();
+    let mut rows = Rows::new();
+    rows.measure(Measure::new(80, Surface::none(), None));
+    rows.text(&format!("```rust\n{}", code.join("\n")));
+    rows.live(None);
+    let arriving = rows.rows(0).len();
+
+    assert!(
+        !rows.toggle_fence(0, 0),
+        "a fence still arriving is drawn whole and has no fold to open"
+    );
+    assert_eq!(
+        rows.rows(0).len(),
+        arriving,
+        "so no row of it changes for the key"
+    );
+}
+
+#[test]
+fn no_row_of_a_fence_never_folded_changes_for_the_key_that_opens_a_fold() {
+    let code: Vec<String> = (1..=2).map(|at| format!("let line_{at} = {at};")).collect();
+    let mut rows = Rows::new();
+    rows.measure(Measure::new(80, Surface::none(), None));
+    rows.push(answered(&format!("```rust\n{}\n```", code.join("\n"))));
+    let short = drawn_of(&mut rows, 0, 0);
+
+    assert!(
+        !rows.toggle_fence(0, 0),
+        "a fence of two rows is never folded, so there is no fold of it to open"
+    );
+    assert_eq!(
+        drawn_of(&mut rows, 0, 0),
+        short,
+        "and no row of it is drawn differently"
+    );
+}
+
 fn answered(text: &str) -> Entry {
     Entry::Assistant {
         turn: 1,
@@ -1408,14 +1671,15 @@ fn a_code_block_keeps_its_bar_in_the_gutter() {
     assert_eq!(
         rows.iter().map(words).collect::<Vec<String>>(),
         [
-            "  The rule is one line:",
-            "",
-            "▏ rust",
-            "▏ fn main() {",
-            "▏ let x = 1;",
-            "▏ }",
-            "",
-            "  and back to prose.",
+            String::from("  The rule is one line:"),
+            String::new(),
+            format!("▏ rust {}⧉", "─".repeat(32)),
+            String::from("▏ fn main() {"),
+            String::from("▏ let x = 1;"),
+            String::from("▏ }"),
+            format!("▏ {}", "─".repeat(38)),
+            String::new(),
+            String::from("  and back to prose."),
         ],
         "the bar of a block stands in the answer's gutter and never past it"
     );
@@ -1428,10 +1692,10 @@ fn a_code_block_keeps_its_bar_in_the_gutter() {
         );
     }
     assert_eq!(
-        words_column(&rows[7]),
+        words_column(&rows[8]),
         Some(2),
         "and the prose the fence closed under begins there too: {:?}",
-        rows[7]
+        rows[8]
     );
 }
 
@@ -1584,20 +1848,21 @@ fn a_fenced_block_is_guttered_by_its_language_and_the_prose_resumes_after_it() {
     assert_eq!(
         drawn,
         [
-            "  The closing fence is what ends a block:",
-            "",
-            "▏ rust",
-            "▏ fn main() {",
-            "▏    │let  x = 1;",
-            "▏ }",
-            "",
-            "  and the prose goes on.",
+            String::from("  The closing fence is what ends a block:"),
+            String::new(),
+            format!("▏ rust {}⧉", "─".repeat(52)),
+            String::from("▏ fn main() {"),
+            String::from("▏ │   let  x = 1;"),
+            String::from("▏ }"),
+            format!("▏ {}", "─".repeat(58)),
+            String::new(),
+            String::from("  and the prose goes on."),
         ],
         "the tag stands over the code, the code is the code it was written as behind a guide, \
          and the answer's own prose resumes after the closing fence"
     );
     assert_eq!(
-        inks(&rows[2]),
+        inks(&rows[2])[..2],
         [Ink::Dim, Ink::Accent],
         "the bar is the dim ink of a fact and the language tag the accent drawn faint: {:?}",
         rows[2]
@@ -1609,11 +1874,37 @@ fn a_fenced_block_is_guttered_by_its_language_and_the_prose_resumes_after_it() {
         rows[3]
     );
     assert_eq!(
-        inks(&rows[7]),
+        inks(&rows[8]),
         [Ink::Plain],
-        "and the prose after the fence is the answer's own ink again: {:?}",
-        rows[7]
+        "and the prose under the rule the fence is closed by is the answer's own ink again: {:?}",
+        rows[8]
     );
+}
+
+#[test]
+fn a_fence_copied_whole_is_its_source_and_no_row_of_its_chrome() {
+    let mut rows = Rows::new();
+    rows.push(answered(
+        "a fence under prose\n```rust\nfn main() {}\n```\n",
+    ));
+    rows.measure(Measure::new(60, Surface::none(), None));
+    rows.window(Scroll::Tail, 20);
+
+    let copied = rows
+        .source(0, 0)
+        .expect("the fence the answer holds is copied whole");
+
+    assert_eq!(
+        copied, "fn main() {}",
+        "a copy of a fence is the fence's own source, line for line"
+    );
+    for chrome in ['⧉', '─'] {
+        assert!(
+            !copied.contains(chrome),
+            "the mark and the hairline the tag row is ruled with are the block's chrome, and \
+             neither reaches the clipboard: {copied:?}"
+        );
+    }
 }
 
 #[test]
@@ -1631,10 +1922,12 @@ fn a_fence_that_is_still_open_draws_the_rest_of_the_answer_as_code() {
     assert_eq!(
         drawn,
         [
-            "  Here is the rule:",
-            "",
-            "▏ a fence still open",
-            "▏    │is a code block",
+            String::from("  Here is the rule:"),
+            String::new(),
+            format!("▏ {}⧉", "─".repeat(37)),
+            String::from("▏ a fence still open"),
+            String::from("▏ │   is a code block"),
+            format!("▏ {}", "─".repeat(38)),
         ],
         "the tail is drawn as code rather than swallowed as prose"
     );
@@ -1745,15 +2038,21 @@ fn a_streaming_answer_adds_rows_and_a_fence_still_open_is_code() {
     assert_eq!(
         tail,
         [
-            "  open is a code block, never prose.",
-            "",
-            "▏ rust",
-            "▏ fn main() {"
+            String::from("  open is a code block, never prose."),
+            String::new(),
+            format!("▏ rust {}⧉", "─".repeat(32)),
+            String::from("▏ fn main() {"),
+            format!("▏ {}", "─".repeat(38)),
         ],
         "the fence and its still-streaming contents are drawn as the block they opened"
     );
+    let line = more
+        .len()
+        .checked_sub(2)
+        .and_then(|at| more.get(at))
+        .expect("a row of the fence above the rule that closes it");
     assert_eq!(
-        inks(more.last().expect("a row under the fence"))[..2],
+        inks(line)[..2],
         [Ink::Dim, Ink::Accent],
         "and behind the bar a code block is set behind, not as prose"
     );
@@ -4977,15 +5276,14 @@ fn cells_of(frame: &frame::Frame) -> Vec<(char, Look)> {
     cells
 }
 
-/// The glyph a result's detail sets between its words: no mark, and named on no screen.
-const SEPARATOR: char = '·';
+const UNMARKED: [char; 2] = ['·', '─'];
 
 #[test]
 fn the_marks_the_keys_screen_names_are_the_marks_the_band_draws_and_no_others() {
     let mut drawn: BTreeSet<(char, &str)> = BTreeSet::new();
     let mut note = |cells: Vec<(char, Look)>| {
         for (glyph, look) in cells {
-            if (!glyph.is_ascii() && glyph != SEPARATOR) || glyph == FAILED {
+            if (!glyph.is_ascii() && !UNMARKED.contains(&glyph)) || glyph == FAILED {
                 drawn.insert((glyph, look.ink().name()));
             }
         }
@@ -5017,6 +5315,36 @@ fn the_marks_the_keys_screen_names_are_the_marks_the_band_draws_and_no_others() 
             note(painted_cells(row));
         }
     }
+
+    let mut cut = Rows::new();
+    cut.measure(Measure::new(40, Surface::none(), None));
+    cut.push(answered(TWO_FENCES));
+    let laid = cut.rows(0);
+    let band = Rect::new(
+        0,
+        0,
+        40,
+        u16::try_from(laid.len()).expect("a frame this short"),
+    );
+    let mut buffer = Buffer::empty(band);
+    let mut links = Links::none();
+    let mut sizes = Sizes::none();
+    for (y, row) in laid.iter().enumerate() {
+        let area = Rect {
+            y: band
+                .y
+                .saturating_add(u16::try_from(y).expect("a frame this short")),
+            ..band
+        };
+        row.paint(
+            area,
+            &mut buffer,
+            &Palette::TRUECOLOR,
+            &mut links,
+            &mut sizes,
+        );
+    }
+    note(cells_of(&frame::holding(buffer, Palette::TRUECOLOR)));
 
     let mut scrolled = Rows::new();
     scrolled.measure(Measure::new(120, Surface::none(), None));

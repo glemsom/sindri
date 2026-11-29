@@ -3,9 +3,9 @@ source: crates/sindri/tests/frame/mod.rs
 expression: self.text(name)
 ---
 markdown-fence-cut at 80x24
-00 |▏ rust                                                                          | dim:2 accent+faint:4 plain:74
-01 |▏ let a_fence_line_that_is_wider_than_the_band_it_is_drawn_in_is_kept_in_the_sh…| dim:2 accent+bold:3 plain:74 dim:1
-02 |                                                                                | plain:80
+00 |▏ rust ──────────────────────────────────────────────────────────────────────⧉  | dim:2 accent+faint:4 plain:1 dim:71 plain:2
+01 |▏ let a_fence_line_that_is_wider_than_the_band_it_is_drawn_in_is_kept_in_the_sh▸| dim:2 accent+bold:3 plain:74 dim:1
+02 |▏ ────────────────────────────────────────────────────────────────────────────  | dim:78 plain:2
 03 |                                                                                | plain:80
 04 |                                                                                | plain:80
 05 |                                                                                | plain:80

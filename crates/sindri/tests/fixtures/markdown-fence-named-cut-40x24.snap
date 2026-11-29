@@ -5,7 +5,7 @@ expression: self.text(name)
 markdown-fence-named-cut at 40x24
 00 |▏ rust crates/sindri/src/provider/tran  | dim:2 accent+faint:4 plain:1 accent+faint:31 plain:2
 01 |▏ let rows = markdown::rows(text, cols);| dim:2 accent+bold:3 plain:35
-02 |                                        | plain:40
+02 |▏ ────────────────────────────────────  | dim:38 plain:2
 03 |                                        | plain:40
 04 |                                        | plain:40
 05 |                                        | plain:40

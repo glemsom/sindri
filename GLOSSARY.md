@@ -302,10 +302,15 @@ _Avoid_: Layout, size, metrics, measurement
 **Fold**:
 An entry drawn as its head and one row counting the rows kept back, which the reader opens and folds
 again: a call's closed row (and one diagnostic when it failed), a result's body and a **Prompt**'s
-words under their heads, and the one row a settled **Exchange**'s work is drawn as. The head and the count are the same shape and the same words for every kind, and
-the count is a fact of the **Measure** the rows were last laid at — so a width change re-lays it and
-never leaves a count that lies. A fold the reader opened is theirs, held on the entry, and no reflow
-closes it.
+words under their heads, and the one row a settled **Exchange**'s work is drawn as. A fence of more
+than twelve rows folds the same way, to its first eight rows, one row counting the rows it keeps back
+and its last three; a fence still arriving is never folded, and neither is one whose picture drew, so
+a fence that was never folded has no fold to open. The head and the count are the same shape and the
+same words for every kind, and the count is a fact of the **Measure** the rows were last laid at — so
+a width change re-lays it and never leaves a count that lies. A fold the reader opened is theirs,
+held on the entry — a fence's by its own id, so two fences in one answer open and close apart — and
+no reflow closes it. Folding hides rows from the reader's eyes and never from the clipboard: a fence
+is copied whole whether it was opened or folded.
 _Avoid_: Collapse, truncate, expand (that one is the other half), summary, preview
 **Plane**:
 A band's surface drawn as one image placed under its cells, so it is drawn at the pixels
@@ -424,15 +429,17 @@ _Avoid_: Bar, quote mark, guide
 
 **Mark**:
 A glyph the **Transcript band** is read by, with the ink it is drawn in and the words that say what
-it means: the **Spine** and the sigil a **Prompt** opens on, the lane bar its work is set in, the bar
-a fence and a quote stand beside, the count a **Call** keeps back in one glyph and its number, the
-glyphs a **Call** settled, still running or failed wears, the mark a failed **Call** stands in the
-gutter of every row it holds — and a settled **Exchange**'s one row wears where its **Tally** counts
-a failure — so a run's failures are found by scrolling and not by reading, the pulse of a run still
-writing, and the thumb that says where the window stands in the run. The table of them is declared
-beside the glyphs the drawing uses and drawn on the `?` screen under the keys, so a mark cannot be
-drawn without being named there, and a reader learns the band's grammar once and reads any run. A
-mark is a glyph and its words in a terminal that spells no colour, and never the ink alone.
+it means: the **Spine** and the sigil a **Prompt** opens on, the lane bar its work is set in, the
+bar a fence and a quote stand beside, the mark a **Fence**'s tag row ends in saying the fence is
+copied whole, the count a **Call** keeps back in one glyph and its number, the glyphs a **Call**
+settled, still running or failed wears, the mark a row the band cuts wears in its last column, the
+mark a failed **Call** stands in the gutter of every row it holds — and a settled **Exchange**'s one
+row wears where its **Tally** counts a failure — so a run's failures are found by scrolling and not
+by reading, the pulse of a run still writing, and the thumb that says where the window stands in the
+run. The table of them is declared beside the glyphs the drawing uses and drawn on the `?` screen
+under the keys, so a mark cannot be drawn without being named there, and a reader learns the band's
+grammar once and reads any run. A mark is a glyph and its words in a terminal that spells no colour,
+and never the ink alone.
 _Avoid_: Glyph, icon, symbol, legend
 
 **Composer**:
