@@ -11,14 +11,14 @@ markdown-footnote at 80x24
 05 |  written │ where                                                               | plain:2 plain+bold:7 dim:3 plain+bold:5 plain:63
 06 |  ────────┼────────────                                                         | plain:2 dim:21 plain:57
 07 |  a cell³ │ gathers too                                                         | plain:8 dim:4 plain:68
-08 |                                                                                | plain:80
-09 |  ────────────────────────────────────────────────────────────────────────────  | plain:2 dim:76 plain:2
-10 |  ¹ The one definition the first and the third reference share, drawn once at   | plain:2 dim:2 plain:76
-11 |    the foot however many markers stand in its place.                           | plain:80
-12 |  ² A definition gathered in the order this reference was read.                 | plain:2 dim:2 plain:76
-13 |  ³ A definition a cell gathered, drawn at the foot of the answer and never     | plain:2 dim:2 plain:76
-14 |    inside the table that named it.                                             | plain:80
-15 |                                                                                | plain:80
+08 |  ────────┴────────────                                                         | plain:2 dim:21 plain:57
+09 |                                                                                | plain:80
+10 |  ────────────────────────────────────────────────────────────────────────────  | plain:2 dim:76 plain:2
+11 |  ¹ The one definition the first and the third reference share, drawn once at   | plain:2 dim:2 plain:76
+12 |    the foot however many markers stand in its place.                           | plain:80
+13 |  ² A definition gathered in the order this reference was read.                 | plain:2 dim:2 plain:76
+14 |  ³ A definition a cell gathered, drawn at the foot of the answer and never     | plain:2 dim:2 plain:76
+15 |    inside the table that named it.                                             | plain:80
 16 |                                                                                | plain:80
 17 |                                                                                | plain:80
 18 |                                                                                | plain:80

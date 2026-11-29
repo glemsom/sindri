@@ -3,8 +3,8 @@ source: crates/sindri/tests/frame/mod.rs
 expression: self.text(name)
 ---
 queue-long at 120x24
-00 |  code      │ behind a bar, highlighted                                       wire      anthropic                       | plain:11 dim:3 plain:64 dim:10 plain:32
-01 |  table     │ columns joined by a bar                                         model     claude-sonnet-4-5-20250929      | plain:11 dim:3 plain:64 dim:10 plain:32
+00 |  table     │ columns joined by a bar                                         wire      anthropic                       | plain:11 dim:3 plain:64 dim:10 plain:32
+01 |  ──────────┴───────────────────────────                                      model     claude-sonnet-4-5-20250929      | plain:2 dim:38 plain:38 dim:10 plain:32
 02 |                                                                              think     high                            | plain:78 dim:10 plain:32
 03 |┃›what does a row of the band say?                                                                                      | accent:1 plain:119
 04 |⋯ 1 call · 31 ms                                                              turns         6 /  250                    | dim:1 plain:1 dim:14 plain:62 dim:10 plain:32

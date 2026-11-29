@@ -1,31 +1,30 @@
 ---
 source: crates/sindri/tests/frame/mod.rs
-assertion_line: 210
 expression: self.text(name)
 ---
 mark at 120x40
-00 |  lays out the entries it shows and stops at the first row that fills the band. Only the rows a band reaches are laid   | plain:120
-01 |  out, so a 250-turn history on a 40-row terminal pays for what it shows and no more.                                   | plain:120
-02 |                                                                                                                        | plain:120
-03 |┃›what does the check cost?                                                                                             | accent:1 plain:119
-04 |⋯ 1 call · 118 ms                                                                                                       | dim:1 plain:1 dim:15 plain:103
-05 |                                                                                                                        | plain:120
-06 |  What that buys is the plain case and what it costs is the scrolled one: a window is a row offset from the tail, so    | plain:120
-07 |  resolving one walks the entries between the tail and the window and lays out every one of them on the way. Each is    | plain:120
-08 |  laid out once and kept, so the whole history scrolled through costs one layout per entry and scrolling it again       | plain:120
-09 |  costs none.                                                                                                           | plain:120
-10 |                                                                                                                        | plain:120
-11 |┃›what is the transcript's unit?                                                                                        | accent:1 plain:119
-12 |⋯ 1 call · 9 ms                                                                                                         | dim:1 plain:1 dim:13 plain:105
-13 |                                                                                                                        | plain:120
-14 |  The transcript's unit is the entry. An entry never carries a formatted line, so the same run is drawn the same way    | plain:120
-15 |  by the TUI, by a reader of the transcript and by whatever front end comes next.                                       | plain:120
-16 |                                                                                                                        | plain:120
-17 |  construct │ where it stands                                                                                           | plain:2 plain+bold:9 dim:3 plain+bold:5 plain:1 plain+bold:2 plain:1 plain+bold:6 plain:91
-18 |  ──────────┼───────────────────────────                                                                                | plain:2 dim:38 plain:80
-19 |  heading   │ in the answer's own gutter                                                                                | plain:11 dim:3 plain:106
-20 |  code      │ behind a bar, highlighted                                                                                 | plain:2 mark:37 plain:81
-21 |  table     │ columns joined by a bar                                                                                   | plain:2 mark:35 plain:83
+00 |  out, so a 250-turn history on a 40-row terminal pays for what it shows and no more.                                   | plain:120
+01 |                                                                                                                        | plain:120
+02 |┃›what does the check cost?                                                                                             | accent:1 plain:119
+03 |⋯ 1 call · 118 ms                                                                                                       | dim:1 plain:1 dim:15 plain:103
+04 |                                                                                                                        | plain:120
+05 |  What that buys is the plain case and what it costs is the scrolled one: a window is a row offset from the tail, so    | plain:120
+06 |  resolving one walks the entries between the tail and the window and lays out every one of them on the way. Each is    | plain:120
+07 |  laid out once and kept, so the whole history scrolled through costs one layout per entry and scrolling it again       | plain:120
+08 |  costs none.                                                                                                           | plain:120
+09 |                                                                                                                        | plain:120
+10 |┃›what is the transcript's unit?                                                                                        | accent:1 plain:119
+11 |⋯ 1 call · 9 ms                                                                                                         | dim:1 plain:1 dim:13 plain:105
+12 |                                                                                                                        | plain:120
+13 |  The transcript's unit is the entry. An entry never carries a formatted line, so the same run is drawn the same way    | plain:120
+14 |  by the TUI, by a reader of the transcript and by whatever front end comes next.                                       | plain:120
+15 |                                                                                                                        | plain:120
+16 |  construct │ where it stands                                                                                           | plain:2 plain+bold:9 dim:3 plain+bold:5 plain:1 plain+bold:2 plain:1 plain+bold:6 plain:91
+17 |  ──────────┼───────────────────────────                                                                                | plain:2 dim:38 plain:80
+18 |  heading   │ in the answer's own gutter                                                                                | plain:11 dim:3 plain:106
+19 |  code      │ behind a bar, highlighted                                                                                 | plain:11 dim:3 plain:106
+20 |  table     │ columns joined by a bar                                                                                   | plain:2 mark:35 plain:83
+21 |  ──────────┴───────────────────────────                                                                                | plain:2 mark:38 plain:80
 22 |                                                                                                                        | plain:120
 23 |┃›what does a row of the band say?                                                                                      | accent:1 plain:1 mark:32 plain:86
 24 |⋯ 1 call · 31 ms                                                                                                        | dim:1 plain:1 dim:14 plain:104
