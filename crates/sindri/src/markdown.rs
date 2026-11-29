@@ -697,12 +697,20 @@ impl Room {
             CodeBlockKind::Indented => String::new(),
         };
         let info = info(&tag);
-        self.code = Some(Code::of(info.language));
+        let code = Code::of(info.language);
+        // No syntax definition in this build names mermaid: a surface that can draw is what tells
+        // its words apart, so its tag keeps the accent the frame gives a fence it understands.
+        let told_apart = code.told_apart() || info.language == "mermaid" && self.surface.draws();
+        let look = match told_apart {
+            true => FAINT_ACCENT,
+            false => Look::plain(Ink::Dim),
+        };
+        self.code = Some(code);
         match tag.is_empty() {
             true => self.draw_code_rule(),
             false => {
-                self.place(info.language, FAINT_ACCENT, false);
-                self.draw_name(info.file);
+                self.place(info.language, look, false);
+                self.draw_name(info.file, look);
                 self.rule_to_the_edge();
                 self.naming = Some(self.opened);
                 self.flush();
@@ -745,14 +753,14 @@ impl Room {
         self.push(Row::of(spans));
     }
 
-    fn draw_name(&mut self, file: &str) {
+    fn draw_name(&mut self, file: &str, look: Look) {
         let room = self.room().saturating_sub(self.used).saturating_sub(1);
         if file.is_empty() || room == 0 {
             return;
         }
         let (kept, _) = split_at(file, room);
         self.extend(" ", Look::plain(Ink::Plain));
-        self.extend(&kept, FAINT_ACCENT);
+        self.extend(&kept, look);
     }
 
     fn close_code(&mut self) {
@@ -1240,6 +1248,10 @@ impl Code {
             parse,
             diff: language == "diff",
         }
+    }
+
+    fn told_apart(&self) -> bool {
+        self.parse.is_some() || self.diff
     }
 
     fn highlight(&mut self, text: &str) -> Vec<CodeLine> {

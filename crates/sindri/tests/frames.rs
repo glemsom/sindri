@@ -349,7 +349,7 @@ fn markdown_fence_nested_80x24_is_one_block_whose_depth_divides_its_leading_whit
 }
 
 #[test]
-fn markdown_fence_unknown_80x24_is_a_tag_and_plain_words_no_definition_names() {
+fn markdown_fence_unknown_80x24_is_a_dim_tag_and_plain_words_no_definition_names() {
     fixture::assert_frame("markdown-fence-unknown", 80, 24);
 }
 
