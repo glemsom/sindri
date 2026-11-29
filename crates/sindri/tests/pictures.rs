@@ -1399,8 +1399,9 @@ fn a_mermaid_fence_that_draws_is_a_block_the_diagram_is_placed_over() {
 
     assert_eq!(
         frame::drawn(&rows[at], 200),
-        "▏ mermaid",
-        "the block's first row is the one it opened with, and the picture is placed over it"
+        format!("▏ mermaid {}", "─".repeat(190)),
+        "the block's first row is the one it opened with, ruled out to the band's edge, and the \
+         picture is placed over it"
     );
     assert_eq!(
         frame::drawn(&rows[at + 1], 200),

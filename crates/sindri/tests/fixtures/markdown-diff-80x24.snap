@@ -3,7 +3,7 @@ source: crates/sindri/tests/frame/mod.rs
 expression: self.text(name)
 ---
 markdown-diff at 80x24
-00 |▏ diff                                                                          | dim:2 accent+faint:4 plain:74
+00 |▏ diff ───────────────────────────────────────────────────────────────────────  | dim:2 accent+faint:4 plain:1 dim:71 plain:2
 01 |▏ --- a/crates/sindri/src/rows.rs                                               | dim:2 muted:31 plain:47
 02 |▏ +++ b/crates/sindri/src/rows.rs                                               | dim:2 muted:31 plain:47
 03 |▏ @@ -12,7 +12,9 @@ impl Row {                                                  | dim:30 plain:50
@@ -11,7 +11,7 @@ markdown-diff at 80x24
 05 |▏ -        &self.spans                                                          | dim:2 err:20 plain:58
 06 |▏ +        self.spans.as_slice()                                                | dim:2 ok:30 plain:48
 07 |▏ │   │}                                                                        | dim:3 plain:3 dim:1 plain:73
-08 |                                                                                | plain:80
+08 |▏ ────────────────────────────────────────────────────────────────────────────  | dim:78 plain:2
 09 |                                                                                | plain:80
 10 |                                                                                | plain:80
 11 |                                                                                | plain:80

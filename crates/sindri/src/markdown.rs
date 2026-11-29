@@ -699,11 +699,15 @@ impl Room {
         };
         let info = info(&tag);
         self.code = Some(Code::of(info.language));
-        if !tag.is_empty() {
-            self.place(info.language, FAINT_ACCENT, false);
-            self.draw_name(info.file);
-            self.naming = Some(self.opened);
-            self.flush();
+        match tag.is_empty() {
+            true => self.draw_code_rule(),
+            false => {
+                self.place(info.language, FAINT_ACCENT, false);
+                self.draw_name(info.file);
+                self.rule_to_the_edge();
+                self.naming = Some(self.opened);
+                self.flush();
+            }
         }
         self.fence = Some(self.opened);
         self.opened = self.opened.saturating_add(1);
@@ -724,6 +728,24 @@ impl Room {
         }
     }
 
+    fn rule_to_the_edge(&mut self) {
+        let room = self.room().saturating_sub(self.used).saturating_sub(1);
+        if room == 0 {
+            return;
+        }
+        self.extend(" ", Look::plain(Ink::Plain));
+        let run = pen::filled(pen::columns(room), HAIRLINE);
+        self.extend(&run, Look::plain(Ink::Dim));
+    }
+
+    fn draw_code_rule(&mut self) {
+        let mut spans = self.gutter();
+        let run = pen::filled(pen::columns(self.room_cells()), HAIRLINE);
+        spans.push((run, Look::plain(Ink::Dim)));
+        self.first = false;
+        self.push(Row::of(spans));
+    }
+
     fn draw_name(&mut self, file: &str) {
         let room = self.room().saturating_sub(self.used).saturating_sub(1);
         if file.is_empty() || room == 0 {
@@ -738,22 +760,32 @@ impl Room {
         self.fence = None;
         self.flush_if_written();
         self.code = None;
-        if let Some(mermaid) = self.mermaid.take() {
-            match mermaid::block(&mermaid.source, mermaid.fence) {
-                mermaid::Block::Refused { caption } => self.caption(&caption),
-                mermaid::Block::Picture(diagram) if self.surface.draws() => {
-                    match self
-                        .pictured_on()
-                        .drawing(diagram.source(), diagram.picture().clone())
-                    {
-                        Ok(measured) => self.pictured(mermaid.at, &measured),
-                        Err(refusal) => self.caption(&refusal.message()),
-                    }
-                }
-                _ => {}
-            }
+        let reason = self.settle_mermaid();
+        self.draw_code_rule();
+        if let Some(reason) = reason {
+            self.caption(&reason);
         }
         self.lead.pop();
+    }
+
+    fn settle_mermaid(&mut self) -> Option<String> {
+        let mermaid = self.mermaid.take()?;
+        match mermaid::block(&mermaid.source, mermaid.fence) {
+            mermaid::Block::Refused { caption } => Some(caption),
+            mermaid::Block::Picture(diagram) if self.surface.draws() => {
+                match self
+                    .pictured_on()
+                    .drawing(diagram.source(), diagram.picture().clone())
+                {
+                    Ok(measured) => {
+                        self.pictured(mermaid.at, &measured);
+                        None
+                    }
+                    Err(refusal) => Some(refusal.message()),
+                }
+            }
+            _ => None,
+        }
     }
 
     fn pictured(&mut self, at: usize, picture: &Picture) {

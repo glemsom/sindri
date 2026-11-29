@@ -102,6 +102,14 @@ fn hairline(room: usize) -> String {
     pen::filled(pen::columns(room), '─')
 }
 
+fn block_rule(room: usize) -> String {
+    format!("▏ {}", hairline(room))
+}
+
+fn ruled_tag(words: &str, room: usize) -> String {
+    format!("▏ {words} {}", hairline(room))
+}
+
 fn ruled_row(rows: &[Row]) -> &Row {
     rows.iter()
         .find(|row| words(row).contains('─'))
@@ -1071,23 +1079,25 @@ fn a_fences_words_are_drawn_as_the_fence_drew_them_and_a_mark_inside_one_stays_a
     assert_eq!(
         drawn(&rows),
         [
-            "▏ **b** and *i* and ~~s~~ stay glyphs",
-            "",
-            "and a **b** c in a span"
+            block_rule(38),
+            String::from("▏ **b** and *i* and ~~s~~ stay glyphs"),
+            block_rule(38),
+            String::new(),
+            String::from("and a **b** c in a span"),
         ],
         "the marks are glyphs of code and never weights of a word"
     );
     assert!(
-        rows[0].spans()[1..]
+        rows[1].spans()[1..]
             .iter()
             .all(|(_, look)| *look == Look::plain(Ink::Plain)),
         "not one word of a fence wears a face the fence did not give it: {:?}",
-        rows[0].spans()
+        rows[1].spans()
     );
     assert!(
-        wears(&rows[2], "a **b** c", Look::plain(Ink::Accent)),
+        wears(&rows[4], "a **b** c", Look::plain(Ink::Accent)),
         "a span keeps the look code is read in, mark and all: {:?}",
-        rows[2].spans()
+        rows[4].spans()
     );
 }
 
@@ -1331,9 +1341,15 @@ fn a_code_block_is_guttered_by_its_language_and_highlighted() {
     let rows = markdown::rows("```rust\nfn main() {\n    let x = 1;\n}\n```", 40);
     assert_eq!(
         drawn(&rows),
-        ["▏ rust", "▏ fn main() {", "▏ │   let x = 1;", "▏ }"],
-        "the tag stands over the code, the code keeps its own spaces, and the first of them \
-         is the frame's guide"
+        [
+            ruled_tag("rust", 33),
+            String::from("▏ fn main() {"),
+            String::from("▏ │   let x = 1;"),
+            String::from("▏ }"),
+            block_rule(38),
+        ],
+        "the tag stands on the row the block opens on, the code keeps its own spaces, and the \
+         first of them is the frame's guide"
     );
     for row in &rows {
         assert_eq!(
@@ -1509,7 +1525,7 @@ fn a_line_indented_two_columns_carries_one_dim_guide_in_its_first_column() {
     let rows = markdown::rows("```\n  two\n```", 40);
 
     assert_eq!(
-        rows[0].spans(),
+        rows[1].spans(),
         [
             (String::from("▏ "), Look::plain(Ink::Dim)),
             (String::from("│"), Look::plain(Ink::Dim)),
@@ -1548,7 +1564,12 @@ fn a_line_with_no_leading_space_carries_no_guide_and_neither_does_one_indented_a
 
     assert_eq!(
         drawn(&rows),
-        ["▏ zero", "▏  one"],
+        [
+            block_rule(38),
+            String::from("▏ zero"),
+            String::from("▏  one"),
+            block_rule(38),
+        ],
         "neither a line flush left nor one indented a single column reaches a fourth: the guide \
          takes a column of its own and leaves the words theirs"
     );
@@ -1560,7 +1581,13 @@ fn a_tab_counts_as_one_column_so_two_tabs_carry_one_dim_guide_in_the_first() {
 
     assert_eq!(
         drawn(&rows),
-        ["▏ rust", "▏ fn open() {", "▏ │\tlet x = 1;", "▏ }"],
+        [
+            ruled_tag("rust", 33),
+            String::from("▏ fn open() {"),
+            String::from("▏ │\tlet x = 1;"),
+            String::from("▏ }"),
+            block_rule(38),
+        ],
         "a tab is one column of indentation, so two of them carry one guide and the second tab \
          keeps its own column"
     );
@@ -1572,7 +1599,13 @@ fn a_guide_inside_a_quote_stands_behind_the_quotes_bar() {
 
     assert_eq!(
         drawn(&rows),
-        ["▏ ▏ rust", "▏ ▏ fn open() {", "▏ ▏ │   let x = 1;", "▏ ▏ }"],
+        [
+            format!("▏ ▏ rust {}", hairline(31)),
+            String::from("▏ ▏ fn open() {"),
+            String::from("▏ ▏ │   let x = 1;"),
+            String::from("▏ ▏ }"),
+            format!("▏ ▏ {}", hairline(36)),
+        ],
         "the guide of a quoted fence stands inside the quote's own bar"
     );
 }
@@ -1583,7 +1616,13 @@ fn a_guide_inside_an_item_stands_past_the_items_gutter() {
 
     assert_eq!(
         drawn(&rows),
-        ["▏ • rust", "▏   fn open() {", "▏   │   let x = 1;", "▏   }"],
+        [
+            format!("▏ • rust {}", hairline(31)),
+            String::from("▏   fn open() {"),
+            String::from("▏   │   let x = 1;"),
+            String::from("▏   }"),
+            format!("▏   {}", hairline(36)),
+        ],
         "the guide of an item's fence stands past the item's gutter"
     );
 }
@@ -1594,8 +1633,14 @@ fn a_fence_that_interrupts_an_items_words_opens_on_the_row_under_them() {
 
     assert_eq!(
         drawn(&rows),
-        ["• here is the line", "", "▏   rust", "▏   let x = 1;"],
-        "the item keeps its words and the fence opens under them"
+        [
+            String::from("• here is the line"),
+            String::new(),
+            format!("▏   rust {}", hairline(31)),
+            String::from("▏   let x = 1;"),
+            format!("▏   {}", hairline(36)),
+        ],
+        "the item keeps its words and the fence opens and closes under them"
     );
 }
 
@@ -1678,15 +1723,21 @@ fn a_fence_of_no_language_carries_the_frames_own_guide_over_plain_words() {
 
     assert_eq!(
         drawn(&rows),
-        ["▏ fn open() {", "▏ │   let x = 1;", "▏ }"],
+        [
+            block_rule(38),
+            String::from("▏ fn open() {"),
+            String::from("▏ │   let x = 1;"),
+            String::from("▏ }"),
+            block_rule(38),
+        ],
         "a fence the language says nothing about is still guided by the frame"
     );
     assert!(
-        rows[1].spans()[3..]
+        rows[2].spans()[3..]
             .iter()
             .all(|(_, look)| *look == Look::plain(Ink::Plain)),
         "and not one word of it is highlighted: {:?}",
-        rows[1].spans()
+        rows[2].spans()
     );
 }
 
@@ -1695,8 +1746,12 @@ fn a_language_no_syntax_definition_names_is_drawn_plain_and_says_nothing() {
     let rows = markdown::rows("```frobnicate\nlet x = 1; # not rust\n```", 40);
     assert_eq!(
         drawn(&rows),
-        ["▏ frobnicate", "▏ let x = 1; # not rust"],
-        "an unknown language is a tag and its lines, and nothing else"
+        [
+            ruled_tag("frobnicate", 27),
+            String::from("▏ let x = 1; # not rust"),
+            block_rule(38),
+        ],
+        "an unknown language is a tag, its lines, and the rules around them"
     );
     assert!(
         rows[1].spans()[1..]
@@ -1738,7 +1793,7 @@ fn a_diff_row_wider_than_the_band_is_one_row_and_wholly_added() {
 
     assert_eq!(
         rows.len(),
-        2,
+        3,
         "the band never cuts a fence's line into rows of its own: {rows:?}"
     );
     assert_eq!(
@@ -1799,7 +1854,12 @@ fn a_diff_inside_a_quote_keeps_the_quotes_bar_and_its_tint() {
 
     assert_eq!(
         drawn(&rows),
-        ["▏ ▏ diff", "▏ ▏ -gone", "▏ ▏ +here"],
+        [
+            format!("▏ ▏ diff {}", hairline(31)),
+            String::from("▏ ▏ -gone"),
+            String::from("▏ ▏ +here"),
+            format!("▏ ▏ {}", hairline(36)),
+        ],
         "a quoted diff keeps the quote's bar down every row of it"
     );
     for (at, line, ink) in [(1, "-gone", Ink::Err), (2, "+here", Ink::Ok)] {
@@ -1821,7 +1881,12 @@ fn a_diff_inside_an_item_keeps_the_items_gutter_and_its_tint() {
 
     assert_eq!(
         drawn(&rows),
-        ["▏ • diff", "▏   -gone", "▏   +here"],
+        [
+            format!("▏ • diff {}", hairline(31)),
+            String::from("▏   -gone"),
+            String::from("▏   +here"),
+            format!("▏   {}", hairline(36)),
+        ],
         "a diff in an item hangs under the item's gutter"
     );
     for (at, line, ink) in [(1, "-gone", Ink::Err), (2, "+here", Ink::Ok)] {
@@ -1899,9 +1964,11 @@ fn a_fences_tag_is_the_accent_drawn_faint_behind_a_dim_bar() {
         [
             (String::from("▏ "), Look::plain(Ink::Dim)),
             (String::from("rust"), Look::new(Ink::Accent, Face::Faint)),
+            (String::from(" "), Look::plain(Ink::Plain)),
+            (hairline(33), Look::plain(Ink::Dim)),
         ],
-        "the bar a fence stands behind is the dim ink of a fact and the tag over its code is \
-         the accent drawn faint: {:?}",
+        "the bar a fence stands behind is the dim ink of a fact, the tag over its code is the \
+         accent drawn faint, and the rule that follows it is the frame's: {:?}",
         rows[0].spans()
     );
 }
@@ -1923,20 +1990,27 @@ fn a_fence_naming_a_file_draws_the_name_faint_beside_its_language() {
                 String::from("crates/sindri/src/rows.rs"),
                 Look::plain(Ink::Accent).wearing(Faces::FAINT)
             ),
+            (String::from(" "), Look::plain(Ink::Plain)),
+            (hairline(47), Look::plain(Ink::Dim)),
         ],
         "the language stands on the tag row as it always did, one space of the band's own ink \
-         and then the file the fence names in the same faint accent: {:?}",
+         and then the file the fence names in the same faint accent, the rule after them both: \
+         {:?}",
         rows[0].spans()
     );
     assert_eq!(
         drawn(&rows),
-        ["▏ rust crates/sindri/src/rows.rs", "▏ fn main() {}",],
+        [
+            ruled_tag("rust crates/sindri/src/rows.rs", 47),
+            String::from("▏ fn main() {}"),
+            block_rule(78),
+        ],
         "and the name claims no row of its own"
     );
 }
 
 #[test]
-fn a_fence_naming_no_file_draws_its_language_and_nothing_beside_it() {
+fn a_fence_naming_no_file_rules_the_rest_of_its_tag_row() {
     let rows = markdown::rows("```rust\nfn main() {}\n```", 40);
 
     assert_eq!(
@@ -1947,15 +2021,191 @@ fn a_fence_naming_no_file_draws_its_language_and_nothing_beside_it() {
                 String::from("rust"),
                 Look::plain(Ink::Accent).wearing(Faces::FAINT)
             ),
+            (String::from(" "), Look::plain(Ink::Plain)),
+            (hairline(33), Look::plain(Ink::Dim)),
         ],
-        "a fence that names no file is drawn as it always was, one word of info string and no \
-         space after it: {:?}",
+        "a fence that names no file is one word of info string and then the rule, with no name \
+         between them: {:?}",
         rows[0].spans()
     );
     assert_eq!(
         drawn(&rows),
-        ["▏ rust", "▏ fn main() {}"],
-        "and no row of it moved"
+        [
+            ruled_tag("rust", 33),
+            String::from("▏ fn main() {}"),
+            block_rule(38)
+        ],
+        "and the name claims no row of its own"
+    );
+}
+
+#[test]
+fn a_tagged_fence_opens_on_its_tag_and_a_hairline_out_to_the_bands_edge() {
+    let rows = markdown::rows("```rust\nfn main() {}\n```", 40);
+
+    assert_eq!(
+        rows[0].spans(),
+        [
+            (String::from("▏ "), Look::plain(Ink::Dim)),
+            (
+                String::from("rust"),
+                Look::plain(Ink::Accent).wearing(Faces::FAINT)
+            ),
+            (String::from(" "), Look::plain(Ink::Plain)),
+            (hairline(33), Look::plain(Ink::Dim)),
+        ],
+        "the tag of a fence is followed by one space of the band's own ink and a hairline in the \
+         frame's ruling ink: {:?}",
+        rows[0].spans()
+    );
+    assert_eq!(
+        rows[0].width(),
+        40,
+        "and the rule reaches the band's edge and no further: {:?}",
+        drawn(&rows)
+    );
+}
+
+#[test]
+fn an_untagged_fence_opens_on_the_hairline_alone() {
+    let rows = markdown::rows("```\nfn main() {}\n```", 40);
+
+    assert_eq!(
+        rows[0].spans(),
+        [
+            (String::from("▏ "), Look::plain(Ink::Dim)),
+            (hairline(38), Look::plain(Ink::Dim)),
+        ],
+        "a fence with nothing to name opens on the bar and the rule and nothing else: {:?}",
+        rows[0].spans()
+    );
+}
+
+#[test]
+fn a_code_block_written_indented_opens_on_the_hairline_alone() {
+    let rows = markdown::rows("    fn main() {}", 40);
+
+    assert_eq!(
+        rows[0].spans(),
+        [
+            (String::from("▏ "), Look::plain(Ink::Dim)),
+            (hairline(38), Look::plain(Ink::Dim)),
+        ],
+        "a block written indented opens on the rule a fence does: {:?}",
+        rows[0].spans()
+    );
+}
+
+#[test]
+fn every_code_block_closes_on_a_row_of_its_bar_and_the_same_hairline() {
+    for text in [
+        "```rust\nfn main() {}\n```",
+        "```\nfn main() {}\n```",
+        "    fn main() {}",
+    ] {
+        let rows = markdown::rows(text, 40);
+        let drawn = drawn(&rows);
+
+        assert_eq!(
+            drawn.last().map(String::as_str),
+            Some(format!("▏ {}", hairline(38)).as_str()),
+            "{text:?} closes on its bar and the rule, so the prose under it is prose: {drawn:?}"
+        );
+    }
+}
+
+#[test]
+fn an_untagged_fence_that_opens_an_item_opens_on_the_row_its_mark_stands_on() {
+    let rows = markdown::rows("- ```\n  code\n  ```", 30);
+
+    assert_eq!(
+        drawn(&rows),
+        [
+            format!("▏ • {}", hairline(26)),
+            String::from("▏   code"),
+            format!("▏   {}", hairline(26)),
+        ],
+        "the block opens on the row the item's bullet is drawn on, and the rule under it hangs \
+         past the gutter the words of the item were given"
+    );
+}
+
+#[test]
+fn a_fence_that_interrupts_an_items_words_rules_both_ends_past_the_items_gutter() {
+    let rows = markdown::rows("- here is the line\n  ```\n  let x = 1;\n  ```", 40);
+
+    assert_eq!(
+        drawn(&rows),
+        [
+            String::from("• here is the line"),
+            String::new(),
+            format!("▏   {}", hairline(36)),
+            String::from("▏   let x = 1;"),
+            format!("▏   {}", hairline(36)),
+        ],
+        "an untagged fence under an item's words is ruled at both ends like any other block, its \
+         rules standing past the item's gutter and never over the bullet"
+    );
+}
+
+#[test]
+fn the_picture_a_mermaid_fence_draws_lands_on_the_row_its_tag_was_drawn_on() {
+    let drawing = Surface::of(None, CellSize::NOMINAL, true, false);
+    let rows = markdown::rows_on("```mermaid\nflowchart TD\n  A-->B\n```", 60, 0, &drawing);
+
+    assert!(
+        rows[0].picture().is_some(),
+        "the diagram is drawn over the row the block opened on: {:?}",
+        drawn(&rows)
+    );
+    assert!(
+        drawn(&rows)[0].starts_with("▏ mermaid "),
+        "and that row is the one the tag was drawn on: {:?}",
+        drawn(&rows)[0]
+    );
+    assert_eq!(
+        drawn(&rows).last().map(String::as_str),
+        Some(format!("▏ {}", hairline(58)).as_str()),
+        "the block is still ruled shut under the room the picture takes: {:?}",
+        drawn(&rows)
+    );
+}
+
+#[test]
+fn the_closing_row_carries_no_fence_id_and_no_source() {
+    let rows = markdown::rows("```rust\nlet one = 1;\n```", 40);
+    let close = rows.last().expect("a fence closes on a row");
+
+    assert_eq!(
+        (close.fence(), close.fence_id(), close.source()),
+        (None, None, None),
+        "the closing row is no line of the fence, so it is never walked, copied or counted: {:?}",
+        drawn(&rows)
+    );
+}
+
+#[test]
+fn a_tagged_fence_pays_one_row_for_its_rule_and_an_untagged_or_indented_block_two() {
+    let body = "let one = 1;\nlet two = 2;";
+    let indented: Vec<String> = body.lines().map(|line| format!("    {line}")).collect();
+    let tagged = markdown::rows(&format!("```rust\n{body}\n```"), 40);
+    let untagged = markdown::rows(&format!("```\n{body}\n```"), 40);
+    let indented = markdown::rows(&indented.join("\n"), 40);
+
+    for rows in [&tagged, &untagged, &indented] {
+        assert_eq!(
+            rows.len(),
+            4,
+            "two lines of code are drawn as two rows of words and the rules the block is closed \
+             and opened by: the tag row of a tagged fence carries its opening rule: {:?}",
+            drawn(rows)
+        );
+    }
+    assert_eq!(
+        tagged.iter().filter(|row| row.fence().is_none()).count(),
+        2,
+        "the tag row and the closing rule are no line of the fence: {:?}",
+        drawn(&tagged)
     );
 }
 
@@ -1968,7 +2218,7 @@ fn a_fence_naming_a_file_forty_columns_cannot_hold_is_cut_at_the_bands_edge() {
 
     assert_eq!(
         rows.len(),
-        2,
+        3,
         "the name claims no row of its own, however little of it the band holds: {:?}",
         drawn(&rows)
     );
@@ -1980,7 +2230,8 @@ fn a_fence_naming_a_file_forty_columns_cannot_hold_is_cut_at_the_bands_edge() {
     );
     assert!(
         file.starts_with(drawn(&rows)[0].trim_start_matches("▏ rust ").trim_end()),
-        "the head of the name the band holds is drawn whole and its tail dropped: {:?}",
+        "the head of the name the band holds is drawn whole and its tail dropped, with no room \
+         left for a rule after it: {:?}",
         drawn(&rows)[0]
     );
     assert!(
@@ -2012,7 +2263,13 @@ fn a_fence_still_open_at_the_end_of_the_text_is_a_code_block() {
     let rows = markdown::rows("the rule is one boolean:\n```rust\nfn main() {", 40);
     assert_eq!(
         drawn(&rows),
-        ["the rule is one boolean:", "", "▏ rust", "▏ fn main() {"],
+        [
+            String::from("the rule is one boolean:"),
+            String::new(),
+            ruled_tag("rust", 33),
+            String::from("▏ fn main() {"),
+            block_rule(38),
+        ],
         "the fence and what follows it are drawn as code, under one blank row"
     );
     assert_eq!(
@@ -2032,8 +2289,9 @@ fn a_fence_line_wider_than_the_band_is_one_row_and_no_word_of_it_is_broken() {
     assert_eq!(
         drawn(&rows),
         [
-            "▏ diff",
-            "▏ +a row long enough that a narrow band cannot hold it"
+            ruled_tag("diff", 17),
+            String::from("▏ +a row long enough that a narrow band cannot hold it"),
+            block_rule(22),
         ],
         "a fence keeps the shape it was written in, so its line is one row whether or not the band \
          is wide enough for it"
@@ -2055,22 +2313,24 @@ fn a_fence_line_is_tagged_with_the_fence_it_belongs_to_and_no_prose_is() {
     assert_eq!(
         drawn(&rows),
         [
-            "▏ rust",
-            "▏ let one = 1;",
-            "",
-            "between the two fences",
-            "",
-            "▏ rust",
-            "▏ let two = 2;"
+            ruled_tag("rust", 33),
+            String::from("▏ let one = 1;"),
+            block_rule(38),
+            String::new(),
+            String::from("between the two fences"),
+            String::new(),
+            ruled_tag("rust", 33),
+            String::from("▏ let two = 2;"),
+            block_rule(38),
         ],
         "two fences and the prose between them"
     );
     let tagged: Vec<Option<usize>> = rows.iter().map(|row| row.fence().map(Fence::id)).collect();
     assert_eq!(
         tagged,
-        [None, Some(0), None, None, None, None, Some(1)],
-        "each line carries the block it is a line of, and the tag row and the prose carry none: a \
-         tag is no line of the fence and neither is a paragraph"
+        [None, Some(0), None, None, None, None, None, Some(1), None],
+        "each line carries the block it is a line of, and the tag row, the rules and the prose \
+         carry none: neither a tag nor a rule is a line of the fence"
     );
 }
 
@@ -2141,7 +2401,12 @@ fn a_mermaid_fence_that_draws_is_drawn_as_the_source_it_was_written_as() {
     let rows = markdown::rows("```mermaid\nflowchart TD\n  A-->B\n```", 200);
     assert_eq!(
         drawn(&rows),
-        ["▏ mermaid", "▏ flowchart TD", "▏ │ A-->B"],
+        [
+            ruled_tag("mermaid", 190),
+            String::from("▏ flowchart TD"),
+            String::from("▏ │ A-->B"),
+            block_rule(198),
+        ],
         "a diagram is drawn as its source, its two indented columns carrying one guide"
     );
 }
@@ -2150,11 +2415,15 @@ fn a_mermaid_fence_that_draws_is_drawn_as_the_source_it_was_written_as() {
 fn a_mermaid_fence_that_will_not_draw_shows_its_source_under_the_reason() {
     let rows = drawn(&markdown::rows("```mermaid\nnot a diagram\n```", 200));
     assert_eq!(
-        rows[..2],
-        ["▏ mermaid", "▏ not a diagram"],
+        rows[1], "▏ not a diagram",
         "the source is drawn as the block it was written as: {rows:?}"
     );
-    let reason = rows[2].to_lowercase();
+    assert_eq!(
+        rows[2],
+        block_rule(198),
+        "the block is ruled shut under its source and the reason stands outside it: {rows:?}"
+    );
+    let reason = rows[3].to_lowercase();
     assert!(
         reason.contains("could not be drawn") && reason.contains("diagram header"),
         "the row under the source is the reason, in the renderer's own words: {rows:?}"
@@ -2651,12 +2920,13 @@ fn a_fence_claims_no_ground_of_its_own_and_leaves_the_band_under_it_as_it_found_
     assert_eq!(
         drawn(&rows),
         [
-            "prose above",
-            "",
-            "▏ rust",
-            "▏ fn main() {}",
-            "",
-            "prose below",
+            String::from("prose above"),
+            String::new(),
+            ruled_tag("rust", 33),
+            String::from("▏ fn main() {}"),
+            block_rule(38),
+            String::new(),
+            String::from("prose below"),
         ],
         "the tag's row and the source's row are the words a fence is read from"
     );
@@ -2686,18 +2956,19 @@ fn a_whole_answer_claims_no_ground_of_its_own_over_a_band_or_where_none_was_clai
     );
     let laid = drawn(&rows);
     for said in [
-        "A heading",
-        "A chip make check beside 漢字.",
-        "▏ rust",
-        "▏ fn main() {}",
-        "construct │ rendering",
-        "heading   │ bold",
-        "▏ a quote says",
-        "• one",
-        "• two",
+        String::from("A heading"),
+        String::from("A chip make check beside 漢字."),
+        ruled_tag("rust", 113),
+        String::from("▏ fn main() {}"),
+        block_rule(118),
+        String::from("construct │ rendering"),
+        String::from("heading   │ bold"),
+        String::from("▏ a quote says"),
+        String::from("• one"),
+        String::from("• two"),
     ] {
         assert!(
-            laid.iter().any(|row| row == said),
+            laid.iter().any(|row| row == &said),
             "the answer holds {said:?}, the six constructs it is whole of: {laid:?}"
         );
     }
@@ -2752,14 +3023,14 @@ fn the_sentence_saying_a_diagram_will_not_draw_is_dim_prose_and_the_source_is_pl
         .unwrap_or_else(|| panic!("the row saying why the diagram did not draw: {laid:?}"));
 
     assert_eq!(
-        laid[caption - 1],
+        laid[caption - 2],
         "▏ not a diagram",
-        "the sentence stands under the fence's own source: {laid:?}"
+        "the sentence stands under the fence's own source, the block's rule between them: {laid:?}"
     );
     assert!(
-        wears(&rows[caption - 1], "not a diagram", Look::plain(Ink::Plain)),
-        "the source under the sentence is the fence's, drawn plain where no syntax names it: {:?}",
-        rows[caption - 1].spans()
+        wears(&rows[caption - 2], "not a diagram", Look::plain(Ink::Plain)),
+        "the source over the sentence is the fence's, drawn plain where no syntax names it: {:?}",
+        rows[caption - 2].spans()
     );
     let dim = Look::plain(Ink::Dim);
     assert!(
@@ -3158,7 +3429,7 @@ fn a_break_written_inside_a_fence_stays_the_glyphs_it_was_written_as() {
 
     assert_eq!(
         drawn(&rows),
-        ["▏ one<br>two"],
+        [block_rule(38), String::from("▏ one<br>two"), block_rule(38),],
         "a fence holds the glyphs it was written with, and a tag inside it is four of them"
     );
 }

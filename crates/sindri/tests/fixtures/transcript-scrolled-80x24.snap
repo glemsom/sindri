@@ -3,25 +3,25 @@ source: crates/sindri/tests/frame/mod.rs
 expression: self.text(name)
 ---
 transcript-scrolled at 80x24
-00 |  transcript and by whatever front end comes next.                              | plain:80
-01 |                                                                                | plain:80
-02 |  construct │ where it stands                                                   | plain:2 plain+bold:9 dim:3 plain+bold:5 plain:1 plain+bold:2 plain:1 plain+bold:6 plain:51
-03 |  ──────────┼───────────────────────────                                        | plain:2 dim:38 plain:40
-04 |  heading   │ in the answer's own gutter                                        | plain:11 dim:3 plain:66
-05 |  code      │ behind a bar, highlighted                                         | plain:11 dim:3 plain:66
-06 |  table     │ columns joined by a bar                                           | plain:11 dim:3 plain:66
-07 |  ──────────┴───────────────────────────                                        | plain:2 dim:38 plain:40
-08 |                                                                                | plain:80
-09 |┃›what does a row of the band say?                                              | accent:1 plain:79
-10 |⋯ 1 call · 31 ms                                                                | dim:1 plain:1 dim:14 plain:64
-11 |                                                                                | plain:80
-12 |  A row is one line                                                           █ | plain:2 plain+bold:17 plain:59 dim:1 plain:1
-13 |  ─────────────────                                                           █ | plain:2 accent+faint:17 plain:59 dim:1 plain:1
-14 |                                                                              █ | plain:78 dim:1 plain:1
-15 |  A row says the exit code and not the command, because the verdict is a fact █ | plain:78 dim:1 plain:1
-16 |  the record holds and the command is a fact the row above it holds.          █ | plain:78 dim:1 plain:1
-17 |                                                                              █ | plain:78 dim:1 plain:1
-18 |▏ rust                                                                          | dim:2 accent+faint:4 plain:74
+00 |                                                                                | plain:80
+01 |  construct │ where it stands                                                   | plain:2 plain+bold:9 dim:3 plain+bold:5 plain:1 plain+bold:2 plain:1 plain+bold:6 plain:51
+02 |  ──────────┼───────────────────────────                                        | plain:2 dim:38 plain:40
+03 |  heading   │ in the answer's own gutter                                        | plain:11 dim:3 plain:66
+04 |  code      │ behind a bar, highlighted                                         | plain:11 dim:3 plain:66
+05 |  table     │ columns joined by a bar                                           | plain:11 dim:3 plain:66
+06 |  ──────────┴───────────────────────────                                        | plain:2 dim:38 plain:40
+07 |                                                                                | plain:80
+08 |┃›what does a row of the band say?                                              | accent:1 plain:79
+09 |⋯ 1 call · 31 ms                                                                | dim:1 plain:1 dim:14 plain:64
+10 |                                                                                | plain:80
+11 |  A row is one line                                                             | plain:2 plain+bold:17 plain:61
+12 |  ─────────────────                                                           █ | plain:2 accent+faint:17 plain:59 dim:1 plain:1
+13 |                                                                              █ | plain:78 dim:1 plain:1
+14 |  A row says the exit code and not the command, because the verdict is a fact █ | plain:78 dim:1 plain:1
+15 |  the record holds and the command is a fact the row above it holds.          █ | plain:78 dim:1 plain:1
+16 |                                                                              █ | plain:78 dim:1 plain:1
+17 |▏ rust ───────────────────────────────────────────────────────────────────────█ | dim:2 accent+faint:4 plain:1 dim:72 plain:1
+18 |▏ fn main() {                                                                   | dim:2 accent+bold:2 plain:1 plain+bold:4 plain:71
 19 |  ctx █░░░░░ · model claude-sonnet-4-5… · sandbox bwrap · +9 more               | plain:2 dim:4 plain:1 dim:14 plain:18 dim:11 plain:5 dim:3 muted:7 plain:15
 20 |  prompt 5 / 6 · 4 rows back · End follows the run                              | plain:2 muted:12 dim:3 muted:11 dim:3 plain+bold:3 muted:16 plain:30
 21 |                                                                                | plain:80
