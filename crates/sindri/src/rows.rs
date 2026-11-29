@@ -59,7 +59,7 @@ const KEPT: char = '⋯';
 
 pub const FAILED: char = '!';
 
-const CUT: char = '…';
+pub(crate) const CUT: char = '▸';
 
 const RULE_INSET: &str = "  │ ";
 
@@ -95,7 +95,7 @@ impl Mark {
     }
 }
 
-pub fn marks() -> [Mark; 11] {
+pub fn marks() -> [Mark; 12] {
     [
         Mark::new(glyph_of(SPINE), SPINE_INK, "the spine a Prompt hangs on"),
         Mark::new(glyph_of(SIGIL), Ink::Plain, "the sigil a Prompt opens on"),
@@ -109,7 +109,8 @@ pub fn marks() -> [Mark; 11] {
         Mark::new(CHECK, Ink::Ok, "a Call that settled well"),
         Mark::new(CROSS, Ink::Err, "a Call or a run that failed"),
         Mark::new(FAILED, Ink::Err, "every row of a failed Call"),
-        Mark::new(PENDING, Ink::Dim, "a running Call, or a cut word"),
+        Mark::new(CUT, Ink::Dim, "a row cut at the band's edge"),
+        Mark::new(PENDING, Ink::Dim, "a running Call"),
         Mark::new(pulse::FRAME, Ink::Accent, "a run still writing"),
         Mark::new(THUMB, Ink::Dim, "where the window stands"),
     ]

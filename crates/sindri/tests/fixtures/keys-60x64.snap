@@ -56,9 +56,9 @@ keys at 60x64
 50 |│    as ⋯3                                                 │| dim:1 plain:1 dim:3 muted:26 ok:3 plain:25 dim:1
 51 |│ ✗  a Call or a run that      !  every row of a failed    │| dim:1 plain:1 err:3 muted:26 err:3 muted:21 plain:4 dim:1
 52 |│    failed                       Call                     │| dim:1 plain:1 err:3 muted:26 err:3 muted:4 plain:21 dim:1
-53 |│ …  a running Call, or a cut  ⠋  a run still writing      │| dim:1 plain:1 dim:3 muted:26 accent:3 muted:19 plain:6 dim:1
-54 |│    word                                                  │| dim:1 plain:1 dim:3 muted:26 accent:3 plain:25 dim:1
-55 |│ █  where the window stands                               │| dim:1 plain:1 dim:3 muted:23 plain:31 dim:1
+53 |│ ▸  a row cut at the band's   …  a running Call           │| dim:1 plain:1 dim:3 muted:26 dim:3 muted:14 plain:11 dim:1
+54 |│    edge                                                  │| dim:1 plain:1 dim:3 muted:26 dim:3 plain:25 dim:1
+55 |│ ⠋  a run still writing       █  where the window stands  │| dim:1 plain:1 accent:3 muted:26 dim:3 muted:23 plain:2 dim:1
 56 |╰──────────────────────────────────────────────────── Esc ─╯| dim:54 plain+bold:3 dim:3
 57 |                                                            | dim:60
 58 |                                                            | dim:60

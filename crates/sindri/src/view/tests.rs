@@ -1708,7 +1708,7 @@ fn the_transcript_band_keeps_the_ink_the_row_wrote_there() {
     let rail = laid.rail.expect("a frame this wide holds a ledger").1.area;
     let cut = (laid.transcript.y..laid.transcript.bottom()).find_map(|y| {
         let x = (laid.transcript.x..rail.x)
-            .find(|x| buffer.cell((*x, y)).expect("a cell of the band").symbol() == "…")?;
+            .find(|x| buffer.cell((*x, y)).expect("a cell of the band").symbol() == "▸")?;
         Some((x, y))
     });
 
@@ -4486,7 +4486,7 @@ fn a_row_that_carries_a_cut_mark_and_the_thumb_never_contend_for_a_cell() {
     let band = laid_out(&told).transcript;
     let thumb = thumb_rows(&buffer, band);
     let cut = (band.y..band.bottom())
-        .filter(|y| glyph_at(&buffer, band.right() - 1, *y) == '\u{2026}')
+        .filter(|y| glyph_at(&buffer, band.right() - 1, *y) == '▸')
         .collect::<Vec<u16>>();
 
     assert!(

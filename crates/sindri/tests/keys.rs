@@ -587,8 +587,8 @@ fn the_card_a_120x40_frame_opens_names_every_mark_and_keeps_no_row_of_its_body_b
     assert_eq!(
         named.len(),
         marks().len(),
-        "every mark the band draws is named on the card `?` opens at 120 columns, and none of the \
-         eleven is kept back: {named:#?}"
+        "every mark the band draws is named on the card `?` opens at 120 columns, and none of them \
+         is kept back: {named:#?}"
     );
     assert!(
         body.len() <= 38,

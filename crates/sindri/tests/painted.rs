@@ -2889,7 +2889,7 @@ fn a_drag_over_a_row_the_band_cut_copies_every_word_it_draws_and_no_cut_mark() {
     let (frame, text) = copied_over(&mut view, 40, 24, "let a_fence_line");
 
     assert!(
-        frame.rows().iter().any(|row| row.ends_with('…')),
+        frame.rows().iter().any(|row| row.ends_with('▸')),
         "a fence line wider than the band ends on the mark that says it was cut: {:?}",
         frame.rows()
     );
@@ -2899,7 +2899,7 @@ fn a_drag_over_a_row_the_band_cut_copies_every_word_it_draws_and_no_cut_mark() {
          band's own among them"
     );
     assert!(
-        !text.contains('…'),
+        !text.contains('▸'),
         "the mark is the band's, so it never reaches the clipboard: {text:?}"
     );
 }
@@ -2912,7 +2912,7 @@ fn a_drag_over_a_row_drawn_in_a_narrow_band_copies_only_the_words_the_band_holds
     let (at, _) = frame.drawn_at("let answer");
     assert_eq!(
         frame.row(at).trim_end(),
-        "▏ │   let answer = …",
+        "▏ │   let answer = ▸",
         "twenty columns cut the line the model wrote at the last one they hold"
     );
     assert_eq!(
