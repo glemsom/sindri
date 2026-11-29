@@ -55,7 +55,7 @@ const THOUGHT: &str = "│ ";
 const PENDING: char = '…';
 const CHECK: char = '✓';
 const CROSS: char = '✗';
-const KEPT: char = '⋯';
+pub(crate) const KEPT: char = '⋯';
 
 pub const FAILED: char = '!';
 

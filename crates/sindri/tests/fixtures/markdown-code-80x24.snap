@@ -12,16 +12,16 @@ markdown-code at 80x24
 06 |▏                                                                               | dim:2 plain:78
 07 |▏ impl Fence {                                                                  | dim:2 accent+bold:4 plain:1 err:5 plain:68
 08 |▏ │   fn open(tag: &'static str) -> Fence {                                     | dim:3 plain:3 accent+bold:2 plain:1 plain+bold:4 plain:7 accent+bold:7 plain:1 accent+bold:3 plain:49
-09 |▏ │   │   // the language names the parse                                       | dim:3 plain:3 dim:1 plain:3 dim+italic:31 plain:39
-10 |▏ │   │   let words = 2;                                                        | dim:3 plain:3 dim:1 plain:3 accent+bold:3 plain:9 muted:1 plain:57
-11 |▏ │   │   Fence { tag, words }                                                  | dim:3 plain:3 dim:1 plain:73
-12 |▏ │   }                                                                         | dim:3 plain:77
-13 |▏ }                                                                             | dim:2 plain:78
-14 |▏                                                                               | dim:2 plain:78
-15 |▏ fn rust() -> Fence {                                                          | dim:2 accent+bold:2 plain:1 plain+bold:4 plain:71
-16 |▏ │   Fence::open("rust")                                                       | dim:3 plain:15 ok:6 plain:56
-17 |▏ }                                                                             | dim:2 plain:78
-18 |▏ ────────────────────────────────────────────────────────────────────────────  | dim:78 plain:2
+09 |▏ ⋯ 6 rows kept back                                                            | dim:3 plain:1 dim:16 plain:60
+10 |▏ fn rust() -> Fence {                                                          | dim:2 accent+bold:2 plain:1 plain+bold:4 plain:71
+11 |▏ │   Fence::open("rust")                                                       | dim:3 plain:15 ok:6 plain:56
+12 |▏ }                                                                             | dim:2 plain:78
+13 |▏ ────────────────────────────────────────────────────────────────────────────  | dim:78 plain:2
+14 |                                                                                | plain:80
+15 |                                                                                | plain:80
+16 |                                                                                | plain:80
+17 |                                                                                | plain:80
+18 |                                                                                | plain:80
 19 |                                                                                | plain:80
 20 |                                                                                | plain:80
 21 |                                                                                | plain:80

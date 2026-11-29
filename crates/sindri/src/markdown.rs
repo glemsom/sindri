@@ -10,7 +10,7 @@ use crate::link::Way;
 use crate::mermaid::{self, Fence};
 use crate::pen;
 use crate::picture::{self, Picture, Surface};
-use crate::rows::{CUT, Row, split_at};
+use crate::rows::{CUT, KEPT, Row, split_at};
 use crate::size::{self, Sized};
 
 const OPTIONS: Options = Options::ENABLE_TABLES
@@ -34,6 +34,12 @@ pub(crate) const GUIDE: char = '│';
 
 // A fence still streaming would move the step, and every guide with it, as each line landed.
 const GUIDED_EVERY: usize = 4;
+
+const FOLD_HEAD: usize = 8;
+
+const FOLD_TAIL: usize = 3;
+
+const FOLD_WHOLE: usize = 12;
 
 const SUPERSCRIPT: [char; 10] = ['⁰', '¹', '²', '³', '⁴', '⁵', '⁶', '⁷', '⁸', '⁹'];
 
@@ -229,6 +235,7 @@ struct Room {
     gathering: Option<Note>,
     wholeness: Wholeness,
     fence: Option<usize>,
+    fold: Option<Fold>,
     opened: usize,
     source: Option<String>,
     naming: Option<usize>,
@@ -266,6 +273,7 @@ impl Room {
             gathering: None,
             wholeness: Wholeness::Whole,
             fence: None,
+            fold: None,
             opened: 0,
             source: None,
             naming: None,
@@ -694,9 +702,9 @@ impl Room {
     fn open_code(&mut self, kind: CodeBlockKind, span: &str) {
         self.open_block();
         self.lead.push((String::from(BAR), Look::plain(Ink::Dim)));
-        let tag = match kind {
-            CodeBlockKind::Fenced(tag) => tag.trim().to_owned(),
-            CodeBlockKind::Indented => String::new(),
+        let (tag, fenced) = match kind {
+            CodeBlockKind::Fenced(tag) => (tag.trim().to_owned(), true),
+            CodeBlockKind::Indented => (String::new(), false),
         };
         let info = info(&tag);
         let code = Code::of(info.language);
@@ -718,10 +726,20 @@ impl Room {
                 self.flush();
             }
         }
-        self.fence = Some(self.opened);
+        let fence = self.opened;
+        self.fence = Some(fence);
         self.opened = self.opened.saturating_add(1);
+        let arrived = match fenced {
+            true => closed(span),
+            false => self.wholeness == Wholeness::Whole,
+        };
+        self.fold = Some(Fold {
+            fence,
+            at: self.rows.len(),
+            closed: arrived,
+        });
         if info.language == "mermaid" {
-            let fence = match closed(span) {
+            let fence = match arrived {
                 true => Fence::Closed,
                 false => Fence::Streaming,
             };
@@ -770,12 +788,46 @@ impl Room {
         self.fence = None;
         self.flush_if_written();
         self.code = None;
+        self.fold_code();
         let reason = self.settle_mermaid();
         self.draw_code_rule();
         if let Some(reason) = reason {
             self.caption(&reason);
         }
         self.lead.pop();
+    }
+
+    fn fold_code(&mut self) {
+        let Some(fold) = self.fold.take() else {
+            return;
+        };
+        let kept = self.rows.len().saturating_sub(fold.at);
+        if !fold.closed || kept <= FOLD_WHOLE {
+            return;
+        }
+        let tail = self.rows.split_off(self.rows.len() - FOLD_TAIL);
+        let hid = self.rows.split_off(fold.at + FOLD_HEAD);
+        let hides = hid.len();
+        let source = hid
+            .iter()
+            .filter_map(Row::source)
+            .collect::<Vec<&str>>()
+            .join("\n");
+        let marker = self.kept_back(hides, &source, fold.fence);
+        self.push(marker);
+        self.rows.extend(tail);
+    }
+
+    fn kept_back(&self, hides: usize, source: &str, fence: usize) -> Row {
+        let mut spans = self.gutter();
+        let said = format!("{hides} rows kept back");
+        let (said, _) = split_at(&said, self.room_cells().saturating_sub(2));
+        spans.push((String::from(KEPT), Look::plain(Ink::Dim)));
+        spans.push((String::from(" "), Look::plain(Ink::Plain)));
+        spans.push((said, Look::plain(Ink::Dim)));
+        Row::of(spans)
+            .fenced(fence, pen::columns(self.columns()))
+            .sourced(source)
     }
 
     fn settle_mermaid(&mut self) -> Option<String> {
@@ -1158,6 +1210,12 @@ struct Mermaid {
     at: usize,
 }
 
+struct Fold {
+    fence: usize,
+    at: usize,
+    closed: bool,
+}
+
 /// Whether the closing line of a fenced block has arrived, read off the span the parser
 /// handed over: the parse closes the block at the end of whatever text it was given, so a
 /// fence still streaming and one that closed arrive as the same two events.
@@ -1171,10 +1229,20 @@ fn closed(span: &str) -> bool {
     let Some((marker, width, _)) = fence_line(open) else {
         return false;
     };
-    match fence_line(close) {
+    match fence_line(bare(close)) {
         Some((last, run, tail)) => last == marker && run >= width && tail.trim().is_empty(),
         None => false,
     }
+}
+
+/// The line with the quote markers and the indent a block's container puts before it taken away:
+/// a fence's closing line arrives carrying them and its opening line never does.
+fn bare(line: &str) -> &str {
+    let mut rest = line.trim_start_matches(' ');
+    while let Some(after) = rest.strip_prefix('>') {
+        rest = after.trim_start_matches(' ');
+    }
+    rest
 }
 
 /// Whether the blank line that ends a definition's block has arrived, read off the span the parser
