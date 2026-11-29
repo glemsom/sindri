@@ -527,6 +527,48 @@ fn every_row_but_a_fences_line_fits_the_width_it_was_laid_out_for() {
     }
 }
 
+#[test]
+fn a_copy_of_a_folded_fence_is_the_whole_fence_line_for_line_and_no_marker_row_of_it() {
+    let code: Vec<String> = (1..=20)
+        .map(|at| format!("let line_{at} = {at};"))
+        .collect();
+    let mut rows = Rows::new();
+    rows.measure(Measure::new(80, Surface::none(), None));
+    rows.push(answered(&format!("```rust\n{}\n```", code.join("\n"))));
+
+    let (fence, drawn) = {
+        let laid = rows.rows(0);
+        let fence = laid
+            .iter()
+            .find_map(|row| row.fence())
+            .expect("a fence of twenty rows is a fence on the band")
+            .id();
+        (
+            fence,
+            laid.iter()
+                .filter(|row| row.line_of(fence))
+                .map(words)
+                .collect::<Vec<String>>(),
+        )
+    };
+
+    assert_eq!(
+        drawn.len(),
+        12,
+        "the fence is drawn as eight rows, the row counting what it keeps back and three: {drawn:?}"
+    );
+    assert_eq!(
+        drawn[8], "▏ ⋯ 9 rows kept back",
+        "the ninth row of it counts the rows kept back out of a reader's eyes: {drawn:?}"
+    );
+    assert_eq!(
+        rows.source(0, fence).as_deref(),
+        Some(code.join("\n").as_str()),
+        "and a copy of it is the fence it was written with, line for line, the marker row no line \
+         of what the reader pastes"
+    );
+}
+
 fn answered(text: &str) -> Entry {
     Entry::Assistant {
         turn: 1,

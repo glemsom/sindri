@@ -2209,6 +2209,224 @@ fn a_tagged_fence_pays_one_row_for_its_rule_and_an_untagged_or_indented_block_tw
     );
 }
 
+fn code_of(lines: usize) -> Vec<String> {
+    (1..=lines)
+        .map(|at| format!("let line_{at} = {at};"))
+        .collect()
+}
+
+fn fence_of(lines: usize) -> String {
+    format!("```rust\n{}\n```", code_of(lines).join("\n"))
+}
+
+fn indented_of(lines: usize) -> String {
+    code_of(lines)
+        .iter()
+        .map(|line| format!("    {line}"))
+        .collect::<Vec<String>>()
+        .join("\n")
+}
+
+fn counted_back(rows: &[Row]) -> Option<&Row> {
+    rows.iter().find(|row| words(row).contains("kept back"))
+}
+
+#[test]
+fn a_fence_of_more_than_twelve_rows_is_drawn_as_its_head_the_count_and_its_tail() {
+    let code = code_of(20);
+    for (written, opening) in [
+        (fence_of(20), ruled_tag("rust", 33)),
+        (indented_of(20), block_rule(38)),
+    ] {
+        let rows = drawn(&markdown::rows(&written, 40));
+        let mut expected = vec![opening];
+        expected.extend(code[..8].iter().map(|line| format!("▏ {line}")));
+        expected.push(String::from("▏ ⋯ 9 rows kept back"));
+        expected.extend(code[17..].iter().map(|line| format!("▏ {line}")));
+        expected.push(block_rule(38));
+
+        assert_eq!(
+            rows, expected,
+            "{written:?} is twenty rows, drawn as its first eight, one row counting the nine it \
+             keeps back, and its last three"
+        );
+    }
+}
+
+#[test]
+fn a_fence_of_twelve_rows_is_drawn_whole_and_no_row_of_it_is_counted_back() {
+    let code = code_of(12);
+    let rows = markdown::rows(&fence_of(12), 40);
+    let drawn = drawn(&rows);
+
+    assert_eq!(
+        drawn,
+        [
+            vec![ruled_tag("rust", 33)],
+            code.iter().map(|line| format!("▏ {line}")).collect(),
+            vec![block_rule(38)],
+        ]
+        .concat(),
+        "twelve rows are twelve, each of them drawn as the line it was written as"
+    );
+    assert_eq!(
+        counted_back(&rows),
+        None,
+        "and a fence of twelve rows counts nothing back: {drawn:?}"
+    );
+}
+
+#[test]
+fn the_row_counting_a_fences_rows_kept_back_stands_behind_the_fences_bar_and_gutter() {
+    let code = code_of(13);
+    let quoted = code.join("\n> ");
+    let itemed = code.join("\n  ");
+    for (block, gutter) in [
+        (format!("> ```rust\n> {quoted}\n> ```"), "▏ ▏ "),
+        (format!("- ```rust\n  {itemed}\n  ```"), "▏   "),
+    ] {
+        let rows = markdown::rows(&block, 40);
+        let marker = counted_back(&rows).expect("thirteen rows are counted back");
+        let line = rows
+            .iter()
+            .find(|row| row.source() == Some("let line_1 = 1;"))
+            .expect("the fence's first line");
+
+        assert_eq!(
+            words(marker),
+            format!("{gutter}⋯ 2 rows kept back"),
+            "the count stands behind the bar and the gutter the fence's own rows are drawn \
+             behind: {:?}",
+            drawn(&rows)
+        );
+        assert_eq!(
+            marker.fence().map(Fence::gutter),
+            line.fence().map(Fence::gutter),
+            "and it stands in the gutter the lines of its fence stand in: {:?}",
+            drawn(&rows)
+        );
+        assert!(
+            wears(marker, "⋯", Look::plain(Ink::Dim))
+                && wears(marker, "2 rows kept back", Look::plain(Ink::Dim)),
+            "the count and the glyph that opens it wear the dim ink a fold is counted in: {:?}",
+            marker.spans()
+        );
+    }
+}
+
+#[test]
+fn a_copy_of_a_folded_fence_is_the_whole_fence_line_for_line_and_holds_no_marker_row() {
+    let code = code_of(20);
+    let rows = markdown::rows(&fence_of(20), 40);
+    let fence = rows
+        .iter()
+        .find_map(|row| row.fence())
+        .expect("a fence of twenty rows is a fence")
+        .id();
+    let copied: Vec<&str> = rows
+        .iter()
+        .filter(|row| row.line_of(fence))
+        .filter_map(Row::source)
+        .collect();
+
+    assert_eq!(
+        copied.join("\n"),
+        code.join("\n"),
+        "a copy reads the fence it was written with, line for line, at the indentation it was \
+         written at"
+    );
+    assert!(
+        !copied.iter().any(|line| line.contains("kept back")),
+        "and the row that hides twenty rows from a reader's eyes is no line of what they paste: \
+         {copied:?}"
+    );
+
+    let marker = counted_back(&rows).expect("twenty rows are counted back");
+    assert_eq!(
+        marker.fence().map(Fence::id),
+        Some(fence),
+        "the row counting the rows kept back carries the fence it stands in, which is how a copy \
+         finds it: {:?}",
+        marker.spans()
+    );
+    assert_eq!(
+        marker.source(),
+        Some(code[8..17].join("\n").as_str()),
+        "and the source of every row it hides, which is what a copy reads off it: {:?}",
+        marker.source()
+    );
+}
+
+#[test]
+fn a_fence_still_arriving_is_drawn_whole_and_folded_only_once_its_closing_line_has_arrived() {
+    let code = code_of(20);
+    for (arriving, closing) in [
+        (
+            format!("```rust\n{}", code.join("\n")),
+            String::from("\n```"),
+        ),
+        (
+            format!("> ```rust\n> {}", code.join("\n> ")),
+            String::from("\n> ```"),
+        ),
+    ] {
+        let open = markdown::rows_in(
+            &arriving,
+            40,
+            0,
+            "",
+            &Surface::none(),
+            markdown::Wholeness::Arriving,
+        );
+
+        assert_eq!(
+            counted_back(&open),
+            None,
+            "a fence still arriving is never folded, so no row of it counts what is kept back: {:?}",
+            drawn(&open)
+        );
+        assert_eq!(
+            open.iter().filter(|row| row.fence().is_some()).count(),
+            20,
+            "and every row it has landed is drawn: {:?}",
+            drawn(&open)
+        );
+
+        let landed = markdown::rows_in(
+            &format!("{arriving}{closing}"),
+            40,
+            0,
+            "",
+            &Surface::none(),
+            markdown::Wholeness::Arriving,
+        );
+        assert!(
+            counted_back(&landed).is_some_and(|row| words(row).ends_with("⋯ 9 rows kept back")),
+            "the same answer is folded once the fence's closing line has arrived: {:?}",
+            drawn(&landed)
+        );
+    }
+}
+
+#[test]
+fn a_folded_fence_is_ruled_above_and_below_as_an_unfolded_fence_is() {
+    let folded = markdown::rows(&fence_of(20), 40);
+    let whole = markdown::rows(&fence_of(2), 40);
+
+    assert_eq!(
+        (drawn(&folded).first(), drawn(&whole).first()),
+        (Some(&ruled_tag("rust", 33)), Some(&ruled_tag("rust", 33))),
+        "a folded fence opens on the tag row an unfolded one opens on: {:?}",
+        drawn(&folded)
+    );
+    assert_eq!(
+        (drawn(&folded).last(), drawn(&whole).last()),
+        (Some(&block_rule(38)), Some(&block_rule(38))),
+        "and closes on the rule it closes on, the rows kept back standing between them: {:?}",
+        drawn(&folded)
+    );
+}
+
 #[test]
 fn a_fence_naming_a_file_forty_columns_cannot_hold_is_cut_at_the_bands_edge() {
     let file = "crates/sindri/src/provider/transport/hauling/the/whole/of/it.rs";
