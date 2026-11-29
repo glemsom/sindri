@@ -1940,9 +1940,14 @@ fn a_fence_line_wider_than_the_band_is_cut_at_its_edge_and_its_last_cell_says_mo
     let buffer = painted_in(&rows, &mut links, 40);
 
     assert!(
-        buffer[(39, 1)].symbol() == "…",
+        buffer[(39, 1)].symbol() == "▸",
         "the last cell of the row the band cuts says more words stand past it: {:?}",
         buffer[(39, 1)].symbol()
+    );
+    assert_eq!(
+        Ink::of(&buffer[(39, 1)], &Palette::TRUECOLOR),
+        Some(Ink::Dim),
+        "and the mark is the frame's ruling ink, so a cut is never read as a word of the code"
     );
     let drawn: String = (0..40).map(|x| buffer[(x, 1)].symbol()).collect();
     assert!(
@@ -1950,14 +1955,39 @@ fn a_fence_line_wider_than_the_band_is_cut_at_its_edge_and_its_last_cell_says_mo
         "no cell of the band past its edge holds a glyph of the line: {drawn:?}"
     );
     assert!(
-        !buffer[(39, 4)].symbol().eq("…"),
+        !buffer[(39, 4)].symbol().eq("▸"),
         "a fence line the band holds whole carries no mark of a cut: {:?}",
         buffer[(39, 4)].symbol()
     );
     assert!(
-        !rows[1].spans().iter().any(|(text, _)| text.contains('…')),
+        !rows[1].spans().iter().any(|(text, _)| text.contains('▸')),
         "the cut is no cell of the row's spans, so a copy never takes it: {:?}",
         rows[1].spans()
+    );
+}
+
+#[test]
+fn a_cut_word_of_prose_wears_the_mark_a_cut_line_of_code_wears() {
+    let prose = markdown::rows("> [!IMPORTANT]", 8);
+    let code = markdown::rows(
+        "```rust\nlet a_line_of_rust_wider_than_the_band_its_own_row_is_drawn_in = 1;\n```",
+        40,
+    );
+    let mut links = Links::none();
+    let buffer = painted_in(&code, &mut links, 40);
+
+    let cut = buffer[(39, 1)].symbol().to_owned();
+    assert_eq!(
+        words(&prose[0]).chars().next_back().map(String::from),
+        Some(cut.clone()),
+        "a word of prose the band cuts ends on the mark a cut line of code wears: {:?} against \
+         {:?}",
+        drawn(&prose),
+        buffer[(39, 1)].symbol()
+    );
+    assert!(
+        !cut.eq("…"),
+        "the mark is no character code spells, so a cut is never read as a word the model wrote"
     );
 }
 
@@ -3256,7 +3286,7 @@ fn a_name_a_band_leaves_no_room_for_is_cut_at_its_tail_and_the_cut_is_marked() {
 
     assert_eq!(
         drawn(&rows),
-        ["▏ Impor…"],
+        ["▏ Impor▸"],
         "the name is cut to the room the bar leaves and the cut is marked: {rows:?}"
     );
     assert_eq!(

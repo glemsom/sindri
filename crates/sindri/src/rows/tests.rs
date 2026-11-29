@@ -88,3 +88,41 @@ fn the_facts_a_tally_states_are_joined_by_the_gap_the_rail_states_its_own_with()
         "and the bill's two figures are parted by the same gap"
     );
 }
+
+#[test]
+fn the_mark_a_cut_row_wears_is_named_apart_from_the_one_a_running_call_wears() {
+    let named = |glyph: char| {
+        marks()
+            .into_iter()
+            .find(|mark| mark.glyph() == glyph)
+            .unwrap_or_else(|| panic!("the marks table names {glyph}: {:?}", marks()))
+    };
+
+    let cut = named(CUT);
+    assert_eq!(cut.ink(), Ink::Dim, "a cut is the frame's ruling ink");
+    assert!(
+        cut.says().contains("cut") && !cut.says().contains("running"),
+        "the words for the mark a cut row wears say what a cut is, and never a call still \
+         writing: {}",
+        cut.says()
+    );
+
+    let pending = named(PENDING);
+    assert_eq!(pending.ink(), Ink::Dim, "a running call is dim as it was");
+    assert!(
+        pending.says().contains("running") && !pending.says().contains("cut"),
+        "the mark a running call wears says a call is running and nothing of a cut: {}",
+        pending.says()
+    );
+    assert_ne!(
+        cut.glyph(),
+        pending.glyph(),
+        "the two are drawn in different glyphs, so no row is read for the other"
+    );
+
+    assert_eq!(
+        named(KEPT).says(),
+        "rows a Fold keeps back, as ⋯3",
+        "the count a fold keeps rows back in is named as it was"
+    );
+}

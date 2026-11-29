@@ -450,7 +450,7 @@ fn a_call_lays_its_command_and_output_behind_one_rule_at_the_gutters_own_column(
             assert_eq!(wide, rule + 2, "{}", shown.row(wide_row));
             assert_eq!(
                 shown.glyph(band.right() - 1, wide_row),
-                '…',
+                '▸',
                 "a row the band cuts keeps the transcript's cut mark: {}",
                 shown.row(wide_row)
             );
@@ -613,7 +613,7 @@ fn closed_head_prioritizes_the_command_and_kept_count_at_six_measures() {
             assert!(!row.contains("1.2 s"), "{row}");
         }
         if width <= 50 {
-            assert!(row.contains('…'), "{row}");
+            assert!(row.contains('▸'), "{row}");
         }
     }
 }

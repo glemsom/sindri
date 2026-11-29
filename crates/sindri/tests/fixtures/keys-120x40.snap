@@ -40,6 +40,6 @@ keys at 120x40
 34 |                        │ │  the lane a thought is set in    ▏  the bar a fence or quote sets  │                        | dim:25 plain:1 dim:3 muted:32 dim:3 muted:29 plain:2 dim:25
 35 |                        │ ⋯  rows a Fold keeps back, as ⋯3   ✓  a Call that settled well       │                        | dim:25 plain:1 dim:3 muted:32 ok:3 muted:24 plain:7 dim:25
 36 |                        │ ✗  a Call or a run that failed     !  every row of a failed Call     │                        | dim:25 plain:1 err:3 muted:32 err:3 muted:26 plain:5 dim:25
-37 |                        │ …  a running Call, or a cut word   ⠋  a run still writing            │                        | dim:25 plain:1 dim:3 muted:32 accent:3 muted:19 plain:12 dim:25
-38 |┃›what should the run do│ █  where the window stands                                           │                        | dim:25 plain:1 dim:3 muted:23 plain:43 dim:25
+37 |                        │ ▸  a row cut at the band's edge    …  a running Call                 │                        | dim:25 plain:1 dim:3 muted:32 dim:3 muted:14 plain:17 dim:25
+38 |┃›what should the run do│ ⠋  a run still writing             █  where the window stands        │                        | dim:25 plain:1 accent:3 muted:32 dim:3 muted:23 plain:8 dim:25
 39 |  Enter send · / command╰──────────────────────────────────────────────────────────────── Esc ─╯                        | dim:90 plain+bold:3 dim:27

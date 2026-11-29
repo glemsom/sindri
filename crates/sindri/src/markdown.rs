@@ -10,7 +10,7 @@ use crate::link::Way;
 use crate::mermaid::{self, Fence};
 use crate::pen;
 use crate::picture::{self, Picture, Surface};
-use crate::rows::{Row, split_at};
+use crate::rows::{CUT, Row, split_at};
 use crate::size::{self, Sized};
 
 const OPTIONS: Options = Options::ENABLE_TABLES
@@ -787,7 +787,7 @@ impl Room {
             true => kept,
             false => {
                 let (kept, _) = split_at(name, self.room_cells().saturating_sub(1));
-                format!("{kept}…")
+                format!("{kept}{CUT}")
             }
         };
         let mut spans = self.gutter();

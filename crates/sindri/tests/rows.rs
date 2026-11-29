@@ -5018,6 +5018,36 @@ fn the_marks_the_keys_screen_names_are_the_marks_the_band_draws_and_no_others() 
         }
     }
 
+    let mut cut = Rows::new();
+    cut.measure(Measure::new(40, Surface::none(), None));
+    cut.push(answered(TWO_FENCES));
+    let laid = cut.rows(0);
+    let band = Rect::new(
+        0,
+        0,
+        40,
+        u16::try_from(laid.len()).expect("a frame this short"),
+    );
+    let mut buffer = Buffer::empty(band);
+    let mut links = Links::none();
+    let mut sizes = Sizes::none();
+    for (y, row) in laid.iter().enumerate() {
+        let area = Rect {
+            y: band
+                .y
+                .saturating_add(u16::try_from(y).expect("a frame this short")),
+            ..band
+        };
+        row.paint(
+            area,
+            &mut buffer,
+            &Palette::TRUECOLOR,
+            &mut links,
+            &mut sizes,
+        );
+    }
+    note(cells_of(&frame::holding(buffer, Palette::TRUECOLOR)));
+
     let mut scrolled = Rows::new();
     scrolled.measure(Measure::new(120, Surface::none(), None));
     for which in 1..=80 {
