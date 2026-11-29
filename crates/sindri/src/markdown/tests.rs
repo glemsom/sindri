@@ -1755,7 +1755,7 @@ fn a_language_no_syntax_definition_names_wears_the_dim_ink_and_its_file_beside_i
             (String::from(" "), Look::plain(Ink::Plain)),
             (String::from("one/file.frob"), Look::plain(Ink::Dim)),
             (String::from(" "), Look::plain(Ink::Plain)),
-            (hairline(33), Look::plain(Ink::Dim)),
+            (format!("{}⧉", hairline(32)), Look::plain(Ink::Dim)),
         ],
         "a language nothing in this build parses claims no accent: the tag wears the frame's dim \
          ink, and the file beside it the same, because the two are one row's words: {:?}",
@@ -1810,7 +1810,7 @@ fn a_diffs_tag_wears_the_accent_a_parsed_language_wears() {
             (String::from("▏ "), Look::plain(Ink::Dim)),
             (String::from("diff"), Look::new(Ink::Accent, Face::Faint)),
             (String::from(" "), Look::plain(Ink::Plain)),
-            (hairline(33), Look::plain(Ink::Dim)),
+            (format!("{}⧉", hairline(32)), Look::plain(Ink::Dim)),
         ],
         "a diff is told apart by the ink it gives its own rows, so its tag claims the accent the \
          tag of a parsed language claims: {:?}",
