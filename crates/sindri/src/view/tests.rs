@@ -3152,6 +3152,11 @@ fn the_key_that_opens_a_fold_opens_the_folded_fence_the_mark_stands_on_and_close
     view.pointer(&told, Pointer::Drag(Cell::new(count, 30)));
     view.pointer(&told, Pointer::Release(Cell::new(count, 30)));
     let _ = painted_and_told(&mut view, 120, 40);
+    assert!(
+        !holds(&folded, "let line_9 = 9;"),
+        "the fold keeps the ninth line of the fence out of the reader's eyes: {:?}",
+        frame_rows(&folded)
+    );
 
     assert_eq!(
         view.key(Key::Fold),
@@ -3160,8 +3165,8 @@ fn the_key_that_opens_a_fold_opens_the_folded_fence_the_mark_stands_on_and_close
     );
     let (opened, told) = painted_and_told(&mut view, 120, 40);
     assert!(
-        !holds(&opened, "rows kept back") && holds(&opened, "let line_20 = 20;"),
-        "the fence is drawn whole, its head and its count gone: {:?}",
+        !holds(&opened, "rows kept back") && holds(&opened, "let line_9 = 9;"),
+        "the fence is drawn whole, the rows its fold hid drawn and its count gone: {:?}",
         frame_rows(&opened)
     );
 

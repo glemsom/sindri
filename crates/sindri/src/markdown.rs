@@ -10,7 +10,7 @@ use crate::link::Way;
 use crate::mermaid::{self, Fence};
 use crate::pen;
 use crate::picture::{self, Picture, Surface};
-use crate::rows::{CUT, KEPT, Row, split_at};
+use crate::rows::{CUT, Row, kept_back, split_at};
 use crate::size::{self, Sized};
 
 const OPTIONS: Options = Options::ENABLE_TABLES
@@ -237,8 +237,8 @@ struct Room {
     gathering: Option<Note>,
     wholeness: Wholeness,
     fence: Option<usize>,
-    fold: Option<Fold>,
-    opened: usize,
+    fold: Option<Foldable>,
+    next_fence: usize,
     open: Vec<usize>,
     source: Option<String>,
     naming: Option<usize>,
@@ -277,7 +277,7 @@ impl Room {
             wholeness: Wholeness::Whole,
             fence: None,
             fold: None,
-            opened: 0,
+            next_fence: 0,
             open: Vec::new(),
             source: None,
             naming: None,
@@ -721,23 +721,23 @@ impl Room {
         };
         self.code = Some(code);
         match tag.is_empty() {
-            true => self.draw_code_rule(),
+            true => self.open_code_rule(),
             false => {
                 self.place(info.language, look, false);
                 self.draw_name(info.file, look);
                 self.rule_to_the_edge();
-                self.naming = Some(self.opened);
+                self.naming = Some(self.next_fence);
                 self.flush();
             }
         }
-        let fence = self.opened;
+        let fence = self.next_fence;
         self.fence = Some(fence);
-        self.opened = self.opened.saturating_add(1);
+        self.next_fence = self.next_fence.saturating_add(1);
         let arrived = match fenced {
             true => closed(span),
             false => self.wholeness == Wholeness::Whole,
         };
-        self.fold = Some(Fold {
+        self.fold = Some(Foldable {
             fence,
             at: self.rows.len(),
             closed: arrived,
@@ -770,10 +770,18 @@ impl Room {
         self.extend(&COPY.to_string(), Look::plain(Ink::Dim));
     }
 
-    fn draw_code_rule(&mut self) {
+    fn close_code_rule(&mut self) {
         let mut spans = self.gutter();
         let run = pen::filled(pen::columns(self.room_cells()), HAIRLINE);
         spans.push((run, Look::plain(Ink::Dim)));
+        self.first = false;
+        self.push(Row::of(spans));
+    }
+
+    fn open_code_rule(&mut self) {
+        let mut spans = self.gutter();
+        let run = pen::filled(pen::columns(self.room_cells().saturating_sub(1)), HAIRLINE);
+        spans.push((format!("{run}{COPY}"), Look::plain(Ink::Dim)));
         self.first = false;
         self.push(Row::of(spans));
     }
@@ -792,9 +800,13 @@ impl Room {
         self.fence = None;
         self.flush_if_written();
         self.code = None;
-        self.fold_code();
-        let reason = self.settle_mermaid();
-        self.draw_code_rule();
+        // The picture pads its rows from the fence's tag row down, so a fold over it would cut
+        // away the rows the diagram is drawn on.
+        let (drew, reason) = self.settle_mermaid();
+        if !drew {
+            self.fold_code();
+        }
+        self.close_code_rule();
         if let Some(reason) = reason {
             self.caption(&reason);
         }
@@ -817,28 +829,23 @@ impl Room {
             .filter_map(Row::source)
             .collect::<Vec<&str>>()
             .join("\n");
-        let marker = self.kept_back(hides, &source, fold.fence);
+        let room = self.room_cells().saturating_sub(self.columns());
+        let room = u16::try_from(room).unwrap_or(u16::MAX);
+        let marker = Row::of(self.gutter())
+            .followed_by(&kept_back(hides, room))
+            .fenced(fold.fence, pen::columns(self.columns()))
+            .keeping(hides)
+            .sourced(source);
         self.push(marker);
         self.rows.extend(tail);
     }
 
-    fn kept_back(&self, hides: usize, source: &str, fence: usize) -> Row {
-        let mut spans = self.gutter();
-        let said = format!("{hides} rows kept back");
-        let (said, _) = split_at(&said, self.room_cells().saturating_sub(2));
-        spans.push((String::from(KEPT), Look::plain(Ink::Dim)));
-        spans.push((String::from(" "), Look::plain(Ink::Plain)));
-        spans.push((said, Look::plain(Ink::Dim)));
-        Row::of(spans)
-            .fenced(fence, pen::columns(self.columns()))
-            .hiding(hides)
-            .sourced(source)
-    }
-
-    fn settle_mermaid(&mut self) -> Option<String> {
-        let mermaid = self.mermaid.take()?;
+    fn settle_mermaid(&mut self) -> (bool, Option<String>) {
+        let Some(mermaid) = self.mermaid.take() else {
+            return (false, None);
+        };
         match mermaid::block(&mermaid.source, mermaid.fence) {
-            mermaid::Block::Refused { caption } => Some(caption),
+            mermaid::Block::Refused { caption } => (false, Some(caption)),
             mermaid::Block::Picture(diagram) if self.surface.draws() => {
                 match self
                     .pictured_on()
@@ -846,12 +853,12 @@ impl Room {
                 {
                     Ok(measured) => {
                         self.pictured(mermaid.at, &measured);
-                        None
+                        (true, None)
                     }
-                    Err(refusal) => Some(refusal.message()),
+                    Err(refusal) => (false, Some(refusal.message())),
                 }
             }
-            _ => None,
+            _ => (false, None),
         }
     }
 
@@ -1170,7 +1177,7 @@ impl Room {
 
     fn definitions(&mut self) -> Vec<Row> {
         let mut laid = Vec::new();
-        let mut opened = self.opened;
+        let mut next_fence = self.next_fence;
         for (at, name) in self.refs.iter().enumerate() {
             let Some(note) = self.notes.iter().find(|note| note.name == *name) else {
                 continue;
@@ -1182,7 +1189,7 @@ impl Room {
             let mut room = Room::new(self.wide, &self.surface);
             room.base.clone_from(&self.base);
             room.refs.clone_from(&self.refs);
-            room.opened = opened;
+            room.next_fence = next_fence;
             room.marks.push(Mark {
                 text: format!("{} ", superscript(number)),
                 ink: Ink::Dim,
@@ -1195,10 +1202,10 @@ impl Room {
                 let gutter = room.gutter();
                 room.push(Row::of(gutter));
             }
-            opened = room.opened;
+            next_fence = room.next_fence;
             laid.extend(room.rows);
         }
-        self.opened = opened;
+        self.next_fence = next_fence;
         laid
     }
 }
@@ -1215,7 +1222,7 @@ struct Mermaid {
     at: usize,
 }
 
-struct Fold {
+struct Foldable {
     fence: usize,
     at: usize,
     closed: bool,

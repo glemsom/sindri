@@ -161,7 +161,7 @@ pub struct Row {
     sizes: Vec<Sized>,
     fence: Option<Fence>,
     source: Option<String>,
-    hides: Option<usize>,
+    kept: Option<usize>,
     names: Option<usize>,
     band: Option<Band>,
 }
@@ -204,7 +204,7 @@ impl Row {
             sizes: Vec::new(),
             fence: None,
             source: None,
-            hides: None,
+            kept: None,
             names: None,
             band: None,
         }
@@ -232,7 +232,7 @@ impl Row {
             sizes: Vec::new(),
             fence: None,
             source: None,
-            hides: None,
+            kept: None,
             names: None,
             band: None,
         }
@@ -260,13 +260,13 @@ impl Row {
         self.fence
     }
 
-    pub fn hiding(mut self, hides: usize) -> Row {
-        self.hides = Some(hides);
+    pub fn keeping(mut self, kept: usize) -> Row {
+        self.kept = Some(kept);
         self
     }
 
-    pub fn hides(&self) -> Option<usize> {
-        self.hides
+    pub fn kept(&self) -> Option<usize> {
+        self.kept
     }
 
     pub fn sourced(mut self, source: impl Into<String>) -> Row {
@@ -333,7 +333,7 @@ impl Row {
             picture: self.picture,
             fence: self.fence,
             source: self.source,
-            hides: self.hides,
+            kept: self.kept,
             names: self.names,
             band: self.band,
         }
@@ -533,7 +533,7 @@ pub fn layout_on(entry: &Entry, cols: u16, surface: &Surface, ground: Option<&Gr
         INDENT,
         surface,
         ground,
-        Folds {
+        Folding {
             place: Fold::Closed,
             open: &[],
         },
@@ -543,7 +543,7 @@ pub fn layout_on(entry: &Entry, cols: u16, surface: &Surface, ground: Option<&Gr
 }
 
 #[derive(Clone, Copy, Debug)]
-struct Folds<'a> {
+struct Folding<'a> {
     place: Fold,
     open: &'a [usize],
 }
@@ -554,7 +554,7 @@ fn laid(
     gutter: &str,
     surface: &Surface,
     ground: Option<&Ground>,
-    folds: Folds<'_>,
+    folds: Folding<'_>,
     head: Option<&Head>,
 ) -> (Vec<Row>, Option<usize>) {
     let fold = folds.place;
@@ -662,9 +662,17 @@ fn folded_prompt(mut words: Vec<Row>, cols: u16, fold: Fold) -> (Vec<Row>, Optio
     (words, Some(kept))
 }
 
-fn kept_back(kept: usize, cols: u16) -> Row {
+pub(crate) fn kept_back(kept: usize, room: u16) -> Row {
     let words = format!("{kept} rows kept back");
-    marked(&KEPT.to_string(), Ink::Dim, vec![(words, Ink::Dim)], cols)
+    let counted = vec![(words, Ink::Dim)];
+    match room > 2 {
+        true => Row::of([
+            (String::from(KEPT), Look::plain(Ink::Dim)),
+            (String::from(" "), Look::plain(Ink::Plain)),
+        ])
+        .followed_by(&fitted(counted, room - 2)),
+        false => fitted(counted, room),
+    }
 }
 
 #[derive(Debug, Default)]
@@ -1124,7 +1132,7 @@ fn answered(
     gutter: &str,
     surface: &Surface,
     ground: Option<&Ground>,
-    folds: Folds<'_>,
+    folds: Folding<'_>,
 ) -> (Vec<Row>, Option<usize>) {
     let cols = cols.max(1);
     let fold = folds.place;
@@ -1902,7 +1910,7 @@ impl Rows {
     fn folds(&mut self, at: usize, fence: usize) -> bool {
         self.rows(at)
             .iter()
-            .any(|row| row.line_of(fence) && row.hides().is_some())
+            .any(|row| row.line_of(fence) && row.kept().is_some())
     }
 
     fn unlay(&mut self) {
@@ -1933,7 +1941,7 @@ impl Rows {
         let surface = &self.measure.surface;
         let ground = self.measure.ground.as_ref();
         let held = &self.held[at];
-        let folds = Folds {
+        let folds = Folding {
             place: held.fold,
             open: &held.open,
         };
