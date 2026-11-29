@@ -569,6 +569,60 @@ fn a_copy_of_a_folded_fence_is_the_whole_fence_line_for_line_and_no_marker_row_o
     );
 }
 
+#[test]
+fn a_fences_count_of_rows_kept_back_is_the_shape_and_the_words_a_results_count_is() {
+    let code: Vec<String> = (1..=20)
+        .map(|at| format!("let line_{at} = {at};"))
+        .collect();
+    let mut rows = Rows::new();
+    rows.measure(Measure::new(80, Surface::none(), None));
+    rows.push(answered(&format!("```rust\n{}\n```", code.join("\n"))));
+
+    let counting = |laid: &[Row]| {
+        let row = laid
+            .iter()
+            .find(|row| words(row).contains("kept back"))
+            .unwrap_or_else(|| {
+                let said: Vec<String> = laid.iter().map(words).collect();
+                panic!("no row counting rows kept back: {said:?}")
+            });
+        (words(row), inks(row))
+    };
+    let (fence, fence_inks) = counting(rows.rows(0));
+    let (result, result_inks) = counting(&layout(&long_result(1), 80));
+
+    assert_eq!(
+        (fence.as_str(), result.as_str()),
+        ("▏ ⋯ 9 rows kept back", "⋯ 18 rows kept back"),
+        "each fold counts its own rows back behind the frame's own glyph"
+    );
+    let counted = |said: &str| {
+        let (_, counted) = said
+            .split_once('⋯')
+            .expect("the fold's glyph opens the count");
+        let (number, words) = counted
+            .trim_start()
+            .split_once(' ')
+            .expect("a count of its own and the words that say what it counts");
+        assert!(
+            number.chars().all(|glyph| glyph.is_ascii_digit()),
+            "the glyph is followed by the number it counts: {said:?}"
+        );
+        words.to_owned()
+    };
+    assert_eq!(
+        counted(&fence),
+        counted(&result),
+        "and a fence's count is the same shape and the same words as a result's: {fence:?}, \
+         {result:?}"
+    );
+    assert_eq!(
+        fence_inks, result_inks,
+        "drawn in the same inks, the glyph and its words in the dim ink a fold is counted in: \
+         {fence:?}, {result:?}"
+    );
+}
+
 fn fence_ids(rows: &mut Rows, at: usize) -> Vec<usize> {
     let mut ids: Vec<usize> = rows
         .rows(at)
@@ -1870,7 +1924,7 @@ fn a_fence_that_is_still_open_draws_the_rest_of_the_answer_as_code() {
         [
             String::from("  Here is the rule:"),
             String::new(),
-            format!("▏ {}", "─".repeat(38)),
+            format!("▏ {}⧉", "─".repeat(37)),
             String::from("▏ a fence still open"),
             String::from("▏ │   is a code block"),
             format!("▏ {}", "─".repeat(38)),
@@ -5222,8 +5276,6 @@ fn cells_of(frame: &frame::Frame) -> Vec<(char, Look)> {
     cells
 }
 
-/// The glyph a result's detail sets between its words and the hairline the frame rules a block
-/// with: neither is a mark, and neither is named on a screen.
 const UNMARKED: [char; 2] = ['·', '─'];
 
 #[test]

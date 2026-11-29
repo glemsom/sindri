@@ -106,6 +106,10 @@ fn block_rule(room: usize) -> String {
     format!("▏ {}", hairline(room))
 }
 
+fn opening_rule(room: usize) -> String {
+    format!("▏ {}⧉", hairline(room.saturating_sub(1)))
+}
+
 fn ruled_tag(words: &str, room: usize) -> String {
     format!("▏ {words} {}⧉", hairline(room.saturating_sub(1)))
 }
@@ -1079,7 +1083,7 @@ fn a_fences_words_are_drawn_as_the_fence_drew_them_and_a_mark_inside_one_stays_a
     assert_eq!(
         drawn(&rows),
         [
-            block_rule(38),
+            opening_rule(38),
             String::from("▏ **b** and *i* and ~~s~~ stay glyphs"),
             block_rule(38),
             String::new(),
@@ -1565,7 +1569,7 @@ fn a_line_with_no_leading_space_carries_no_guide_and_neither_does_one_indented_a
     assert_eq!(
         drawn(&rows),
         [
-            block_rule(38),
+            opening_rule(38),
             String::from("▏ zero"),
             String::from("▏  one"),
             block_rule(38),
@@ -1724,7 +1728,7 @@ fn a_fence_of_no_language_carries_the_frames_own_guide_over_plain_words() {
     assert_eq!(
         drawn(&rows),
         [
-            block_rule(38),
+            opening_rule(38),
             String::from("▏ fn open() {"),
             String::from("▏ │   let x = 1;"),
             String::from("▏ }"),
@@ -2151,44 +2155,58 @@ fn a_fences_tag_row_ends_in_the_copy_mark_the_hairline_holds_room_for() {
 }
 
 #[test]
-fn a_tag_row_the_name_fills_to_the_edge_carries_no_copy_mark() {
+fn a_file_name_that_fills_the_room_leaves_the_copy_mark_no_cell_to_stand_in() {
     let file = "crates/sindri/src/provider/transport/hauling/the/whole/of/it.rs";
     let rows = markdown::rows(&format!("```rust {file}\nfn main() {{}}\n```"), 40);
 
+    assert_eq!(
+        rows[0].width(),
+        40,
+        "the name fills the room the rule and the mark would have taken: {:?}",
+        drawn(&rows)
+    );
     assert!(
-        !drawn(&rows)[0].contains('⧉'),
-        "a name the band cuts leaves the rule no room, so the mark it would end has none either: \
-         {:?}",
+        !drawn(&rows)[0].contains('⧉') && !drawn(&rows)[0].contains('─'),
+        "so the mark the rule ends in is the one thing that gives way to the name, and never the \
+         other way about: {:?}",
         drawn(&rows)
     );
 }
 
 #[test]
-fn an_untagged_fence_opens_on_the_hairline_alone() {
+fn an_untagged_fence_opens_on_a_rule_that_names_nothing_and_ends_in_the_copy_mark() {
     let rows = markdown::rows("```\nfn main() {}\n```", 40);
 
     assert_eq!(
         rows[0].spans(),
         [
             (String::from("▏ "), Look::plain(Ink::Dim)),
-            (hairline(38), Look::plain(Ink::Dim)),
+            (format!("{}⧉", hairline(37)), Look::plain(Ink::Dim)),
         ],
-        "a fence with nothing to name opens on the bar and the rule and nothing else: {:?}",
+        "a fence with nothing to name opens on the bar and a rule no tag stands before, and the \
+         rule ends in the copy mark a tagged fence's rule ends in: {:?}",
         rows[0].spans()
+    );
+    assert_eq!(
+        rows[0].width(),
+        40,
+        "and the mark takes the last cell of the band's edge: {:?}",
+        drawn(&rows)
     );
 }
 
 #[test]
-fn a_code_block_written_indented_opens_on_the_hairline_alone() {
+fn a_code_block_written_indented_opens_on_a_rule_that_names_nothing_and_ends_in_the_copy_mark() {
     let rows = markdown::rows("    fn main() {}", 40);
 
     assert_eq!(
         rows[0].spans(),
         [
             (String::from("▏ "), Look::plain(Ink::Dim)),
-            (hairline(38), Look::plain(Ink::Dim)),
+            (format!("{}⧉", hairline(37)), Look::plain(Ink::Dim)),
         ],
-        "a block written indented opens on the rule a fence does: {:?}",
+        "a block written indented opens on the rule a fence does, ending in the same copy mark: \
+         {:?}",
         rows[0].spans()
     );
 }
@@ -2218,12 +2236,12 @@ fn an_untagged_fence_that_opens_an_item_opens_on_the_row_its_mark_stands_on() {
     assert_eq!(
         drawn(&rows),
         [
-            format!("▏ • {}", hairline(26)),
+            format!("▏ • {}⧉", hairline(25)),
             String::from("▏   code"),
             format!("▏   {}", hairline(26)),
         ],
-        "the block opens on the row the item's bullet is drawn on, and the rule under it hangs \
-         past the gutter the words of the item were given"
+        "the block opens on the row the item's bullet is drawn on, and its rule ends in the copy \
+         mark past the gutter the words of the item were given"
     );
 }
 
@@ -2236,7 +2254,7 @@ fn a_fence_that_interrupts_an_items_words_rules_both_ends_past_the_items_gutter(
         [
             String::from("• here is the line"),
             String::new(),
-            format!("▏   {}", hairline(36)),
+            format!("▏   {}⧉", hairline(35)),
             String::from("▏   let x = 1;"),
             format!("▏   {}", hairline(36)),
         ],
@@ -2265,6 +2283,44 @@ fn the_picture_a_mermaid_fence_draws_lands_on_the_row_its_tag_was_drawn_on() {
         Some(format!("▏ {}", hairline(58)).as_str()),
         "the block is still ruled shut under the room the picture takes: {:?}",
         drawn(&rows)
+    );
+}
+
+#[test]
+fn a_mermaid_fence_long_enough_to_fold_that_draws_a_picture_is_drawn_whole() {
+    let drawing = Surface::of(None, CellSize::NOMINAL, true, false);
+    let chart = format!(
+        "```mermaid\nflowchart TD\n{}\n```",
+        (b'A'..=b'M')
+            .zip(b'B'..=b'N')
+            .map(|(from, to)| format!("  {}-->{}", char::from(from), char::from(to)))
+            .collect::<Vec<String>>()
+            .join("\n")
+    );
+    let rows = markdown::rows_on(&chart, 60, 0, &drawing);
+    let said = drawn(&rows);
+
+    assert!(
+        said[0].starts_with("▏ mermaid "),
+        "the block still opens on the row its tag was drawn on: {said:?}"
+    );
+    assert!(
+        rows[0].picture().is_some(),
+        "and the picture a fence of thirteen rows draws lands there: {said:?}"
+    );
+    assert!(
+        !said.iter().any(|row| row.contains('⋯')),
+        "a fence whose picture drew is never folded, so no row of it counts rows kept back: \
+         {said:?}"
+    );
+    assert!(
+        said.iter().any(|row| row.ends_with("L-->M")),
+        "and every line of it is drawn, the last one under the picture: {said:?}"
+    );
+    assert_eq!(
+        said.last().map(String::as_str),
+        Some(format!("▏ {}", hairline(58)).as_str()),
+        "the block is ruled shut under the rows the picture takes: {said:?}"
     );
 }
 
@@ -2346,7 +2402,7 @@ fn a_fence_of_more_than_twelve_rows_is_drawn_as_its_head_the_count_and_its_tail(
     let code = code_of(20);
     for (written, opening) in [
         (fence_of(20), ruled_tag("rust", 33)),
-        (indented_of(20), block_rule(38)),
+        (indented_of(20), opening_rule(38)),
     ] {
         let rows = drawn(&markdown::rows(&written, 40));
         let mut expected = vec![opening];
@@ -3829,7 +3885,11 @@ fn a_break_written_inside_a_fence_stays_the_glyphs_it_was_written_as() {
 
     assert_eq!(
         drawn(&rows),
-        [block_rule(38), String::from("▏ one<br>two"), block_rule(38),],
+        [
+            opening_rule(38),
+            String::from("▏ one<br>two"),
+            block_rule(38),
+        ],
         "a fence holds the glyphs it was written with, and a tag inside it is four of them"
     );
 }
