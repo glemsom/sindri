@@ -867,6 +867,7 @@ impl Room {
     }
 
     fn open_block(&mut self) {
+        self.flush_if_written();
         self.faces.clear();
         self.gap();
     }

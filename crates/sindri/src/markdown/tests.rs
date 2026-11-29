@@ -1527,6 +1527,83 @@ fn a_guide_inside_an_item_stands_past_the_items_gutter() {
 }
 
 #[test]
+fn a_fence_that_interrupts_an_items_words_opens_on_the_row_under_them() {
+    let rows = markdown::rows("- here is the line\n  ```rust\n  let x = 1;\n  ```", 40);
+
+    assert_eq!(
+        drawn(&rows),
+        ["• here is the line", "", "▏   rust", "▏   let x = 1;"],
+        "the item keeps its words and the fence opens under them"
+    );
+}
+
+#[test]
+fn no_row_of_an_item_holding_a_fence_carries_a_bar_before_its_bullet() {
+    let rows = markdown::rows("- here is the line\n  ```rust\n  let x = 1;\n  ```", 40);
+    let picture = drawn(&rows);
+
+    assert!(
+        !picture.iter().any(|row| row.contains("▏ •")),
+        "the fence's bar never stands before the item's bullet: {picture:?}"
+    );
+    assert!(
+        picture[2..].iter().all(|row| row.starts_with("▏ ")),
+        "and the fence's own rows keep their bar: {picture:?}"
+    );
+}
+
+#[test]
+fn a_heading_that_interrupts_an_items_words_begins_on_a_row_of_its_own() {
+    let rows = markdown::rows("- here is the line\n  ## head", 40);
+
+    assert_eq!(
+        drawn(&rows),
+        ["• here is the line", "", "  head", "  ────"],
+        "the item keeps its words and the heading begins under them"
+    );
+}
+
+#[test]
+fn a_table_that_interrupts_an_items_words_begins_on_a_row_of_its_own() {
+    let rows = markdown::rows(
+        "- here is the line\n  | a | b |\n  | - | - |\n  | 1 | 2 |",
+        40,
+    );
+
+    assert_eq!(
+        drawn(&rows),
+        ["• here is the line", "", "  a │ b", "  ──┼──", "  1 │ 2"],
+        "the item keeps its words and the table begins under them"
+    );
+}
+
+#[test]
+fn a_quote_that_interrupts_an_items_words_begins_on_a_row_of_its_own() {
+    let rows = markdown::rows("- here is the line\n  > quoted", 40);
+
+    assert_eq!(
+        drawn(&rows),
+        ["• here is the line", "", "▏   quoted"],
+        "the item keeps its words and the quote begins under them"
+    );
+}
+
+#[test]
+fn a_rule_that_interrupts_an_items_words_begins_on_a_row_of_its_own() {
+    let rows = markdown::rows("- here is the line\n  ***", 40);
+
+    assert_eq!(
+        drawn(&rows),
+        [
+            "• here is the line",
+            "",
+            "  ──────────────────────────────────────"
+        ],
+        "the item keeps its words and the rule is drawn under them"
+    );
+}
+
+#[test]
 fn a_fence_of_no_language_carries_the_frames_own_guide_over_plain_words() {
     let rows = markdown::rows("```\nfn open() {\n    let x = 1;\n}\n```", 40);
 
