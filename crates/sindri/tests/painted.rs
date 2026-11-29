@@ -2854,7 +2854,7 @@ fn a_drag_over_a_fenced_row_copies_its_words_and_neither_its_bar_nor_its_indent_
 
     assert_eq!(
         frame.row(at).trim_end(),
-        "▏    │let answer = 1;",
+        "▏ │   let answer = 1;",
         "the row draws the block's bar in the answer's gutter and the guide its indentation is \
          read by"
     );
@@ -2862,6 +2862,24 @@ fn a_drag_over_a_fenced_row_copies_its_words_and_neither_its_bar_nor_its_indent_
         text, "    let answer = 1;",
         "and the words a drag over that row hands the clipboard are the code as it was written: \
          no bar of the block, no guide standing in the indentation"
+    );
+}
+
+#[test]
+fn a_drag_over_a_line_indented_eight_columns_copies_it_with_neither_guide() {
+    let mut view = asking_answer("```rust\nfn main() {\n        let answer = 1;\n}\n```");
+    let (frame, text) = copied_over(&mut view, 60, 24, "let answer");
+    let (at, _) = frame.drawn_at("let answer");
+
+    assert_eq!(
+        frame.row(at).trim_end(),
+        "▏ │   │   let answer = 1;",
+        "a guide stands in every fourth leading column, so eight columns are drawn as two"
+    );
+    assert_eq!(
+        text, "        let answer = 1;",
+        "and both guides stand in the indentation the source was written with, so a drag over \
+         the row hands the clipboard the columns the model wrote and no guide of the frame's"
     );
 }
 
@@ -2894,7 +2912,7 @@ fn a_drag_over_a_row_drawn_in_a_narrow_band_copies_only_the_words_the_band_holds
     let (at, _) = frame.drawn_at("let answer");
     assert_eq!(
         frame.row(at).trim_end(),
-        "▏    │let answer = …",
+        "▏ │   let answer = …",
         "twenty columns cut the line the model wrote at the last one they hold"
     );
     assert_eq!(

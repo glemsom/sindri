@@ -6,20 +6,20 @@ markdown-code at 80x24
 00 |▏ rust                                                                          | dim:2 accent+faint:4 plain:74
 01 |▏ #[derive(Debug)]                                                              | dim:2 plain:2 mark:6 plain:70
 02 |▏ struct Fence {                                                                | dim:2 accent+bold:6 plain:1 err:5 plain:66
-03 |▏    │tag: &'static str,                                                        | dim:2 plain:3 dim:1 plain:6 accent+bold:7 plain:1 accent+bold:3 plain:57
-04 |▏    │words: usize,                                                             | dim:2 plain:3 dim:1 plain:7 accent+bold:5 plain:62
+03 |▏ │   tag: &'static str,                                                        | dim:3 plain:9 accent+bold:7 plain:1 accent+bold:3 plain:57
+04 |▏ │   words: usize,                                                             | dim:3 plain:10 accent+bold:5 plain:62
 05 |▏ }                                                                             | dim:2 plain:78
 06 |▏                                                                               | dim:2 plain:78
 07 |▏ impl Fence {                                                                  | dim:2 accent+bold:4 plain:1 err:5 plain:68
-08 |▏    │fn open(tag: &'static str) -> Fence {                                     | dim:2 plain:3 dim:1 accent+bold:2 plain:1 plain+bold:4 plain:7 accent+bold:7 plain:1 accent+bold:3 plain:49
-09 |▏        │// the language names the parse                                       | dim:2 plain:7 dim:1 dim+italic:31 plain:39
-10 |▏        │let words = 2;                                                        | dim:2 plain:7 dim:1 accent+bold:3 plain:9 muted:1 plain:57
-11 |▏        │Fence { tag, words }                                                  | dim:2 plain:7 dim:1 plain:70
-12 |▏    │}                                                                         | dim:2 plain:3 dim:1 plain:74
+08 |▏ │   fn open(tag: &'static str) -> Fence {                                     | dim:3 plain:3 accent+bold:2 plain:1 plain+bold:4 plain:7 accent+bold:7 plain:1 accent+bold:3 plain:49
+09 |▏ │   │   // the language names the parse                                       | dim:3 plain:3 dim:1 plain:3 dim+italic:31 plain:39
+10 |▏ │   │   let words = 2;                                                        | dim:3 plain:3 dim:1 plain:3 accent+bold:3 plain:9 muted:1 plain:57
+11 |▏ │   │   Fence { tag, words }                                                  | dim:3 plain:3 dim:1 plain:73
+12 |▏ │   }                                                                         | dim:3 plain:77
 13 |▏ }                                                                             | dim:2 plain:78
 14 |▏                                                                               | dim:2 plain:78
 15 |▏ fn rust() -> Fence {                                                          | dim:2 accent+bold:2 plain:1 plain+bold:4 plain:71
-16 |▏    │Fence::open("rust")                                                       | dim:2 plain:3 dim:1 plain:12 ok:6 plain:56
+16 |▏ │   Fence::open("rust")                                                       | dim:3 plain:15 ok:6 plain:56
 17 |▏ }                                                                             | dim:2 plain:78
 18 |                                                                                | plain:80
 19 |                                                                                | plain:80

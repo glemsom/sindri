@@ -1331,8 +1331,8 @@ fn a_code_block_is_guttered_by_its_language_and_highlighted() {
     let rows = markdown::rows("```rust\nfn main() {\n    let x = 1;\n}\n```", 40);
     assert_eq!(
         drawn(&rows),
-        ["▏ rust", "▏ fn main() {", "▏    │let x = 1;", "▏ }"],
-        "the tag stands over the code, the code keeps its own spaces, and the last of them \
+        ["▏ rust", "▏ fn main() {", "▏ │   let x = 1;", "▏ }"],
+        "the tag stands over the code, the code keeps its own spaces, and the first of them \
          is the frame's guide"
     );
     for row in &rows {
@@ -1464,43 +1464,105 @@ fn a_fences_seven_kinds_each_wear_a_look_no_other_kind_wears() {
 }
 
 #[test]
-fn a_line_indented_four_columns_carries_one_dim_guide_in_its_last_leading_space() {
+fn a_line_indented_four_columns_carries_one_dim_guide_in_its_first_leading_column() {
     let rows = markdown::rows("```rust\nfn open() {\n    let x = 1;\n}\n```", 40);
 
     assert_eq!(
         rows[2].spans(),
         [
             (String::from("▏ "), Look::plain(Ink::Dim)),
-            (String::from("   "), Look::plain(Ink::Plain)),
             (String::from("│"), Look::plain(Ink::Dim)),
+            (String::from("   "), Look::plain(Ink::Plain)),
             (String::from("let"), Look::new(Ink::Accent, Face::Bold)),
             (String::from(" x = "), Look::plain(Ink::Plain)),
             (String::from("1"), Look::plain(Ink::Muted)),
             (String::from(";"), Look::plain(Ink::Plain)),
         ],
-        "the guide stands in the last leading space, behind the bar and the three before it"
+        "the guide stands in the first of the four leading columns and the words keep their own"
+    );
+}
+
+#[test]
+fn a_line_indented_eight_columns_carries_two_dim_guides_in_its_first_and_fifth_columns() {
+    let rows = markdown::rows("```rust\nfn open() {\n        let x = 1;\n}\n```", 40);
+
+    assert_eq!(
+        rows[2].spans(),
+        [
+            (String::from("▏ "), Look::plain(Ink::Dim)),
+            (String::from("│"), Look::plain(Ink::Dim)),
+            (String::from("   "), Look::plain(Ink::Plain)),
+            (String::from("│"), Look::plain(Ink::Dim)),
+            (String::from("   "), Look::plain(Ink::Plain)),
+            (String::from("let"), Look::new(Ink::Accent, Face::Bold)),
+            (String::from(" x = "), Look::plain(Ink::Plain)),
+            (String::from("1"), Look::plain(Ink::Muted)),
+            (String::from(";"), Look::plain(Ink::Plain)),
+        ],
+        "a guide stands in every fourth leading column, so eight columns carry two, each three \
+         spaces ahead of the next"
+    );
+}
+
+#[test]
+fn a_line_indented_two_columns_carries_one_dim_guide_in_its_first_column() {
+    let rows = markdown::rows("```\n  two\n```", 40);
+
+    assert_eq!(
+        rows[0].spans(),
+        [
+            (String::from("▏ "), Look::plain(Ink::Dim)),
+            (String::from("│"), Look::plain(Ink::Dim)),
+            (String::from(" two"), Look::plain(Ink::Plain)),
+        ],
+        "a first column is a fourth column, so two spaces carry the guide and the words keep the \
+         space after it"
+    );
+}
+
+#[test]
+fn a_copy_of_a_fence_holds_its_source_and_no_guide_at_every_indentation() {
+    let written = [
+        "fn open() {",
+        "let zero = 0;",
+        " one = 1;",
+        "  two = 2;",
+        "    four = 4;",
+        "        eight = 8;",
+        "\tlet tab = '\\t';",
+        "}",
+    ];
+    let rows = markdown::rows(&format!("```rust\n{}\n```", written.join("\n")), 60);
+
+    let copied: Vec<&str> = rows.iter().filter_map(Row::source).collect();
+    assert_eq!(
+        copied, written,
+        "what a copy of the fence reads is the lines as the model wrote them, at every \
+         indentation and one row per line"
     );
 }
 
 #[test]
 fn a_line_with_no_leading_space_carries_no_guide_and_neither_does_one_indented_a_single_column() {
-    let rows = markdown::rows("```\nzero\n one\n  two\n```", 40);
+    let rows = markdown::rows("```\nzero\n one\n```", 40);
 
     assert_eq!(
         drawn(&rows),
-        ["▏ zero", "▏  one", "▏  │two"],
-        "two spaces are the least that leaves the words after the guide their room"
+        ["▏ zero", "▏  one"],
+        "neither a line flush left nor one indented a single column reaches a fourth: the guide \
+         takes a column of its own and leaves the words theirs"
     );
 }
 
 #[test]
-fn a_line_indented_by_tabs_is_guided_in_the_last_of_them() {
+fn a_tab_counts_as_one_column_so_two_tabs_carry_one_dim_guide_in_the_first() {
     let rows = markdown::rows("```rust\nfn open() {\n\t\tlet x = 1;\n}\n```", 40);
 
     assert_eq!(
         drawn(&rows),
-        ["▏ rust", "▏ fn open() {", "▏ \t│let x = 1;", "▏ }"],
-        "a tab is leading whitespace, and the last of it is the guide's to take"
+        ["▏ rust", "▏ fn open() {", "▏ │\tlet x = 1;", "▏ }"],
+        "a tab is one column of indentation, so two of them carry one guide and the second tab \
+         keeps its own column"
     );
 }
 
@@ -1510,7 +1572,7 @@ fn a_guide_inside_a_quote_stands_behind_the_quotes_bar() {
 
     assert_eq!(
         drawn(&rows),
-        ["▏ ▏ rust", "▏ ▏ fn open() {", "▏ ▏    │let x = 1;", "▏ ▏ }"],
+        ["▏ ▏ rust", "▏ ▏ fn open() {", "▏ ▏ │   let x = 1;", "▏ ▏ }"],
         "the guide of a quoted fence stands inside the quote's own bar"
     );
 }
@@ -1521,7 +1583,7 @@ fn a_guide_inside_an_item_stands_past_the_items_gutter() {
 
     assert_eq!(
         drawn(&rows),
-        ["▏ • rust", "▏   fn open() {", "▏      │let x = 1;", "▏   }"],
+        ["▏ • rust", "▏   fn open() {", "▏   │   let x = 1;", "▏   }"],
         "the guide of an item's fence stands past the item's gutter"
     );
 }
@@ -1609,7 +1671,7 @@ fn a_fence_of_no_language_carries_the_frames_own_guide_over_plain_words() {
 
     assert_eq!(
         drawn(&rows),
-        ["▏ fn open() {", "▏    │let x = 1;", "▏ }"],
+        ["▏ fn open() {", "▏ │   let x = 1;", "▏ }"],
         "a fence the language says nothing about is still guided by the frame"
     );
     assert!(
@@ -1696,9 +1758,8 @@ fn a_diffs_context_row_keeps_the_looks_the_fence_itself_gave_it() {
         rows[1].spans(),
         [
             (String::from("▏ "), Look::plain(Ink::Dim)),
-            (String::from(" "), Look::plain(Ink::Plain)),
             (String::from("│"), Look::plain(Ink::Dim)),
-            (String::from("fn open() {"), Look::plain(Ink::Plain)),
+            (String::from(" fn open() {"), Look::plain(Ink::Plain)),
         ],
         "a context row is a row of the file both sides share, so it keeps the guide of its depth \
          and the ink the parse gave its words"
@@ -2043,8 +2104,8 @@ fn a_mermaid_fence_that_draws_is_drawn_as_the_source_it_was_written_as() {
     let rows = markdown::rows("```mermaid\nflowchart TD\n  A-->B\n```", 200);
     assert_eq!(
         drawn(&rows),
-        ["▏ mermaid", "▏ flowchart TD", "▏  │A-->B"],
-        "a diagram is drawn as its source, one line indented behind its guide"
+        ["▏ mermaid", "▏ flowchart TD", "▏ │ A-->B"],
+        "a diagram is drawn as its source, its two indented columns carrying one guide"
     );
 }
 
