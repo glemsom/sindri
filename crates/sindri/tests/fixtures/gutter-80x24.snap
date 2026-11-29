@@ -12,7 +12,7 @@ gutter at 80x24
 06 |                                                                                | plain:80
 07 |▏ rust                                                                          | dim:2 accent+faint:4 plain:74
 08 |▏ fn gutter() {                                                                 | dim:2 accent+bold:2 plain:1 plain+bold:6 plain:69
-09 |▏    │let row = Row::of(spans);                                                 | dim:2 plain:3 dim:1 accent+bold:3 plain:71
+09 |▏ │   let row = Row::of(spans);                                                 | dim:3 plain:3 accent+bold:3 plain:71
 10 |▏ }                                                                             | dim:2 plain:78
 11 |                                                                                | plain:80
 12 |  and the words follow the marker.                                              | plain:80

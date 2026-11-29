@@ -7,10 +7,10 @@ markdown-diff at 80x24
 01 |▏ --- a/crates/sindri/src/rows.rs                                               | dim:2 muted:31 plain:47
 02 |▏ +++ b/crates/sindri/src/rows.rs                                               | dim:2 muted:31 plain:47
 03 |▏ @@ -12,7 +12,9 @@ impl Row {                                                  | dim:30 plain:50
-04 |▏     │pub fn spans(&self) -> &[(String, Look)] {                               | dim:2 plain:4 dim:1 plain:73
+04 |▏ │   │pub fn spans(&self) -> &[(String, Look)] {                               | dim:3 plain:3 dim:1 plain:73
 05 |▏ -        &self.spans                                                          | dim:2 err:20 plain:58
 06 |▏ +        self.spans.as_slice()                                                | dim:2 ok:30 plain:48
-07 |▏     │}                                                                        | dim:2 plain:4 dim:1 plain:73
+07 |▏ │   │}                                                                        | dim:3 plain:3 dim:1 plain:73
 08 |                                                                                | plain:80
 09 |                                                                                | plain:80
 10 |                                                                                | plain:80

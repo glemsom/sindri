@@ -29,8 +29,8 @@ streaming at 120x40
 23 |                                                                                                                        | plain:120
 24 |▏ rust                                                                                                                  | dim:2 accent+faint:4 plain:114
 25 |▏ fn main() {                                                                                                           | dim:2 accent+bold:2 plain:1 plain+bold:4 plain:111
-26 |▏    │let row = Row::of(spans);                                                                                         | dim:2 plain:3 dim:1 accent+bold:3 plain:111
-27 |▏    │row.paint(area, buffer);                                                                                          | dim:2 plain:3 dim:1 plain:4 plain+bold:5 plain:105
+26 |▏ │   let row = Row::of(spans);                                                                                         | dim:3 plain:3 accent+bold:3 plain:111
+27 |▏ │   row.paint(area, buffer);                                                                                          | dim:3 plain:7 plain+bold:5 plain:105
 28 |▏ }                                                                                                                     | dim:2 plain:118
 29 |│ The ticket asks whether the tail survives. A fence still streaming is a                                               | dim:2 muted:71 plain:47
 30 |│ code block, so its words are drawn as code and nothing is swallowed.                                                  | dim:2 muted:68 plain:50
@@ -38,8 +38,8 @@ streaming at 120x40
 32 |                                                                                                                        | plain:120
 33 |▏ rust                                                                                                                  | dim:2 accent+faint:4 plain:114
 34 |▏ fn main() {                                                                 input     48.2k                           | dim:2 accent+bold:2 plain:1 plain+bold:4 plain:69 dim:10 plain:32
-35 |▏    │let fence = Fence::open();                                              output    3.1k                            | dim:2 plain:3 dim:1 accent+bold:3 plain:69 dim:10 plain:32
-36 |▏    │let  tail = fence.words();                                              total     51.3k                           | dim:2 plain:3 dim:1 accent+bold:3 plain:15 plain+bold:5 plain:49 dim:10 plain:32
+35 |▏ │   let fence = Fence::open();                                              output    3.1k                            | dim:3 plain:3 accent+bold:3 plain:69 dim:10 plain:32
+36 |▏ │   let  tail = fence.words();                                              total     51.3k                           | dim:3 plain:3 accent+bold:3 plain:15 plain+bold:5 plain:49 dim:10 plain:32
 37 |━                                                                                                                       | accent:1 plain:119
 38 |┃›what should the run do?                                                                                               | accent:1 dim:24 plain:95
 39 |  Ctrl-C cancel · / commands · @ files · ? keys · Ctrl-Q quit · Ctrl-J newline                                          | plain:2 plain+bold:6 muted:7 dim:3 plain+bold:1 muted:9 dim:3 plain+bold:1 muted:6 dim:3 plain+bold:1 muted:5 dim:3 plain+bold:6 muted:5 dim:3 plain+bold:6 muted:8 plain:42

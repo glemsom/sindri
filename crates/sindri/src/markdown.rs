@@ -30,6 +30,10 @@ const HAIRLINE: char = '─';
 
 pub(crate) const GUIDE: char = '│';
 
+// The step is fixed rather than read off the fence: a fence still streaming would move its
+// guides under the reader as each line landed.
+const GUIDED_EVERY: usize = 4;
+
 const SUPERSCRIPT: [char; 10] = ['⁰', '¹', '²', '³', '⁴', '⁵', '⁶', '⁷', '⁸', '⁹'];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1284,33 +1288,33 @@ struct Info<'a> {
 
 fn guided(runs: Vec<(String, Look)>) -> Vec<(String, Look)> {
     let mut lead = 0;
-    let mut last = None;
-    for (at, (text, _)) in runs.iter().enumerate() {
+    for (text, _) in &runs {
         let spaces = leading(text);
-        if spaces > 0 {
-            lead += spaces;
-            last = Some((at, spaces));
-        }
+        lead += spaces;
         if spaces < text.len() {
             break;
         }
     }
-    let Some((at, spaces)) = last.filter(|_| lead >= 2) else {
+    if lead < 2 {
         return runs;
-    };
+    }
     let mut laid = Vec::with_capacity(runs.len() + 2);
-    for (index, (text, look)) in runs.into_iter().enumerate() {
-        if index != at {
-            laid.push((text, look));
-            continue;
+    let mut at = 0;
+    for (text, look) in runs {
+        let mut kept = String::new();
+        for glyph in text.chars() {
+            if at < lead && at % GUIDED_EVERY == 0 {
+                if !kept.is_empty() {
+                    laid.push((std::mem::take(&mut kept), look));
+                }
+                laid.push((GUIDE.to_string(), Look::plain(Ink::Dim)));
+            } else {
+                kept.push(glyph);
+            }
+            at += 1;
         }
-        let (before, after) = (&text[..spaces - 1], &text[spaces..]);
-        if !before.is_empty() {
-            laid.push((String::from(before), look));
-        }
-        laid.push((GUIDE.to_string(), Look::plain(Ink::Dim)));
-        if !after.is_empty() {
-            laid.push((String::from(after), look));
+        if !kept.is_empty() {
+            laid.push((kept, look));
         }
     }
     laid
