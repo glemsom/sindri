@@ -95,7 +95,7 @@ impl Mark {
     }
 }
 
-pub fn marks() -> [Mark; 12] {
+pub fn marks() -> [Mark; 13] {
     [
         Mark::new(glyph_of(SPINE), SPINE_INK, "the spine a Prompt hangs on"),
         Mark::new(glyph_of(SIGIL), Ink::Plain, "the sigil a Prompt opens on"),
@@ -105,6 +105,7 @@ pub fn marks() -> [Mark; 12] {
             Ink::Dim,
             "the bar a fence or quote sets",
         ),
+        Mark::new(markdown::COPY, Ink::Dim, "a fence copied whole"),
         Mark::new(KEPT, Ink::Dim, "rows a Fold keeps back, as ⋯3"),
         Mark::new(CHECK, Ink::Ok, "a Call that settled well"),
         Mark::new(CROSS, Ink::Err, "a Call or a run that failed"),

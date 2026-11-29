@@ -406,7 +406,7 @@ fn a_frame_under_fifty_columns_draws_the_card_full_bleed_with_its_title_row_and_
          either: {screen}"
     );
     assert!(
-        frame.rows()[1].starts_with("  keys"),
+        frame.rows()[1].starts_with("  Esc"),
         "and the screen's rows are drawn under the title, inset by the card's own two columns: \
          {screen}"
     );

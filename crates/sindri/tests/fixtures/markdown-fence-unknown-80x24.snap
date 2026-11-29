@@ -3,7 +3,7 @@ source: crates/sindri/tests/frame/mod.rs
 expression: self.text(name)
 ---
 markdown-fence-unknown at 80x24
-00 |▏ frobnicate ─────────────────────────────────────────────────────────────────  | dim:2 accent+faint:10 plain:1 dim:65 plain:2
+00 |▏ frobnicate ────────────────────────────────────────────────────────────────⧉  | dim:2 accent+faint:10 plain:1 dim:65 plain:2
 01 |▏ // a comment stays the glyphs it was written as                               | dim:2 plain:78
 02 |▏ let x = 1; # not rust                                                         | dim:2 plain:78
 03 |▏ "a string" is a word too                                                      | dim:2 plain:78

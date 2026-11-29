@@ -34,7 +34,7 @@ transcript at 120x40
 28 |  A row says the exit code and not the command, because the verdict is a                                                | plain:120
 29 |  fact the record holds and the command is a fact the row above it holds.                                               | plain:120
 30 |                                                                                                                        | plain:120
-31 |▏ rust ───────────────────────────────────────────────────────────────────                                              | dim:2 accent+faint:4 plain:1 dim:67 plain:46
+31 |▏ rust ──────────────────────────────────────────────────────────────────⧉                                              | dim:2 accent+faint:4 plain:1 dim:67 plain:46
 32 |▏ fn main() {                                                                                                           | dim:2 accent+bold:2 plain:1 plain+bold:4 plain:111
 33 |▏ │   let row = Row::of(spans);                                                                                         | dim:3 plain:3 accent+bold:3 plain:111
 34 |▏ │   row.paint(area, buffer);                                                input     48.2k                           | dim:3 plain:7 plain+bold:5 plain:63 dim:10 plain:32

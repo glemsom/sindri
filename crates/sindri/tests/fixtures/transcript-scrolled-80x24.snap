@@ -20,7 +20,7 @@ transcript-scrolled at 80x24
 14 |  A row says the exit code and not the command, because the verdict is a fact █ | plain:78 dim:1 plain:1
 15 |  the record holds and the command is a fact the row above it holds.          █ | plain:78 dim:1 plain:1
 16 |                                                                              █ | plain:78 dim:1 plain:1
-17 |▏ rust ───────────────────────────────────────────────────────────────────────█ | dim:2 accent+faint:4 plain:1 dim:72 plain:1
+17 |▏ rust ──────────────────────────────────────────────────────────────────────⧉█ | dim:2 accent+faint:4 plain:1 dim:72 plain:1
 18 |▏ fn main() {                                                                   | dim:2 accent+bold:2 plain:1 plain+bold:4 plain:71
 19 |  ctx █░░░░░ · model claude-sonnet-4-5… · sandbox bwrap · +9 more               | plain:2 dim:4 plain:1 dim:14 plain:18 dim:11 plain:5 dim:3 muted:7 plain:15
 20 |  prompt 5 / 6 · 4 rows back · End follows the run                              | plain:2 muted:12 dim:3 muted:11 dim:3 plain+bold:3 muted:16 plain:30
