@@ -646,13 +646,17 @@ impl Room {
             let row = joined(&line, &widths, &table.aligns);
             self.guttered(row);
         }
-        let rule = header_rule(&widths);
+        let rule = table_rule(&widths, '┼');
         self.guttered(rule);
         for cells in table.body() {
             for line in lines_of(cells, &widths) {
                 let row = joined(&line, &widths, &table.aligns);
                 self.guttered(row);
             }
+        }
+        if !table.body().is_empty() {
+            let foot = table_rule(&widths, '┴');
+            self.guttered(foot);
         }
     }
 
@@ -1531,11 +1535,13 @@ fn blanks(cells: usize) -> Row {
     Row::of([(pen::blank(pen::columns(cells)), Look::plain(Ink::Plain))])
 }
 
-fn header_rule(widths: &[usize]) -> Row {
+fn table_rule(widths: &[usize], joint: char) -> Row {
     let mut text = String::new();
     for (at, width) in widths.iter().enumerate() {
         if at > 0 {
-            text.push_str("─┼─");
+            text.push('─');
+            text.push(joint);
+            text.push('─');
         }
         text.push_str(&pen::filled(pen::columns(*width), '─'));
     }

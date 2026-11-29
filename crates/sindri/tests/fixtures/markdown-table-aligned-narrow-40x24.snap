@@ -11,7 +11,7 @@ markdown-table-aligned-narrow at 40x24
 05 |            │ by a bar, a rule │        | plain:11 dim:3 plain:16 dim:3 plain:7
 06 |  code      │  a bar down its  │   128  | plain:11 dim:3 plain:16 dim:3 plain:7
 07 |            │       left       │        | plain:11 dim:3 plain:16 dim:3 plain:7
-08 |                                        | plain:40
+08 |  ──────────┴──────────────────┴──────  | plain:2 dim:36 plain:2
 09 |                                        | plain:40
 10 |                                        | plain:40
 11 |                                        | plain:40

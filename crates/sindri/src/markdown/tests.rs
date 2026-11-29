@@ -559,15 +559,15 @@ fn a_link_a_table_holds_is_a_way_to_its_destination_as_its_words() {
     );
 
     assert_eq!(
-        drawn(&rows).last().map(String::as_str),
+        drawn(&rows).get(2).map(String::as_str),
         Some("the gate"),
         "a cell is measured whole before a row of it is drawn, and it still says its words \
          alone: {rows:?}"
     );
     assert!(
-        wears(rows.last().expect("a row"), "the gate", way_in_prose()),
+        wears(&rows[2], "the gate", way_in_prose()),
         "and the words wear the line a way wears: {:?}",
-        rows.last().map(Row::spans)
+        rows[2].spans()
     );
     let links = ways(&rows);
     assert_eq!(
@@ -587,7 +587,7 @@ fn a_link_a_table_in_a_quote_holds_carries_its_destination_past_the_bar() {
     );
 
     assert_eq!(
-        drawn(&rows).last().map(String::as_str),
+        drawn(&rows).get(2).map(String::as_str),
         Some("▏ the gate"),
         "the table keeps the quote's own gutter: {rows:?}"
     );
@@ -642,7 +642,7 @@ fn a_code_span_wider_than_its_cell_wraps_at_its_own_space_and_no_row_carries_a_g
     let at = row_of(&rows, "alpha beta");
 
     assert_eq!(
-        drawn(&rows)[2..],
+        drawn(&rows)[2..4],
         ["alpha beta", "gamma"],
         "a chip is wrapped at its own space, in the spacing it was written with"
     );
@@ -2007,7 +2007,7 @@ fn a_mermaid_fence_still_streaming_names_no_reason_because_nothing_was_asked() {
 }
 
 #[test]
-fn a_table_rules_one_line_under_its_header_and_draws_no_outer_border() {
+fn a_table_is_ruled_under_its_header_and_under_its_last_row_and_draws_no_sides() {
     let rows = markdown::rows(
         "| construct | rendering |\n| --- | --- |\n| heading | bold |\n| code | reversed |",
         40,
@@ -2019,13 +2019,14 @@ fn a_table_rules_one_line_under_its_header_and_draws_no_outer_border() {
             "──────────┼──────────",
             "heading   │ bold",
             "code      │ reversed",
+            "──────────┴──────────",
         ],
-        "the columns are padded to one width and the rule is the header's own row"
+        "the columns are padded to one width, ruled under the header and closed under the last row"
     );
     for row in &rows {
         assert!(
             !words(row).starts_with('│') && !words(row).ends_with('│'),
-            "a table draws no outer border: {row:?}"
+            "a table draws no side: {row:?}"
         );
     }
 }
@@ -2044,8 +2045,10 @@ fn a_tables_header_row_is_drawn_as_a_header_and_its_bars_recede_to_the_dim_ink()
             "──────────┼──────────",
             "heading   │ bold",
             "code      │ reversed",
+            "──────────┴──────────",
         ],
-        "the header's words, the rule under them, and the body under the rule"
+        "the header's words, the rule under them, the body under the rule, and the rule that \
+         closes it"
     );
 
     let header = Look::new(Ink::Plain, Face::Bold);
@@ -2175,6 +2178,7 @@ fn every_wrapped_row_of_a_right_aligned_column_ends_on_its_columns_edge() {
             "─────┼──────────────────",
             "one  │    the words of a",
             "     │   cell that wraps",
+            "─────┴──────────────────",
         ],
         "each row a wrapped cell is drawn on takes the pad of its own words"
     );
@@ -2194,6 +2198,7 @@ fn a_chip_in_an_aligned_cell_is_placed_where_the_words_of_its_cell_go() {
             "─────┼───────────",
             "one  │         go",
             "two  │ make check",
+            "─────┴───────────",
         ],
         "a chip takes the pad its cell takes, drawn before it as the words of the cell are"
     );
@@ -2228,6 +2233,7 @@ fn a_cell_wider_than_the_frame_wraps_in_the_room_it_has_and_keeps_its_alignment(
             "   six seven",
             "  eight nine",
             "         ten",
+            "────────────",
         ],
         "a cell past the whole frame wraps to it and every row of it ends on that edge"
     );
@@ -2271,6 +2277,7 @@ fn a_centred_columns_words_sit_in_the_middle_of_its_column() {
             " abcde  │ one",
             " abcd   │ two",
             "abcdefg │ three",
+            "────────┴──────",
         ],
         "a centred column takes half its spare cells each side, and the odd one after"
     );
@@ -2289,7 +2296,7 @@ fn a_left_aligned_column_is_drawn_as_a_column_that_names_no_alignment() {
 
     assert_eq!(
         written,
-        ["when │ count", "─────┼──────", "one  │ 1"],
+        ["when │ count", "─────┼──────", "one  │ 1", "─────┴──────"],
         "a left aligned column keeps its words first and every spare cell after them"
     );
     assert_eq!(
@@ -2307,7 +2314,13 @@ fn a_right_aligned_columns_words_end_on_its_columns_last_cell() {
 
     assert_eq!(
         drawn(&rows),
-        ["when │  n", "─────┼───", "one  │  1", "two  │ 22",],
+        [
+            "when │  n",
+            "─────┼───",
+            "one  │  1",
+            "two  │ 22",
+            "─────┴───"
+        ],
         "a right aligned column is drawn hard against its own last cell, its header too"
     );
 }
@@ -2321,7 +2334,13 @@ fn a_right_aligned_column_a_bar_follows_still_ends_on_its_own_last_cell() {
 
     assert_eq!(
         drawn(&rows),
-        [" n │ when", "───┼─────", " 1 │ one", "22 │ two"],
+        [
+            " n │ when",
+            "───┼─────",
+            " 1 │ one",
+            "22 │ two",
+            "───┴─────"
+        ],
         "the pad of a right aligned column is spent before its words, so the bar after it stays"
     );
 }
@@ -2365,8 +2384,9 @@ fn a_table_in_a_quote_keeps_the_gutter_of_the_block_it_stands_in() {
             "▏ a   │ b",
             "▏ ────┼────",
             "▏ one │ two",
+            "▏ ────┴────",
         ],
-        "every row of a table in a quote stands behind the bar the prose does"
+        "every row of a table in a quote stands behind the bar the prose does, its closing rule too"
     );
     for row in &rows[2..] {
         assert_eq!(
@@ -2379,6 +2399,40 @@ fn a_table_in_a_quote_keeps_the_gutter_of_the_block_it_stands_in() {
             "and they are laid out in the room the bar leaves them: {row:?}"
         );
     }
+}
+
+#[test]
+fn a_table_with_no_body_row_closes_on_the_rule_under_its_header() {
+    let rows = markdown::rows("| a | b |\n| --- | --- |", 40);
+
+    assert_eq!(
+        drawn(&rows),
+        ["a │ b", "──┼──"],
+        "the rule under the header is already the rule under the last row the table has, so a \
+         table of no body wears its foot once"
+    );
+}
+
+#[test]
+fn a_table_in_an_item_keeps_the_items_gutter_on_its_foot_row() {
+    let rows = markdown::rows(
+        "- an item says\n\n  | a | b |\n  | --- | --- |\n  | one | two |",
+        40,
+    );
+
+    assert_eq!(
+        drawn(&rows),
+        [
+            "• an item says",
+            "",
+            "  a   │ b",
+            "  ────┼────",
+            "  one │ two",
+            "  ────┴────",
+        ],
+        "the rule that closes a table in an item stands under the item's own gutter, as every \
+         row of the table above it does"
+    );
 }
 
 #[test]
@@ -2396,7 +2450,7 @@ fn a_heading_and_a_table_still_arriving_are_drawn_as_the_blocks_they_will_be() {
     let table = markdown::rows("| a | b |\n| --- | --- |\n| one | two", 40);
     assert_eq!(
         drawn(&table),
-        ["a   │ b", "────┼────", "one │ two"],
+        ["a   │ b", "────┼────", "one │ two", "────┴────"],
         "a table still arriving is a header and the body that has arrived"
     );
     let header = Look::new(Ink::Plain, Face::Bold);
@@ -2870,7 +2924,13 @@ fn a_break_tag_ends_the_row_inside_a_table_cell() {
 
     assert_eq!(
         drawn(&rows),
-        ["one │ three", "two │ ", "────┼──────", "a   │ b"],
+        [
+            "one │ three",
+            "two │ ",
+            "────┼──────",
+            "a   │ b",
+            "────┴──────",
+        ],
         "a cell's break is two lines of it, and the column is no wider than its widest line"
     );
 }
