@@ -569,6 +569,173 @@ fn a_copy_of_a_folded_fence_is_the_whole_fence_line_for_line_and_no_marker_row_o
     );
 }
 
+fn fence_ids(rows: &mut Rows, at: usize) -> Vec<usize> {
+    let mut ids: Vec<usize> = rows
+        .rows(at)
+        .iter()
+        .filter_map(|row| row.fence().map(Fence::id))
+        .collect();
+    ids.dedup();
+    ids
+}
+
+fn drawn_of(rows: &mut Rows, at: usize, fence: usize) -> Vec<String> {
+    rows.rows(at)
+        .iter()
+        .filter(|row| row.line_of(fence))
+        .map(words)
+        .collect()
+}
+
+#[test]
+fn a_folded_fence_opens_on_the_key_a_fold_is_opened_with_and_closes_again_to_its_head_count_and_tail()
+ {
+    let code: Vec<String> = (1..=20)
+        .map(|at| format!("let line_{at} = {at};"))
+        .collect();
+    let mut rows = Rows::new();
+    rows.measure(Measure::new(80, Surface::none(), None));
+    rows.push(answered(&format!("```rust\n{}\n```", code.join("\n"))));
+    let folded = drawn_of(&mut rows, 0, 0);
+
+    assert!(rows.toggle_fence(0, 0), "the reader opens the fence");
+    let opened = drawn_of(&mut rows, 0, 0);
+    let mut whole = vec![String::from("▏ let line_1 = 1;")];
+    whole.extend(code[1..].iter().map(|line| format!("▏ {line}")));
+    assert_eq!(
+        opened, whole,
+        "the fence the reader opened is drawn whole, where its head and its count stood: {folded:?}"
+    );
+    assert_eq!(
+        rows.source(0, 0).as_deref(),
+        Some(code.join("\n").as_str()),
+        "and a copy of it is the whole fence, as a copy of a folded one is"
+    );
+
+    assert!(rows.toggle_fence(0, 0), "and the same key closes it again");
+    assert_eq!(
+        drawn_of(&mut rows, 0, 0),
+        folded,
+        "back to the head, the count of rows kept back and the tail it was drawn as"
+    );
+}
+
+#[test]
+fn a_fence_the_reader_opened_stays_open_through_a_reflow_and_one_left_closed_stays_closed() {
+    let code: Vec<String> = (1..=20)
+        .map(|at| format!("let line_{at} = {at};"))
+        .collect();
+    let mut rows = Rows::new();
+    rows.measure(Measure::new(80, Surface::none(), None));
+    rows.push(answered(&format!(
+        "```rust\n{}\n```\n\n```rust\n{}\n```",
+        code.join("\n"),
+        code.join("\n")
+    )));
+
+    assert!(rows.toggle_fence(0, 0), "the reader opens the first fence");
+    let opened = drawn_of(&mut rows, 0, 0);
+    let closed = drawn_of(&mut rows, 0, 1);
+
+    rows.measure(Measure::new(72, Surface::none(), None));
+    assert_eq!(
+        drawn_of(&mut rows, 0, 0),
+        opened,
+        "the fence the reader opened is laid again at the narrower width and stays open"
+    );
+    assert_eq!(
+        drawn_of(&mut rows, 0, 1),
+        closed,
+        "and the fence they left closed is laid again folded"
+    );
+}
+
+#[test]
+fn two_fences_in_one_answer_open_and_close_apart() {
+    let code: Vec<String> = (1..=20)
+        .map(|at| format!("let line_{at} = {at};"))
+        .collect();
+    let mut rows = Rows::new();
+    rows.measure(Measure::new(80, Surface::none(), None));
+    rows.push(answered(&format!(
+        "```rust\n{}\n```\n\n```rust\n{}\n```",
+        code.join("\n"),
+        code.join("\n")
+    )));
+    let folded = drawn_of(&mut rows, 0, 0);
+    assert_eq!(
+        fence_ids(&mut rows, 0),
+        vec![0, 1],
+        "the answer holds two fences"
+    );
+
+    assert!(rows.toggle_fence(0, 1), "the reader opens the second fence");
+    assert_eq!(
+        drawn_of(&mut rows, 0, 0),
+        folded,
+        "and the fence beside it keeps the fold it was left with"
+    );
+    assert_eq!(
+        drawn_of(&mut rows, 0, 1).len(),
+        20,
+        "the second is drawn whole"
+    );
+
+    assert!(rows.toggle_fence(0, 1), "and the second closes again");
+    assert!(rows.toggle_fence(0, 0), "as the first opens on its own");
+    assert_eq!(
+        drawn_of(&mut rows, 0, 0).len(),
+        20,
+        "the first is drawn whole"
+    );
+    assert_eq!(
+        drawn_of(&mut rows, 0, 1),
+        folded,
+        "and the second is still folded, opened apart from its neighbour"
+    );
+}
+
+#[test]
+fn a_fence_still_arriving_is_never_opened_because_it_is_never_folded() {
+    let code: Vec<String> = (1..=20)
+        .map(|at| format!("let line_{at} = {at};"))
+        .collect();
+    let mut rows = Rows::new();
+    rows.measure(Measure::new(80, Surface::none(), None));
+    rows.text(&format!("```rust\n{}", code.join("\n")));
+    rows.live(None);
+    let arriving = rows.rows(0).len();
+
+    assert!(
+        !rows.toggle_fence(0, 0),
+        "a fence still arriving is drawn whole and has no fold to open"
+    );
+    assert_eq!(
+        rows.rows(0).len(),
+        arriving,
+        "so no row of it changes for the key"
+    );
+}
+
+#[test]
+fn no_row_of_a_fence_never_folded_changes_for_the_key_that_opens_a_fold() {
+    let code: Vec<String> = (1..=2).map(|at| format!("let line_{at} = {at};")).collect();
+    let mut rows = Rows::new();
+    rows.measure(Measure::new(80, Surface::none(), None));
+    rows.push(answered(&format!("```rust\n{}\n```", code.join("\n"))));
+    let short = drawn_of(&mut rows, 0, 0);
+
+    assert!(
+        !rows.toggle_fence(0, 0),
+        "a fence of two rows is never folded, so there is no fold of it to open"
+    );
+    assert_eq!(
+        drawn_of(&mut rows, 0, 0),
+        short,
+        "and no row of it is drawn differently"
+    );
+}
+
 fn answered(text: &str) -> Entry {
     Entry::Assistant {
         turn: 1,

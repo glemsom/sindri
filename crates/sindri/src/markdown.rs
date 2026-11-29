@@ -65,7 +65,7 @@ pub fn rows_under(text: &str, cols: u16, reserve: u16) -> Vec<Row> {
 }
 
 pub fn rows_on(text: &str, cols: u16, reserve: u16, surface: &Surface) -> Vec<Row> {
-    rows_in(text, cols, reserve, "", surface, Wholeness::Whole)
+    rows_in(text, cols, reserve, "", surface, Wholeness::Whole, &[])
 }
 
 pub(crate) fn rows_in(
@@ -75,10 +75,12 @@ pub(crate) fn rows_in(
     gutter: &str,
     surface: &Surface,
     wholeness: Wholeness,
+    open: &[usize],
 ) -> Vec<Row> {
     let mut room = Room::new(cols.max(1), surface);
     room.reserve = usize::from(reserve);
     room.wholeness = wholeness;
+    room.open = open.to_vec();
     if !gutter.is_empty() {
         room.base = vec![(String::from(gutter), Look::plain(Ink::Plain))];
     }
@@ -237,6 +239,7 @@ struct Room {
     fence: Option<usize>,
     fold: Option<Fold>,
     opened: usize,
+    open: Vec<usize>,
     source: Option<String>,
     naming: Option<usize>,
 }
@@ -275,6 +278,7 @@ impl Room {
             fence: None,
             fold: None,
             opened: 0,
+            open: Vec::new(),
             source: None,
             naming: None,
         }
@@ -802,7 +806,7 @@ impl Room {
             return;
         };
         let kept = self.rows.len().saturating_sub(fold.at);
-        if !fold.closed || kept <= FOLD_WHOLE {
+        if !fold.closed || kept <= FOLD_WHOLE || self.open.contains(&fold.fence) {
             return;
         }
         let tail = self.rows.split_off(self.rows.len() - FOLD_TAIL);
@@ -827,6 +831,7 @@ impl Room {
         spans.push((said, Look::plain(Ink::Dim)));
         Row::of(spans)
             .fenced(fence, pen::columns(self.columns()))
+            .hiding(hides)
             .sourced(source)
     }
 

@@ -2487,6 +2487,7 @@ fn a_fence_still_arriving_is_drawn_whole_and_folded_only_once_its_closing_line_h
             "",
             &Surface::none(),
             markdown::Wholeness::Arriving,
+            &[],
         );
 
         assert_eq!(
@@ -2509,6 +2510,7 @@ fn a_fence_still_arriving_is_drawn_whole_and_folded_only_once_its_closing_line_h
             "",
             &Surface::none(),
             markdown::Wholeness::Arriving,
+            &[],
         );
         assert!(
             counted_back(&landed).is_some_and(|row| words(row).ends_with("⋯ 9 rows kept back")),
@@ -2516,6 +2518,76 @@ fn a_fence_still_arriving_is_drawn_whole_and_folded_only_once_its_closing_line_h
             drawn(&landed)
         );
     }
+}
+
+fn opened(text: &str, cols: u16, open: &[usize]) -> Vec<Row> {
+    markdown::rows_in(
+        text,
+        cols,
+        0,
+        "",
+        &Surface::none(),
+        markdown::Wholeness::Whole,
+        open,
+    )
+}
+
+#[test]
+fn a_fence_the_reader_opened_is_drawn_whole_where_its_head_and_its_count_stood() {
+    let code = code_of(20);
+    let rows = opened(&fence_of(20), 40, &[0]);
+    let mut expected = vec![ruled_tag("rust", 33)];
+    expected.extend(code.iter().map(|line| format!("▏ {line}")));
+    expected.push(block_rule(38));
+
+    assert_eq!(
+        drawn(&rows),
+        expected,
+        "a fence of twenty rows the reader opened is drawn as all twenty, the count of what it \
+         kept back and no row of it hidden"
+    );
+    assert_eq!(
+        counted_back(&rows),
+        None,
+        "and nothing of it is counted back any more: {:?}",
+        drawn(&rows)
+    );
+}
+
+#[test]
+fn opening_one_fence_leaves_the_fence_beside_it_folded() {
+    let text = format!(
+        "{}\n\nbetween the two fences\n\n{}",
+        fence_of(20),
+        fence_of(13)
+    );
+    let rows = opened(&text, 40, &[1]);
+    let drawn_as = |fence: usize| rows.iter().filter(|row| row.line_of(fence)).count();
+
+    assert_eq!(
+        counted_back(&rows).map(words),
+        Some(String::from("▏ ⋯ 9 rows kept back")),
+        "the fence the reader left closed keeps its head, its count and its tail: {:?}",
+        drawn(&rows)
+    );
+    assert_eq!(
+        (drawn_as(0), drawn_as(1)),
+        (12, 13),
+        "and the fence the reader opened is drawn as every row it holds, the fence beside it \
+         still folded: {:?}",
+        drawn(&rows)
+    );
+}
+
+#[test]
+fn a_fence_never_folded_is_drawn_as_it_was_when_it_is_told_that_it_is_open() {
+    let short = fence_of(2);
+    assert_eq!(
+        opened(&short, 40, &[0]),
+        markdown::rows(&short, 40),
+        "a fence of two rows is never folded, so telling the renderer the reader opened it draws \
+         no row of it differently"
+    );
 }
 
 #[test]
