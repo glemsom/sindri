@@ -2021,6 +2021,38 @@ fn a_terminal_that_reports_nothing_is_handed_the_same_frame_and_the_same_draft()
     );
 }
 
+#[test]
+fn a_reported_shift_space_is_handed_the_draft_a_plain_space_is() {
+    let ground = Ground::new();
+
+    let reported = drafted(
+        &ground,
+        &[b"one", b"\x1b[32;2u", b"two", b"\x1b[13;2u", b"three"],
+    );
+    let spoken = drafted(&ground, &[b"one", b" ", b"two", b"\n", b"three"]);
+
+    assert_eq!(
+        reported, spoken,
+        "Shift still held over the space bar types the space, and never swallows it"
+    );
+}
+
+#[test]
+fn a_reported_shift_backspace_is_handed_the_draft_a_plain_backspace_is() {
+    let ground = Ground::new();
+
+    let reported = drafted(
+        &ground,
+        &[b"one", b"\x1b[127;2u", b"two", b"\x1b[13;2u", b"three"],
+    );
+    let spoken = drafted(&ground, &[b"one", &[0x7f], b"two", b"\n", b"three"]);
+
+    assert_eq!(
+        reported, spoken,
+        "a shift still held over the backspace deletes the glyph it did before"
+    );
+}
+
 fn drafted(ground: &Ground, keys: &[&[u8]]) -> String {
     let (session, mut pty, drawn) = Session::open(ground);
 

@@ -336,9 +336,14 @@ fn reported(params: &str) -> Option<Key> {
         13 if shift || ctrl => Some(Key::Newline),
         9 if modifiers == 0 => Some(Key::Tab),
         9 if shift => Some(Key::BackTab),
-        27 if modifiers == 0 => Some(Key::Escape),
-        127 if modifiers == 0 || ctrl => Some(Key::Backspace),
+        // A key that prints nothing is the key its byte would have been, shift or no shift: a
+        // reader correcting a typo deletes as surely with shift down as without it.
+        27 => Some(Key::Escape),
+        127 => Some(Key::Backspace),
         _ if ctrl => control(control_byte(code)?),
+        // Space is the one key a terminal reports rather than types, having no legacy spelling to
+        // send as text. Its report names the key and not the glyph, so no other code reads as one.
+        32 => Some(Key::Char(' ')),
         _ => None,
     }
 }

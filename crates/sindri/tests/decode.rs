@@ -102,6 +102,43 @@ fn a_reported_key_is_the_key_the_byte_beside_it_would_be() {
 }
 
 #[test]
+fn a_reported_space_with_shift_is_the_space_it_prints() {
+    assert_eq!(
+        event(b"\x1b[32;2u"),
+        key(Key::Char(' ')),
+        "Shift held over the space bar still types a space: space has no legacy spelling, so a \
+         terminal asked to disambiguate reports the key instead of typing it"
+    );
+}
+
+#[test]
+fn a_reported_shift_backspace_is_the_backspace_it_deletes_with() {
+    assert_eq!(
+        event(b"\x1b[127;2u"),
+        key(Key::Backspace),
+        "a reader correcting a typo with shift still down means the backspace, and never \
+         a key that does nothing"
+    );
+}
+
+#[test]
+fn a_report_of_a_key_shift_gives_another_glyph_is_no_glyph_at_all() {
+    assert!(
+        events(&[b"\x1b[49;2u"]).is_empty(),
+        "a report names the unshifted key, so reading a glyph from it would type `1` where \
+         the reader pressed `!`"
+    );
+}
+
+#[test]
+fn a_report_of_a_keypad_key_names_no_glyph_of_the_draft() {
+    assert!(
+        events(&[b"\x1b[57414;2u"]).is_empty(),
+        "a keypad's key prints nothing, and the code it reports is no glyph to type"
+    );
+}
+
+#[test]
 fn a_lock_a_report_carries_beside_its_modifiers_names_no_other_key() {
     assert_eq!(
         event(b"\x1b[99;69u"),
