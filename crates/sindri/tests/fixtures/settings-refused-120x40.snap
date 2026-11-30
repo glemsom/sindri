@@ -31,11 +31,11 @@ settings-refused at 120x40
 25 |                        │                                                                      │                        | dim:25 plain:70 dim:25
 26 |                        │ ACCESS & APPEARANCE                                                  │                        | dim:25 plain:1 accent+bold:19 plain:50 dim:25
 27 |                        │   Extra writable paths   /srv/data                                   │                        | dim:25 plain:3 muted:23 plain:44 dim:25
-28 |                        │   SSH agent              Not set                                     │                        | dim:25 plain:3 muted:23 plain:44 dim:25
-29 |                        │   Status reporting       Not set                                     │                        | dim:25 plain:3 muted:23 plain:44 dim:25
-30 |                        │   Sindri's face          [on]                                        │                        | dim:25 plain:3 muted:23 plain:44 dim:25
+28 |                        │ ⋯ 3 rows kept back · ↑↓ scroll                                       │                        | dim:25 plain:1 dim:30 plain:39 dim:25
+29 |                        │                                                                      │                        | dim:25 plain:70 dim:25
+30 |                        │ Maximum turns · Stop after this many model turns (max_turns).        │                        | dim:25 plain:1 muted:61 plain:8 dim:25
 31 |                        │                                                                      │                        | dim:25 plain:70 dim:25
-32 |                        │ Maximum turns · Stop after this many model turns (max_turns).        │                        | dim:25 plain:1 muted:61 plain:8 dim:25
+32 |                        │                                                                      │                        | dim:25 plain:70 dim:25
 33 |                        │                                                                      │                        | dim:25 plain:70 dim:25
 34 |                        │ bad value in max_turns: `two hundred` will not parse: invalid digit  │                        | dim:25 plain:1 err:67 plain:2 dim:25
 35 |                        │ found in string                                                      │                        | dim:25 plain:1 err:15 plain:54 dim:25

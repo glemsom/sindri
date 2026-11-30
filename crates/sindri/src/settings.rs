@@ -19,6 +19,8 @@ pub struct Settings {
     narrow: Narrow,
     refusal: Option<String>,
     editor: Option<Editor>,
+    help_open: bool,
+    help_offset: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -79,6 +81,8 @@ impl Settings {
             narrow: Narrow::default(),
             refusal: None,
             editor: None,
+            help_open: false,
+            help_offset: 0,
         }
     }
 
@@ -685,8 +689,8 @@ impl Settings {
         Some(status)
     }
 
-    fn footer(&self, width: u16) -> Vec<ScreenRow> {
-        let mut rows = vec![list::whole("", Look::plain(Ink::Dim))];
+    fn help(&self, width: u16) -> Vec<ScreenRow> {
+        let mut rows = Vec::new();
         if let Some(field) = FIELDS.get(self.current()) {
             for line in crate::rows::wrap(&format!("{} · {}", field.label, field.help), width) {
                 rows.push(list::whole(&line, Look::plain(Ink::Muted)));
@@ -708,6 +712,41 @@ impl Settings {
                 rows.push(list::whole(&line, Look::plain(Ink::Muted)));
             }
         }
+        rows
+    }
+
+    pub fn help_key(&mut self, key: Key) -> bool {
+        if self.help_open {
+            match key {
+                Key::Escape | Key::Char('?') => self.help_open = false,
+                Key::Down | Key::PageDown => self.help_offset = self.help_offset.saturating_add(1),
+                Key::Up | Key::PageUp => self.help_offset = self.help_offset.saturating_sub(1),
+                _ => {}
+            }
+            return true;
+        }
+        if key == Key::Char('?') && self.editor.is_none() {
+            self.help_open = true;
+            self.help_offset = 0;
+            return true;
+        }
+        false
+    }
+
+    fn footer(&self, width: u16) -> Vec<ScreenRow> {
+        self.footer_with_help(width, 3)
+    }
+
+    fn footer_with_help(&self, width: u16, room: usize) -> Vec<ScreenRow> {
+        let mut rows = vec![list::whole("", Look::plain(Ink::Dim))];
+        let mut help = self.help(width);
+        if help.len() > room && room > 0 {
+            help.truncate(room);
+            help[room - 1] = list::whole("… ? more help", Look::plain(Ink::Muted));
+        }
+        help.truncate(room);
+        help.resize_with(room, || list::whole("", Look::plain(Ink::Muted)));
+        rows.extend(help);
         let hints = if matches!(self.editor, Some(Editor::Text { .. })) {
             if width < 44 {
                 "Enter confirm · Esc restore"
@@ -716,14 +755,14 @@ impl Settings {
             }
         } else if width < 44 {
             if self.switch() {
-                "↑↓ move · Space toggle · Esc cancel"
+                "↑↓ move · Space toggle · Esc · ? help"
             } else {
-                "↑↓ move · Enter edit · Esc cancel"
+                "↑↓ move · Enter edit · Esc · ? help"
             }
         } else if self.switch() {
-            "↑↓ move · Space toggle · Enter edit · Esc cancel · Tab next"
+            "↑↓ move · Space toggle · Enter edit · Esc cancel · ? help"
         } else {
-            "↑↓ move · Enter edit · Esc cancel · Tab next"
+            "↑↓ move · Enter edit · Esc · ? help · Tab next"
         };
         if self.rows.iter().any(|row| {
             row.touched && row.text != row.before && matches!(row.key.name, "provider" | "base_url")
@@ -781,11 +820,19 @@ impl Settings {
     }
 
     pub fn frame(&self, width: u16, height: u16) -> Vec<ScreenRow> {
-        let mut rows = self.body(width);
         let height = usize::from(height);
-        if rows.len() <= height {
+        if self.help_open {
+            let mut rows = self.help(width);
+            let room = height.saturating_sub(1);
+            let start = self.help_offset.min(rows.len().saturating_sub(room.max(1)));
+            rows = rows.into_iter().skip(start).take(room).collect();
+            rows.resize_with(room, || list::whole("", Look::plain(Ink::Muted)));
+            if height > 0 {
+                rows.push(list::whole("↑↓ scroll · Esc back", Look::plain(Ink::Muted)));
+            }
             return rows;
         }
+        let mut rows = self.body(width);
         if matches!(
             self.editor,
             Some(Editor::Collection { .. } | Editor::Credential(_))
@@ -799,7 +846,9 @@ impl Settings {
                 })
                 .unwrap_or(0);
             let start = selected.saturating_sub(height.saturating_sub(2));
-            return rows.drain(start..).take(height).collect();
+            let mut visible: Vec<_> = rows.drain(start..).take(height).collect();
+            visible.resize_with(height, || list::whole("", Look::plain(Ink::Muted)));
+            return visible;
         }
         if matches!(self.editor, Some(Editor::Model(_) | Editor::Choices { .. })) {
             let selected = rows
@@ -811,12 +860,13 @@ impl Settings {
                 })
                 .unwrap_or(0);
             let start = selected.saturating_sub(height.saturating_sub(1));
-            return rows.drain(start..).take(height).collect();
+            let mut visible: Vec<_> = rows.drain(start..).take(height).collect();
+            visible.resize_with(height, || list::whole("", Look::plain(Ink::Muted)));
+            return visible;
         }
-        let footer = self.footer(width);
-        rows.truncate(rows.len() - footer.len());
-        let mut footer = footer;
-        if footer.len() + 4 > height {
+        rows.truncate(rows.len() - self.footer(width).len());
+        let mut footer = self.footer_with_help(width, height.saturating_sub(8).min(3));
+        if footer.len() + 2 > height || (self.refusal().is_some() && footer.len() + 4 > height) {
             let actions = footer.split_off(footer.len().saturating_sub(3));
             let room = height.saturating_sub(4 + actions.len());
             let reason = self
@@ -845,6 +895,11 @@ impl Settings {
             .iter()
             .rposition(|row| row.choice == Some(self.current()))
             .unwrap_or(0);
+        if rows.len() <= room {
+            rows.resize_with(room, || list::whole("", Look::plain(Ink::Dim)));
+            rows.extend(footer);
+            return rows;
+        }
         let start = selected.saturating_sub(room.saturating_sub(2));
         let end = (start + room.saturating_sub(1)).min(rows.len());
         let count = rows.len() - (end - start);

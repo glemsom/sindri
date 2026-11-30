@@ -575,6 +575,9 @@ impl View {
     }
 
     pub fn key(&mut self, key: Key) -> Outcome {
+        if self.stack.top() == Mode::Settings && self.settings.help_key(key) {
+            return Outcome::Edited;
+        }
         let Some(act) = self.stack.act(key) else {
             return Outcome::Unchanged;
         };

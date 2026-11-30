@@ -620,3 +620,71 @@ fn context_diagnostics_follow_unsaved_flags_and_explain_refusal() {
     assert_eq!(draft.responses_store, Some(true));
     assert_eq!(draft.responses_continuation, Some(true));
 }
+
+#[test]
+fn navigation_keeps_the_frame_actions_and_list_viewport_stable() {
+    for (width, height) in [(68, 38), (68, 22), (36, 23), (36, 13), (36, 7)] {
+        let mut settings = Settings::of(&decided());
+        let mut positions = None;
+        for _ in 0..settings.rows.len() + 2 {
+            let rows = settings.frame(width, height);
+            let actions: Vec<_> = rows
+                .iter()
+                .enumerate()
+                .filter(|(_, row)| row.choice.is_some_and(|at| at >= settings.rows.len()))
+                .map(|(index, _)| index)
+                .collect();
+            assert_eq!(rows.len(), usize::from(height));
+            assert_eq!(actions.len(), 2);
+            if let Some(expected) = &positions {
+                assert_eq!(
+                    &actions,
+                    expected,
+                    "width {width}, selection {}",
+                    settings.current()
+                );
+            } else {
+                positions = Some(actions);
+            }
+            settings.walked(Move::Next);
+        }
+    }
+}
+
+#[test]
+fn full_help_scrolls_without_changing_selection_or_editing_values() {
+    let mut settings = Settings::of(&decided());
+    at(&mut settings, "responses_continuation");
+    let selected = settings.current();
+    let before = settings.touched();
+    let help = settings.help(36);
+    assert!(settings.help_key(Key::Char('?')));
+    let rows = settings.frame(36, 3);
+    for (row, expected) in rows.iter().zip(&help).take(2) {
+        assert_eq!(row.spans, expected.spans);
+    }
+    assert!(settings.help_key(Key::Down));
+    let rows = settings.frame(36, 3);
+    assert_eq!(rows[0].spans, help[1].spans);
+    assert!(settings.help_key(Key::Enter));
+    assert!(!settings.editing());
+    assert!(settings.help_key(Key::Escape));
+    assert!(!settings.help_open);
+    assert_eq!(settings.current(), selected);
+    assert_eq!(settings.touched(), before);
+}
+
+#[test]
+fn help_shortens_consistently_on_short_terminals_and_preserves_text_entry() {
+    let mut settings = Settings::of(&decided());
+    for (height, help_rows) in [(22, 3), (10, 2), (9, 1), (7, 0)] {
+        let footer = settings.footer_with_help(36, help_rows);
+        let rows = settings.frame(36, height);
+        for (row, expected) in rows[rows.len() - footer.len()..].iter().zip(&footer) {
+            assert_eq!(row.spans, expected.spans);
+        }
+    }
+    at(&mut settings, "model");
+    settings.activate();
+    assert!(!settings.help_key(Key::Char('?')));
+}
