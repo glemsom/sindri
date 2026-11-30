@@ -6,8 +6,8 @@
 # skip keeps exit 0 where a stage that ran and failed stops the run, and `make -j` changes
 # nothing, the stages being a loop and not prerequisites.
 
-SHELL := /bin/bash
-.SHELLFLAGS := -eu -o pipefail -c
+SHELL := /usr/bin/nice
+.SHELLFLAGS := -n 15 /bin/bash -eu -o pipefail -c
 .DEFAULT_GOAL := check
 
 STAGES := fmt clippy audit test frames bench gate toolchain sandbox evals no-relink release
