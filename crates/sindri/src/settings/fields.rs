@@ -52,25 +52,25 @@ pub(super) const FIELDS: [FieldView; 23] = [
         key: "responses_store",
         label: "Responses storage",
         group: "RUN & LIMITS",
-        help: "Explicitly allow or disable server response storage.",
+        help: "Allow or disable server storage; unset leaves it to the endpoint.",
     },
     FieldView {
         key: "responses_continuation_verified",
         label: "Verified continuation",
         group: "RUN & LIMITS",
-        help: "Operator assertion for the selected endpoint/model, not an automatic check.",
+        help: "Operator assertion for this model; cleared when the model or endpoint changes.",
     },
     FieldView {
         key: "native_compaction",
         label: "Native compaction",
         group: "RUN & LIMITS",
-        help: "Explicit standalone provider compaction; incompatible with chains.",
+        help: "Explicit standalone provider compaction; needs a window and its verified flag.",
     },
     FieldView {
         key: "native_compaction_verified",
         label: "Verified compaction",
         group: "RUN & LIMITS",
-        help: "Operator assertion for this endpoint/model, not an automatic check.",
+        help: "Operator assertion for this model; cleared when the model or endpoint changes.",
     },
     FieldView {
         key: "thinking",
@@ -88,13 +88,13 @@ pub(super) const FIELDS: [FieldView; 23] = [
         key: "output_headroom",
         label: "Output headroom",
         group: "RUN & LIMITS",
-        help: "Reserve tokens for the model output.",
+        help: "Reply room in the window, and the request's max_tokens when a window is set.",
     },
     FieldView {
         key: "tool_result_headroom",
         label: "Tool result headroom",
         group: "RUN & LIMITS",
-        help: "Reserve tokens for expected tool results.",
+        help: "Room reserved for the next tool result; inert without a context window.",
     },
     FieldView {
         key: "max_turns",
@@ -104,9 +104,9 @@ pub(super) const FIELDS: [FieldView; 23] = [
     },
     FieldView {
         key: "timeout",
-        label: "Request timeout",
+        label: "Command timeout",
         group: "RUN & LIMITS",
-        help: "Request timeout in seconds (timeout).",
+        help: "Seconds one command may run before it is killed as timed_out (timeout).",
     },
     FieldView {
         key: "command_budget_ms",
