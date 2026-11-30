@@ -46,7 +46,7 @@ pub(super) const FIELDS: [FieldView; 23] = [
         key: "responses_continuation",
         label: "Responses continuation",
         group: "RUN & LIMITS",
-        help: "Use stored response handles instead of full replay.",
+        help: "Use stored response handles instead of full replay; requires Responses storage.",
     },
     FieldView {
         key: "responses_store",
@@ -58,7 +58,7 @@ pub(super) const FIELDS: [FieldView; 23] = [
         key: "responses_continuation_verified",
         label: "Verified continuation",
         group: "RUN & LIMITS",
-        help: "Assert custom endpoint storage and chaining were verified.",
+        help: "Operator assertion for the selected endpoint/model, not an automatic check.",
     },
     FieldView {
         key: "native_compaction",
@@ -70,7 +70,7 @@ pub(super) const FIELDS: [FieldView; 23] = [
         key: "native_compaction_verified",
         label: "Verified compaction",
         group: "RUN & LIMITS",
-        help: "Assert this exact endpoint and model support the documented contract.",
+        help: "Operator assertion for this endpoint/model, not an automatic check.",
     },
     FieldView {
         key: "thinking",

@@ -205,6 +205,9 @@ impl<R> Launch<R> {
         opener: Option<Arc<dyn Opener>>,
         adapter: impl FnOnce(Client, Ask, ToolSet) -> R,
     ) -> Result<Launch<R>, Refusal> {
+        ask(config, endpoint.clone(), model.clone(), String::new())
+            .validate_context()
+            .map_err(|failure| Refusal::new(failure.to_string(), USAGE))?;
         let wire = endpoint.wire();
         let workspace = std::env::current_dir().map_err(|error| {
             Refusal::new(format!("cannot read the working directory: {error}"), SETUP)

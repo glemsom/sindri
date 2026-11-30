@@ -129,6 +129,19 @@ impl Settings {
                 "route" => draft.route = value.route,
                 "base_url" => draft.base_url = value.base_url,
                 "api_key" => draft.api_key = value.api_key,
+                "responses_continuation" => {
+                    draft.responses_continuation = value.responses_continuation
+                }
+                "responses_store" => draft.responses_store = value.responses_store,
+                "responses_continuation_verified" => {
+                    draft.responses_continuation_verified = value.responses_continuation_verified;
+                }
+                "native_compaction" => draft.native_compaction = value.native_compaction,
+                "native_compaction_verified" => {
+                    draft.native_compaction_verified = value.native_compaction_verified;
+                }
+                "context_window" => draft.context_window = value.context_window,
+                "thinking" => draft.thinking = value.thinking,
                 _ => {}
             }
         }
@@ -613,10 +626,85 @@ impl Settings {
         format!("{value}{unit}")
     }
 
+    fn context_status(&self) -> Option<String> {
+        let mut current = self.clone();
+        for row in &mut current.rows {
+            row.touched = true;
+        }
+        let config = current.draft(&Config::default()).ok()?;
+        let capabilities = config.context_capabilities()?;
+        let ask = sindri_core::provider::Ask::of(
+            capabilities.endpoint.clone(),
+            capabilities.model.clone(),
+        )
+        .continuation(
+            config.responses_continuation.unwrap_or(false),
+            config.responses_store,
+            config.responses_continuation_verified.unwrap_or(false),
+        )
+        .native_compaction(
+            config.native_compaction.unwrap_or(false),
+            config.native_compaction_verified.unwrap_or(false),
+        );
+        if let Err(failure) = ask.validate_context() {
+            return Some(format!("Next run refused: {failure}"));
+        }
+        let field = self.rows.get(self.current())?.key.name;
+        let feature = match field {
+            "responses_continuation" | "responses_continuation_verified" => {
+                Some(capabilities.continuation)
+            }
+            "native_compaction" | "native_compaction_verified" => {
+                Some(capabilities.native_compaction)
+            }
+            _ => None,
+        };
+        let strategy = if config.responses_continuation == Some(true) {
+            "Response chaining; client summarization disabled"
+        } else if config.native_compaction == Some(true) {
+            "Native standalone compaction"
+        } else {
+            "Full replay; client-managed summarization"
+        };
+        let mut status = format!("Next run: {strategy}");
+        if config.context_window.is_none() {
+            status.push_str(" · No context window: automatic compaction inactive");
+        }
+        if config.native_compaction == Some(true)
+            && capabilities.endpoint.wire() == Wire::Anthropic
+            && config.thinking == Some(true)
+        {
+            status.push_str(" · Native compaction with thinking is not implemented");
+        }
+        if let Some(feature) = feature {
+            status.push_str(&format!(
+                " · {:?}: {} · Evidence: {:?}",
+                feature.support, feature.reason, feature.evidence,
+            ));
+        }
+        Some(status)
+    }
+
     fn footer(&self, width: u16) -> Vec<ScreenRow> {
         let mut rows = vec![list::whole("", Look::plain(Ink::Dim))];
         if let Some(field) = FIELDS.get(self.current()) {
             for line in crate::rows::wrap(&format!("{} · {}", field.label, field.help), width) {
+                rows.push(list::whole(&line, Look::plain(Ink::Muted)));
+            }
+        }
+        if self.rows.get(self.current()).is_some_and(|row| {
+            matches!(
+                row.key.name,
+                "responses_continuation"
+                    | "responses_store"
+                    | "responses_continuation_verified"
+                    | "native_compaction"
+                    | "native_compaction_verified"
+                    | "context_window"
+            )
+        }) && let Some(status) = self.context_status()
+        {
+            for line in crate::rows::wrap(&status, width) {
                 rows.push(list::whole(&line, Look::plain(Ink::Muted)));
             }
         }

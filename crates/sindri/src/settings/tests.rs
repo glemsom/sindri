@@ -572,3 +572,51 @@ fn credential_confirmation_keeps_the_secret_not_its_display_mask() {
             .all(|(text, _)| !text.contains("replacement"))
     }));
 }
+
+#[test]
+fn context_settings_distinguish_unknown_copilot_support_from_chat_rejection() {
+    let mut settings = Settings::of(&Config {
+        provider: Some(Wire::Copilot),
+        model: Some("served-model".into()),
+        route: Some(sindri_core::provider::Route::Responses),
+        ..Config::default()
+    });
+    at(&mut settings, "responses_continuation");
+    let status = settings.context_status().unwrap();
+    assert!(status.contains("Unknown"));
+    assert!(status.contains("Full replay"));
+    at(&mut settings, "route");
+    settings.replace("chat".into());
+    at(&mut settings, "responses_continuation");
+    assert!(settings.context_status().unwrap().contains("Unsupported"));
+}
+
+#[test]
+fn context_diagnostics_follow_unsaved_flags_and_explain_refusal() {
+    let base = Config {
+        provider: Some(Wire::Openai),
+        model: Some("served-model".into()),
+        route: Some(sindri_core::provider::Route::Responses),
+        ..Config::default()
+    };
+    let mut settings = Settings::of(&base);
+    at(&mut settings, "responses_continuation");
+    settings.replace("true".into());
+    assert!(
+        settings
+            .context_status()
+            .unwrap()
+            .contains("responses_store=true")
+    );
+    at(&mut settings, "responses_store");
+    settings.replace("true".into());
+    assert!(
+        settings
+            .context_status()
+            .unwrap()
+            .contains("Response chaining")
+    );
+    let draft = settings.draft(&base).unwrap();
+    assert_eq!(draft.responses_store, Some(true));
+    assert_eq!(draft.responses_continuation, Some(true));
+}

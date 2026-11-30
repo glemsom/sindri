@@ -426,3 +426,111 @@ fn failed_tool_outcomes_are_explicit_on_chat_and_responses() {
         assert!(replay.requests()[0].body.contains("Tool outcome: failed"));
     }
 }
+
+#[test]
+fn context_resolution_is_scoped_and_unknown_never_enables_replay() {
+    use sindri_core::provider::{ContextEvidence, Support};
+    for wire in [Wire::Openai, Wire::Copilot, Wire::Anthropic] {
+        for route in [Route::Chat, Route::Responses] {
+            for verified in [false, true] {
+                let ask = Ask::new(wire, "served-model")
+                    .base_url("https://example.invalid/v1")
+                    .route(route)
+                    .continuation(false, None, verified)
+                    .native_compaction(false, verified);
+                let resolved = ask.context_capabilities();
+                assert_eq!(resolved.model, "served-model");
+                assert_eq!(resolved.endpoint.wire(), wire);
+                assert_eq!(resolved.route, ask.route_of());
+                let replay = ask.replay_capabilities();
+                assert_eq!(replay.continuation, resolved.continuation.supported());
+                assert_eq!(replay.compaction, resolved.native_compaction.supported());
+                assert!(!resolved.server_compaction.supported());
+                assert!(!resolved.chain_compaction.supported());
+                if wire == Wire::Copilot && route == Route::Responses {
+                    assert_eq!(resolved.continuation.support, Support::Unknown);
+                    assert_eq!(resolved.native_compaction.support, Support::Unknown);
+                    assert_eq!(resolved.continuation.evidence, ContextEvidence::None);
+                }
+                if wire != Wire::Anthropic && route == Route::Chat {
+                    assert_eq!(resolved.continuation.support, Support::Unsupported);
+                    assert_eq!(resolved.native_compaction.support, Support::Unsupported);
+                }
+                if wire == Wire::Openai && route == Route::Responses && verified {
+                    assert_eq!(
+                        resolved.continuation.evidence,
+                        ContextEvidence::OperatorAssertion
+                    );
+                    assert_eq!(
+                        resolved.native_compaction.evidence,
+                        ContextEvidence::OperatorAssertion
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn config_and_ask_resolve_the_same_endpoint_model_assertions() {
+    use sindri_core::config::Config;
+    let mut config = Config::default();
+    assert!(config.context_capabilities().is_none());
+    config.provider = Some(Wire::Openai);
+    config.model = Some("served-model".into());
+    config.base_url = Some("https://example.invalid/v1".into());
+    config.route = Some(Route::Responses);
+    config.responses_continuation_verified = Some(true);
+    config.native_compaction_verified = Some(true);
+    let ask = Ask::of(config.endpoint().unwrap(), "served-model")
+        .continuation(false, None, true)
+        .native_compaction(false, true);
+    assert_eq!(
+        config.context_capabilities(),
+        Some(ask.context_capabilities())
+    );
+    assert!(
+        Ask::new(Wire::Openai, "served-model")
+            .route(Route::Responses)
+            .replay_capabilities()
+            .continuation
+    );
+}
+
+#[test]
+fn invalid_context_features_refuse_before_credentials_or_transport() {
+    let replay = Replay::new([]);
+    let client = Client::over(replay.clone(), SecretSet::default());
+    for (ask, reason) in [
+        (
+            Ask::new(Wire::Copilot, "served-model")
+                .route(Route::Responses)
+                .continuation(true, Some(true), true),
+            "No endpoint/model evidence",
+        ),
+        (
+            Ask::new(Wire::Openai, "served-model")
+                .route(Route::Chat)
+                .native_compaction(true, true),
+            "Chat has no native compaction contract",
+        ),
+        (
+            Ask::new(Wire::Openai, "served-model")
+                .route(Route::Responses)
+                .continuation(true, None, false),
+            "responses_store=true",
+        ),
+        (
+            Ask::new(Wire::Openai, "served-model")
+                .route(Route::Responses)
+                .continuation(true, Some(true), true)
+                .native_compaction(true, true),
+            "cannot prune",
+        ),
+    ] {
+        let error = client.ask(&ask, &mut ()).unwrap_err();
+        assert!(error.to_string().contains(reason), "{error}");
+        assert!(ask.compact(&client).is_err());
+    }
+    assert!(replay.requests().is_empty());
+}

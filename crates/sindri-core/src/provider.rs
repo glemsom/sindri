@@ -1,4 +1,7 @@
+mod context;
 pub mod copilot;
+
+pub use context::{ContextCapabilities, ContextEvidence, ContextFeature, Support};
 pub mod endpoint;
 pub mod retry;
 pub mod route;
@@ -221,9 +224,7 @@ impl Ask {
     }
 
     pub fn compact(&self, client: &Client) -> Result<Option<Self>, Failure> {
-        if self.native_compaction && (!self.replay_capabilities().compaction || self.continuation) {
-            return Err(self.native_failure("Native compaction requires native_compaction_verified=true for the selected endpoint/model. Standalone compaction cannot prune a Responses continuation chain; disable continuation or native compaction."));
-        }
+        self.validate_context()?;
         if self.continuation {
             return Ok(None);
         }
@@ -530,15 +531,38 @@ impl Ask {
         }
     }
 
+    pub fn context_capabilities(&self) -> ContextCapabilities {
+        self.endpoint.context_capabilities(
+            &self.model,
+            self.verified_continuation,
+            self.verified_compaction,
+        )
+    }
+
     pub fn replay_capabilities(&self) -> ReplayCapabilities {
+        let capabilities = self.context_capabilities();
         ReplayCapabilities {
-            continuation: self.endpoint.wire() == Wire::Openai
-                && self.endpoint.route_of(&self.model) == Some(Route::Responses)
-                && (self.endpoint.base_url().is_none() || self.verified_continuation),
-            compaction: self.verified_compaction
-                && (self.endpoint.wire() == Wire::Anthropic
-                    || (self.endpoint.wire() == Wire::Openai
-                        && self.endpoint.route_of(&self.model) == Some(Route::Responses))),
+            continuation: capabilities.continuation.supported(),
+            compaction: capabilities.native_compaction.supported(),
+        }
+    }
+
+    pub fn validate_context(&self) -> Result<(), Failure> {
+        let capabilities = self.context_capabilities();
+        let reason = if self.continuation && !capabilities.continuation.supported() {
+            Some(capabilities.continuation.reason)
+        } else if self.continuation && self.storage != Some(true) {
+            Some("Responses continuation requires explicit responses_store=true")
+        } else if self.native_compaction && !capabilities.native_compaction.supported() {
+            Some(capabilities.native_compaction.reason)
+        } else if self.native_compaction && self.continuation {
+            Some(capabilities.chain_compaction.reason)
+        } else {
+            None
+        };
+        match reason {
+            Some(reason) => Err(self.native_failure(reason)),
+            None => Ok(()),
         }
     }
 
@@ -1000,12 +1024,7 @@ impl Client {
     }
 
     pub fn ask(&self, ask: &Ask, deltas: &mut dyn Deltas) -> Result<Answer, Failure> {
-        if ask.continuation
-            && (!ask.replay_capabilities().continuation || ask.storage != Some(true))
-        {
-            return Err(Failure { verdict: Verdict::Refused, retryable: false, streamed: false,
-                message: self.secrets.redact("Responses continuation requires a verified OpenAI Responses endpoint and explicit responses_store=true. Custom endpoints require responses_continuation_verified=true; Copilot is unsupported.") });
-        }
+        ask.validate_context()?;
         ask.guard_capacity()?;
         let request = ask.request();
         let native_beta = ask.earlier.iter().any(|turn| {

@@ -3048,7 +3048,7 @@ fn native_compaction_rejections_keep_original_material_and_refuse_chains() {
         config.responses_continuation_verified = Some(true);
         config.responses_store = Some(true);
         let client = Client::over(replay.clone(), SecretSet::default());
-        let mut launch = FirstRun::resolve(&homes.environment, Config::default())
+        let launch = FirstRun::resolve(&homes.environment, Config::default())
             .unwrap()
             .answered_by(
                 &homes.machine(),
@@ -3057,9 +3057,19 @@ fn native_compaction_rejections_keep_original_material_and_refuse_chains() {
                 FrontEnd::Terminal,
                 None,
                 |_, ask, tools| Asking::new(client.clone(), ask, tools),
-            )
-            .ok()
-            .unwrap();
+            );
+        if !verified || chained {
+            let refusal = launch.err().unwrap();
+            let reason = if chained {
+                "cannot prune"
+            } else {
+                "native_compaction_verified=true"
+            };
+            assert!(refusal.message().contains(reason));
+            assert!(replay.requests().is_empty());
+            continue;
+        }
+        let mut launch = launch.ok().unwrap();
         let earlier = vec![
             Turn::answered(1, "OBJECTIVE_618", "old work ".repeat(2800)),
             Turn::answered(2, "Recent", "EXACT_RECENT_618"),

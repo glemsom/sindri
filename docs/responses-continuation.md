@@ -7,8 +7,8 @@ To opt in, configure `responses_continuation = true` and
 `responses_store = true`. Only the OpenAI Responses route supports this mode.
 Custom OpenAI endpoints additionally require
 `responses_continuation_verified = true`, an explicit assertion that the operator
-has verified that endpoint's response storage and chaining contract. Copilot and
-Chat refuse continuation before submitting a request. These settings also have
+has verified that endpoint's response storage and chaining contract. Chat refuses continuation as unsupported; Copilot Responses refuses because
+its compatibility with Sindri's stored HTTP contract remains unknown. These settings also have
 `SINDRI_`-prefixed uppercase environment variables and config schema entries.
 `responses_store = false` explicitly disables Responses storage, but cannot be
 combined with continuation.
@@ -46,3 +46,17 @@ API contract: https://developers.openai.com/api/docs/guides/conversation-state
 (accessed during implementation): top-level instructions apply only to the
 request supplying them, chaining uses `previous_response_id`, and response
 storage can be disabled with `store: false`.
+
+## Capability diagnostics
+
+Settings shows the next run's resolved strategy and, on continuation fields, support,
+reason and evidence for the selected endpoint, route and model. Supported, unsupported
+and unknown are distinct; unknown never enables a feature. Unsaved connection and
+feature edits participate in this preview. Invalid selections refuse in launch
+preflight before sandbox setup and again at the request seam.
+
+Verification flags remain operator assertions, not live probes or persistent test
+results. They must be reconsidered when the endpoint or model changes. Copilot
+Responses chaining remains unknown for Sindri's stored HTTP contract, not universally
+unsupported upstream. See [Copilot context capabilities](copilot-context-capabilities.md)
+for first-party session chaining evidence and the remaining compatibility work.

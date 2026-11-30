@@ -189,6 +189,14 @@ impl Field {
 }
 
 impl Config {
+    pub fn context_capabilities(&self) -> Option<crate::provider::ContextCapabilities> {
+        Some(self.endpoint()?.context_capabilities(
+            self.model.as_deref()?,
+            self.responses_continuation_verified.unwrap_or(false),
+            self.native_compaction_verified.unwrap_or(false),
+        ))
+    }
+
     pub const SCHEMA: [Field; 23] = [
         Field::typed(
             "provider",

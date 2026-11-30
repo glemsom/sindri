@@ -4,8 +4,8 @@ Full replay and client summarization remain defaults. Select `native_compaction 
 and `native_compaction_verified = true` (also uppercase `SINDRI_` environment variables).
 Verification is an operator assertion for the exact endpoint, route and served model,
 including beta availability, not an automatic live probe or a universal model promise.
-Chat and Copilot refuse even with verification. Unsupported selections refuse without
-feature fields; deselect native compaction to use the existing client-summary fallback.
+Chat refuses as unsupported; Copilot Responses refuses as unknown even with
+verification. Unsupported or unknown selections refuse without feature fields; deselect native compaction to use the existing client-summary fallback.
 A known configured context window triggers compaction at the existing conservative
 three-quarter admission threshold. Unknown capacity does not trigger reduction.
 
@@ -64,3 +64,15 @@ devbox run -- cargo clippy --workspace --all-targets -- -D warnings
 devbox run -- cargo fmt --all -- --check
 devbox run -- cargo test -p sindri-core --test eval_wire -- --ignored --nocapture --test-threads=1
 ```
+
+## Capability diagnostics
+
+Settings previews the next run's strategy, native support state, reason and evidence.
+Unknown capacity is explicitly reported as disabling automatic compaction. Verification
+is an operator assertion, not a discovery result. Invalid feature combinations refuse
+in launch preflight, before sandbox setup, as well as at request time.
+
+Server-triggered compaction and chaining-plus-compaction are reported as unimplemented
+in Sindri, separately from unknown endpoint capabilities. Copilot's first-party client
+has server-compaction support, but this does not establish standalone compact support:
+see [Copilot context capabilities](copilot-context-capabilities.md).
