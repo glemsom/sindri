@@ -9,7 +9,6 @@ use crate::instrument;
 use crate::ledger::{Rail, RailBand};
 use crate::palette::{Band, Palette, channels};
 use crate::pen;
-use crate::rows::MARGIN;
 
 const EDGE_RULE: char = '│';
 
@@ -89,8 +88,6 @@ enum Kind {
         size: Size,
         cell: Option<CellSize>,
         tone: Color,
-        face: Option<Rect>,
-        peak: u8,
         seam: Option<Seam>,
     },
     Composer {
@@ -234,25 +231,6 @@ impl Shade {
         };
         let (across, down) = (f64::from(cell.width()), f64::from(cell.height()));
         let light = match self.kind {
-            Kind::Rail {
-                size,
-                face: Some(face),
-                peak,
-                ..
-            } => {
-                let centre = At {
-                    x: (f64::from(face.x) + f64::from(face.width) / 2.0) * across,
-                    y: (f64::from(face.y) + f64::from(face.height) / 2.0) * down,
-                };
-                // The light is spent a margin out on each axis: at the rail's own margin
-                // across, and a margin past the rows the face stands on.
-                let width = f64::from(size.cols) * across;
-                let reach = At {
-                    x: (centre.x.min(width - centre.x) - f64::from(MARGIN) * across).max(1.0),
-                    y: (f64::from(face.height) / 2.0 + f64::from(MARGIN)) * down,
-                };
-                Light::lamp(peak, centre, reach)
-            }
             Kind::Bounded { .. }
             | Kind::Transcript { .. }
             | Kind::Rail { .. }
@@ -738,11 +716,6 @@ impl Placement {
             return None;
         }
         let tone = palette.band(Band::Rail);
-        let face = band.picture.map(|picture| Rect {
-            x: picture.x.saturating_sub(band.area.x),
-            y: picture.y.saturating_sub(band.area.y),
-            ..picture
-        });
         Some(Placement::whole(
             band.area,
             Shade {
@@ -750,8 +723,6 @@ impl Placement {
                     size: Size::of(band.area),
                     cell: cell.filter(|_| channels(tone).is_some()),
                     tone,
-                    face,
-                    peak: palette.peak(Band::Rail),
                     seam: seam_of(shape, palette),
                 },
             },

@@ -21,7 +21,6 @@ use sindri::picture::{self, Surface};
 use sindri::pictures::{PLACEHOLDER, Pictures};
 use sindri::plane::{Placement, PlaneId, Shade};
 use sindri::pulse::Pulse;
-use sindri::rows::MARGIN;
 use sindri::view::{Transcript, View};
 use sindri_core::policy::Enforcement;
 use sindri_core::records::Entry;
@@ -2371,10 +2370,7 @@ fn a_frames_three_bands_are_three_planes_of_their_own() {
     let laid = frame.told().layout().expect("a laid out frame");
     let rail = laid.rail.expect("a rail on a frame that knows a fact").1;
     let Some(face) = face_area(&frame) else {
-        panic!(
-            "the frame places no face, and the rows Sindri's face stands on are the rows the \
-             frame's light falls on"
-        )
+        panic!("the frame places no face, and the rail's plane stands under the rows it reads on")
     };
     let bands = [
         (PlaneId::Rail, rail.area),
@@ -2431,57 +2427,19 @@ fn a_frames_three_bands_are_three_planes_of_their_own() {
     }
 
     let tone = channels(palette.band(Band::Rail)).expect("a band in pixels");
-    let peak = palette.peak(Band::Rail);
     let band = plane_of(&frame, PlaneId::Rail);
-    let (across, down) = (cell().width(), cell().height());
-    let lit = |column: u32, row: u32| {
-        let pixel = band
-            .get_pixel(column * across + across / 2, row * down + down / 2)
-            .0;
-        i32::from(pixel[0]) - i32::from(tone[0])
-    };
-    let (face_x, face_y) = (
-        u32::from(face.x - rail.area.x),
-        u32::from(face.y - rail.area.y),
-    );
-    let foot = face_y + u32::from(face.height);
-    assert_eq!(
-        lit(
-            face_x + u32::from(face.width) / 2,
-            face_y + u32::from(face.height) / 2
-        ),
-        i32::from(peak),
-        "the pixel Sindri's face stands on is not the rail's tone lit to the {peak} channels the \
-         rail spends: the light of the frame is a lamp centred on the face"
-    );
-    for row in 0..rail.area.height {
-        for column in 0..rail.area.width {
-            let inside = (face_y..face_y + u32::from(face.height)).contains(&u32::from(row))
-                && (face_x..face_x + u32::from(face.width)).contains(&u32::from(column));
-            if inside {
-                continue;
-            }
-            let carried = lit(u32::from(column), u32::from(row));
-            assert!(
-                carried >= 0,
-                "row {row}, column {column} of the rail's plane is darker than the rail's own \
-                 tone: the light only ever falls onto the band"
-            );
-            if u32::from(row) >= foot + u32::from(MARGIN) {
-                assert_eq!(
-                    carried, 0,
-                    "row {row}, column {column} of the rail's plane carries {carried} channels of \
-                     light where the face stands on rows {face_y} to {foot}: the lamp is spent a \
-                     margin past the face's own rows and leaves the rail's own tone under the \
-                     facts below it"
-                );
-            }
+    let seam = cell().width();
+    for (x, y, pixel) in band.enumerate_pixels() {
+        if x < seam {
+            continue;
         }
+        assert_eq!(
+            pixel.0[..3],
+            tone,
+            "pixel row {y}, column {x} of the rail's plane stands off the rail's own tone: \
+             Sindri's face reads over the band and no pixel of it is lit for the face"
+        );
     }
-    assert!(
-        height >= foot * cell().height(),
-        "the rail's plane is shorter than the rows the face stands on"
-    );
     for y in face.y..face.bottom() {
         let words: String = (rail.area.x + 1..rail.area.right())
             .map(|x| frame.cells()[(x, y)].symbol().to_owned())
@@ -2489,8 +2447,7 @@ fn a_frames_three_bands_are_three_planes_of_their_own() {
             .collect();
         assert!(
             words.trim().is_empty(),
-            "row {y} of the rail holds a word where Sindri's face stands, and the light falls \
-             there because no word is read there: {words:?}"
+            "row {y} of the rail holds a word where Sindri's face stands: {words:?}"
         );
     }
 }

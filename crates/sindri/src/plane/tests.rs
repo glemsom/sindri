@@ -612,125 +612,35 @@ fn a_composers_plane_opens_on_the_prompts_band_and_covers_no_pixel_of_the_well()
 }
 
 #[test]
-fn a_rails_light_is_a_lamp_centred_on_the_face_and_gone_by_its_margins() {
-    let palette = Palette::TRUECOLOR;
-    let area = Rect::new(6, 2, 32, 12);
-    let placement = faced(Rail::Ledger, area, 3, Some(CELL), &palette);
-    let Some(face) = RailBand::of(area)
-        .with_picture(Footprint::new(area.width, 3))
-        .picture
-    else {
-        panic!("a rail a face stands on reserves the cells its light is centred on");
-    };
-    let plane = drawn(placement);
-    let peak = palette.peak(Band::Rail);
-    let (width, height) = plane.dimensions();
-    let (across, down) = (CELL.width(), CELL.height());
-    let lit = |x: u32, y: u32| light_over(&placement, &plane, x, y);
-    let outside = |x: u32, y: u32| !in_seam(Axis::Down, CELL, x, y);
-    let (most, (left, top)) = (0..height)
-        .flat_map(|y| (0..width).map(move |x| (x, y)))
-        .filter(|(x, y)| outside(*x, *y))
-        .map(|at| (lit(at.0, at.1), at))
-        .max()
-        .expect("a plane with pixels in it");
-
-    assert_eq!(
-        most,
-        i32::from(peak),
-        "the rail's light peaks at {most} channels over its tone where it spends the {peak} the \
-         palette hands it as a share of its rung's ceiling"
-    );
-    assert!(
-        (u32::from(face.x - area.x) * across..u32::from(face.x - area.x + face.width) * across)
-            .contains(&left)
-            && (u32::from(face.y - area.y) * down..u32::from(face.y - area.y + face.height) * down)
-                .contains(&top),
-        "the brightest pixel of the rail stands at column {left}, pixel row {top}, outside the \
-         columns and rows Sindri's face stands on at {face:?}: the light is a lamp centred on the \
-         face and not a tint across the band"
-    );
-
-    let words = u32::from(MARGIN);
-    let foot = u32::from(face.y - area.y + face.height) * down + words * down;
-    for y in 0..height {
-        for x in 0..width {
-            let inside = x / across >= words && x / across < u32::from(area.width) - words;
-            if (inside && y < foot) || !outside(x, y) {
-                continue;
-            }
-            assert_eq!(
-                lit(x, y),
-                0,
-                "pixel row {y}, column {x} of the rail is lit where the light has left it: the \
-                 lamp is spent at the margin the rail's words open in across, and a margin past \
-                 the rows the face stands on, so it draws no edge of its own"
-            );
-        }
-    }
-
-    let walks = [
-        (
-            (left..width)
-                .map(|x| (x, top))
-                .filter(|(x, y)| outside(*x, *y))
-                .collect::<Vec<(u32, u32)>>(),
-            "across the rail, away from the face towards its further margin",
-        ),
-        (
-            (0..=left)
-                .rev()
-                .map(|x| (x, top))
-                .filter(|(x, y)| outside(*x, *y))
-                .collect(),
-            "across the rail, away from the face towards its nearer margin",
-        ),
-        (
-            (top..height).map(|y| (left, y)).collect(),
-            "down the column the face's middle falls in",
-        ),
-        (
-            (0..=top).rev().map(|y| (left, y)).collect(),
-            "up the column the face's middle falls in",
-        ),
-    ];
-    for (walk, where_to) in walks {
-        for pair in walk.windows(2) {
-            let (here, next) = (lit(pair[0].0, pair[0].1), lit(pair[1].0, pair[1].1));
-            assert!(
-                next <= here + DITHER_STEP,
-                "{where_to}, the light is {here} channels at {:?} and {next} at {:?}: it falls \
-                 away from the face there, and no row of it is a constant",
-                pair[0],
-                pair[1]
-            );
-        }
-    }
-}
-
-#[test]
-fn a_rail_with_no_face_is_its_own_tone_on_every_row() {
+fn a_rails_plane_is_its_own_tone_whether_a_face_stands_on_it() {
     for (spelling, palette) in SPELLED {
         let area = Rect::new(6, 2, 32, 8);
-        let placement = railed(Rail::Ledger, area, Some(CELL), &palette).expect("a band to shade");
-        let plane = drawn(placement);
-        let tone = spelled(palette.band(Band::Rail));
-        let (width, height) = plane.dimensions();
+        for carried in [None, Some(3)] {
+            let placement = match carried {
+                None => railed(Rail::Ledger, area, Some(CELL), &palette),
+                Some(rows) => Some(faced(Rail::Ledger, area, rows, Some(CELL), &palette)),
+            }
+            .expect("a band to shade");
+            let plane = drawn(placement);
+            let tone = spelled(palette.band(Band::Rail));
+            let (width, height) = plane.dimensions();
 
-        for y in 0..height {
-            for x in 0..width {
-                if in_seam(Axis::Down, CELL, x, y) {
-                    continue;
+            for y in 0..height {
+                for x in 0..width {
+                    if in_seam(Axis::Down, CELL, x, y) {
+                        continue;
+                    }
+                    let pixel = plane.get_pixel(x, y);
+                    assert_eq!(
+                        [pixel[0], pixel[1], pixel[2]],
+                        tone,
+                        "{spelling} draws pixel row {y}, column {x} of a rail carrying \
+                         {carried:?} rows of picture at {:?} where the rail's own tone is \
+                         {tone:?}: no face lights it, so no pixel of it away from its seam \
+                         stands off the rung",
+                        [pixel[0], pixel[1], pixel[2]]
+                    );
                 }
-                let pixel = plane.get_pixel(x, y);
-                assert_eq!(
-                    [pixel[0], pixel[1], pixel[2]],
-                    tone,
-                    "{spelling} draws pixel row {y}, column {x} of a rail that carries no face \
-                     at {:?} where the rail's own tone is {tone:?}: no face stands on it, so no \
-                     pixel of it away from its seam is lit",
-                    [pixel[0], pixel[1], pixel[2]]
-                );
             }
         }
     }
@@ -1744,7 +1654,7 @@ fn a_seam_that_did_not_move_makes_no_image_and_a_band_of_another_shape_does() {
 }
 
 #[test]
-fn a_rails_light_moving_makes_its_image_again() {
+fn a_face_arriving_on_a_rail_makes_no_image_of_its_band() {
     let area = Rect::new(2, 3, 40, 6);
     let palette = Palette::TRUECOLOR;
     let mut held = Held::default();
@@ -1761,9 +1671,9 @@ fn a_rails_light_moving_makes_its_image_again() {
 
     assert_eq!(
         held.rastered(),
-        made + 1,
-        "the light falls on the rows Sindri's face stands on, so a rail whose face moved is \
-         drawn again"
+        made,
+        "the rail's pixels are its own tone and the seam it is parted on, so the face arriving on \
+         it moves no pixel and the band is not drawn again"
     );
 }
 
@@ -2501,7 +2411,7 @@ fn a_band_on_another_cell_or_in_another_palette_is_placed_again_over_the_same_ar
 }
 
 #[test]
-fn a_rail_whose_light_moved_is_sent_again_and_the_image_it_stood_on_given_back() {
+fn a_rail_whose_face_moved_keeps_the_image_it_stood_on() {
     let area = Rect::new(6, 3, 3, 6);
     let rail = |face: u16| faced(Rail::Ledger, area, face, Some(CELL), &Palette::TRUECOLOR);
     let mut held = Held::default();
@@ -2513,24 +2423,14 @@ fn a_rail_whose_light_moved_is_sent_again_and_the_image_it_stood_on_given_back()
 
     assert_eq!(
         wire.matches("a=T").count(),
-        2,
-        "the light falls on the rows the face stands on, so a rail whose face moved is sent \
-         once more: {wire:?}"
+        1,
+        "no pixel of the rail stands on the face's rows, so a rail whose face moved is sent \
+         once and no more: {wire:?}"
     );
     assert_eq!(
         wire.matches("a=d").count(),
-        1,
-        "and the image it stood on is taken away and not left under it: {wire:?}"
-    );
-    let given = wire.find("a=d").expect("the image is given back");
-    let sent = wire
-        .match_indices("a=T")
-        .nth(1)
-        .expect("the rail is sent again")
-        .0;
-    assert!(
-        given < sent,
-        "and it is given back before the one that stands in its place is written: {wire:?}"
+        0,
+        "and the image it stood on is kept rather than given back and sent again: {wire:?}"
     );
 }
 
