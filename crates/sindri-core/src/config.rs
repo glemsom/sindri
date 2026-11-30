@@ -649,6 +649,28 @@ impl Config {
         Ok(config)
     }
 
+    pub fn spoken_by(environment: &impl Environment) -> Vec<(&'static str, &'static str)> {
+        let mut overrules = Vec::new();
+        for field in &Config::SCHEMA {
+            let variable = spoken(environment, field.variable)
+                .map(|_| field.variable)
+                .or_else(|| {
+                    (field.name == "api_key")
+                        .then(|| {
+                            [Wire::Anthropic, Wire::Openai]
+                                .into_iter()
+                                .filter_map(Wire::credential_variable)
+                                .find(|name| spoken(environment, name).is_some())
+                        })
+                        .flatten()
+                });
+            if let Some(variable) = variable {
+                overrules.push((field.name, variable));
+            }
+        }
+        overrules
+    }
+
     pub fn endpoint(&self) -> Option<Endpoint> {
         let wire = self.provider?;
         let endpoint = match &self.base_url {

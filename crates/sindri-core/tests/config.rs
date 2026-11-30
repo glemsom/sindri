@@ -761,6 +761,64 @@ fn an_exported_nothing_leaves_the_file_speaking() {
 }
 
 #[test]
+fn an_environment_that_says_nothing_overrules_nothing() {
+    let overrules = Config::spoken_by(&environment(&[]));
+
+    assert!(
+        overrules.is_empty(),
+        "a shell that exports nothing leaves every row of the card showing the file, and this one \
+         names {overrules:?}"
+    );
+}
+
+#[test]
+fn the_model_row_is_named_with_the_variable_that_overrules_it() {
+    assert_eq!(
+        Config::spoken_by(&environment(&[("SINDRI_MODEL", "from-the-environment")])),
+        [("model", "SINDRI_MODEL")],
+        "one variable is set, so one row of the card is overruled"
+    );
+}
+
+#[test]
+fn the_key_row_is_named_with_the_wire_own_variable_when_only_it_is_set() {
+    assert_eq!(
+        Config::spoken_by(&environment(&[(
+            "ANTHROPIC_API_KEY",
+            "sk-ant-the-wires-own"
+        )])),
+        [("api_key", "ANTHROPIC_API_KEY")],
+        "no SINDRI_API_KEY, so the key the launch takes is the one the row is named with"
+    );
+}
+
+#[test]
+fn the_key_row_is_named_with_its_own_variable_when_both_are_set() {
+    assert_eq!(
+        Config::spoken_by(&environment(&[
+            ("SINDRI_API_KEY", "sk-the-row-own"),
+            ("ANTHROPIC_API_KEY", "sk-ant-the-wires-own"),
+        ])),
+        [("api_key", "SINDRI_API_KEY")],
+        "the row's own variable wins the row, so the row is named with it once"
+    );
+}
+
+#[test]
+fn an_exported_nothing_overrules_nothing() {
+    let overrules = Config::spoken_by(&environment(&[
+        ("SINDRI_MODEL", ""),
+        ("ANTHROPIC_API_KEY", ""),
+    ]));
+
+    assert!(
+        overrules.is_empty(),
+        "a variable exported as nothing says what no variable says, and this one names \
+         {overrules:?}"
+    );
+}
+
+#[test]
 fn the_environment_reads_a_path_list_the_way_the_shell_does() {
     let home = config_home("extra_writable_paths = [\"/from-the-file\"]\n");
 
