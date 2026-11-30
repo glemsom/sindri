@@ -35,11 +35,11 @@ settings at 120x40
 29 |                        │   Status reporting       Not set                                     │                        | dim:25 plain:3 muted:23 plain:44 dim:25
 30 |                        │   Sindri's face          [on]                                        │                        | dim:25 plain:3 muted:23 plain:44 dim:25
 31 |                        │                                                                      │                        | dim:25 plain:70 dim:25
-32 |                        │                                                                      │                        | dim:25 plain:70 dim:25
-33 |                        │ Wire · Select the wire used to ask the endpoint.                     │                        | dim:25 plain:1 muted:48 plain:21 dim:25
+32 |                        │ Wire · Select the wire used to ask the endpoint.                     │                        | dim:25 plain:1 muted:48 plain:21 dim:25
+33 |                        │                                                                      │                        | dim:25 plain:70 dim:25
 34 |                        │                                                                      │                        | dim:25 plain:70 dim:25
-35 |                        │                                                                      │                        | dim:25 plain:70 dim:25
-36 |                        │   Apply 0 changes · changes affect the next run                      │                        | dim:25 plain:1 dim:47 plain:22 dim:25
-37 |                        │   Cancel · discard changes                                           │                        | dim:25 plain:1 accent:26 plain:43 dim:25
-38 |┃›what should the run do│ ↑↓ move · Enter edit · Esc · ? help · Tab next                       │                        | dim:25 plain:1 muted:46 plain:23 dim:25
-39 |  Enter send · / command╰──────────────────────────────────────────────────────────────── Esc ─╯                        | dim:90 plain+bold:3 dim:27
+35 |                        │   Apply 0 changes · changes affect the next run                      │                        | dim:25 plain:1 dim:47 plain:22 dim:25
+36 |                        │   Cancel · discard changes                                           │                        | dim:25 plain:1 accent:26 plain:43 dim:25
+37 |                        │ ↑↓ move · Enter edit · Esc cancel · ? help · Tab next                │                        | dim:25 plain:1 muted:53 plain:16 dim:25
+38 |┃›what should the run do╰──────────────────────────────────────────────────────────────── Esc ─╯                        | dim:90 plain+bold:3 dim:27
+39 |  Enter send · / commands · @ files · ? keys · Ctrl-Q quit · Ctrl-J newline                                             | dim:120

@@ -762,7 +762,7 @@ impl Settings {
         } else if self.switch() {
             "↑↓ move · Space toggle · Enter edit · Esc cancel · ? help"
         } else {
-            "↑↓ move · Enter edit · Esc · ? help · Tab next"
+            "↑↓ move · Enter edit · Esc cancel · ? help · Tab next"
         };
         if self.rows.iter().any(|row| {
             row.touched && row.text != row.before && matches!(row.key.name, "provider" | "base_url")
@@ -833,6 +833,7 @@ impl Settings {
             return rows;
         }
         let mut rows = self.body(width);
+        let height = height.min(rows.len());
         if matches!(
             self.editor,
             Some(Editor::Collection { .. } | Editor::Credential(_))

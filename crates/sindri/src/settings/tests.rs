@@ -634,7 +634,10 @@ fn navigation_keeps_the_frame_actions_and_list_viewport_stable() {
                 .filter(|(_, row)| row.choice.is_some_and(|at| at >= settings.rows.len()))
                 .map(|(index, _)| index)
                 .collect();
-            assert_eq!(rows.len(), usize::from(height));
+            assert_eq!(
+                rows.len(),
+                usize::from(height).min(settings.body(width).len())
+            );
             assert_eq!(actions.len(), 2);
             if let Some(expected) = &positions {
                 assert_eq!(
