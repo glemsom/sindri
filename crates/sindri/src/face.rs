@@ -86,7 +86,8 @@ impl Face {
             cells.cols(),
             cells.rows(),
             self.cell,
-        );
+        )
+        .over_planes();
         held.hold(&kept, |_| self.pixels().map(Told::Pixels));
         held.place(&kept, self.area, None);
         held.turn(&kept, self.motion);

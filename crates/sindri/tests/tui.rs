@@ -838,6 +838,75 @@ fn a_terminal_nobody_can_vouch_for_is_handed_no_pointer_at_all() {
 }
 
 #[test]
+fn a_composer_newline_keeps_the_kitty_face_placed() {
+    let ground = Ground::new();
+    let wire = Wire::holding();
+    let (session, mut pty, drawn) =
+        Session::named_watching(&ground, &wire, "xterm-kitty", Voice::Kitty);
+    assert!(drawn.wait_for(FIRST_KEY));
+    assert!(drawn.wait_for(b"_Ga=a,i="));
+    let face = face_held(&drawn.text());
+
+    pty.type_bytes(b"\x1b[13;2u");
+    assert!(drawn.wait_until(|frame| {
+        composer_rows(frame) == Some(4) && frame.ends_with("\u{1b}[?2026l")
+    }));
+    let output = drawn.settled();
+    pty.type_bytes(&[0x11]);
+    assert_eq!(session.wait().code(), Some(0));
+    assert_eq!(
+        text(&output)
+            .matches(&format!("_Ga=T,f=100,i={face},"))
+            .count(),
+        1
+    );
+
+    let mut placements = BTreeMap::new();
+    for at in output
+        .windows(3)
+        .enumerate()
+        .filter_map(|(at, bytes)| (bytes == b"\x1b_G").then_some(at))
+    {
+        let command = String::from_utf8_lossy(&output[at + 3..]);
+        let head = command.split([';', '\x1b']).next().unwrap();
+        let fields: BTreeMap<_, _> = head
+            .split(',')
+            .filter_map(|field| field.split_once('='))
+            .collect();
+        let Some(id) = fields.get("i") else { continue };
+        match fields.get("a").copied() {
+            Some("T" | "p") => {
+                let (row, column) = placed_at(&output, at);
+                let number = |name| fields[name].parse::<u16>().unwrap();
+                let area = ratatui::layout::Rect::new(column, row, number("c"), number("r"));
+                let depth = fields.get("z").map_or(0, |z| z.parse::<i32>().unwrap());
+                placements.insert((*id).to_owned(), (depth, area));
+            }
+            Some("d") => {
+                placements.remove(*id);
+            }
+            _ => {}
+        }
+    }
+    let (depth, area) = placements.get(&face).expect("the face is still placed");
+    assert!(
+        placements
+            .iter()
+            .any(|(id, (_, other_area))| id != &face && area.intersects(*other_area))
+    );
+    for (id, (other_depth, other_area)) in &placements {
+        if id == &face || !area.intersects(*other_area) {
+            continue;
+        }
+        assert!(
+            (*depth, face.parse::<u32>().unwrap()) > (*other_depth, id.parse::<u32>().unwrap()),
+            "face {face} at depth {depth} is hidden by image {id} at depth \
+             {other_depth} after Shift+Enter"
+        );
+    }
+}
+
+#[test]
 fn a_launch_blocked_on_the_wire_leaves_the_face_turning_and_a_settled_run_stops_it() {
     let ground = Ground::new();
     let wire = Wire::holding();

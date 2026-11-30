@@ -170,6 +170,42 @@ fn a_picture_put_on_other_cells_sends_no_pixel_of_it() {
 }
 
 #[test]
+fn a_picture_over_planes_keeps_its_depth_when_uploaded_and_moved() {
+    let mut held = Held::default();
+    let band = kept("band", 4, 4, CELL);
+    let face = kept("face", 4, 2, CELL).over_planes();
+    let depth = |sent: &str| {
+        sent.split_once(",z=")
+            .and_then(|(_, rest)| rest.split(',').next())
+            .unwrap()
+            .parse::<i64>()
+            .unwrap()
+    };
+    let band_depth = depth(&written(&stood(
+        &mut held,
+        &[(band.clone(), Rect::new(0, 0, 4, 4))],
+    )));
+    let uploaded = written(&stood(
+        &mut held,
+        &[
+            (band.clone(), Rect::new(0, 0, 4, 4)),
+            (face.clone(), Rect::new(0, 0, 4, 2)),
+        ],
+    ));
+    let face_depth = depth(&uploaded);
+    assert!(face_depth > band_depth);
+    assert!(face_depth < i64::from(i32::MIN) / 2);
+
+    let moved = written(&stood(
+        &mut held,
+        &[(band, Rect::new(0, 0, 4, 4)), (face, Rect::new(1, 0, 4, 2))],
+    ));
+    assert!(moved.contains("a=p"));
+    assert!(!moved.contains("a=T"));
+    assert_eq!(depth(&moved), face_depth);
+}
+
+#[test]
 fn a_picture_at_another_cell_size_or_another_size_is_another_picture() {
     let mut held = Held::default();
     let band = kept("band", 4, 2, CELL);

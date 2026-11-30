@@ -18,11 +18,10 @@ const MOST: u32 = 0x8000_0000;
 /// held by it, so an answer says what the terminal keeps and nothing about a picture of ours.
 const ASKED: u32 = MOST - 1;
 
-/// The identity every picture is placed under, and the depth it is placed at. Kitty draws an image
-/// under a cell that carries a background only below `INT32_MIN / 2`, and a seam's edge ink is one
-/// such cell; two images at the frame's one depth stand in the order of their identities.
+/// Kitty draws images under cell backgrounds only below `INT32_MIN / 2`. Leave room above
+/// the planes for pictures, so replacing a plane cannot cover a retained picture.
 const PLACEMENT: u32 = 1;
-const DEPTH: i64 = i32::MIN as i64 / 2 - 1;
+const DEPTH: i64 = i32::MIN as i64 / 2 - 2;
 
 /// The most a chunk of a picture carries, and the one chunk no more follows: the protocol's bound is
 /// on the encoded command, and four characters of base64 carry three bytes of a picture.
@@ -70,6 +69,7 @@ pub struct Kept {
     cols: u16,
     rows: u16,
     cell: CellSize,
+    depth: i64,
 }
 
 impl Kept {
@@ -79,11 +79,18 @@ impl Kept {
             cols,
             rows,
             cell,
+            depth: DEPTH,
         }
     }
 
+    pub(crate) fn over_planes(mut self) -> Self {
+        self.depth = DEPTH + 1;
+        self
+    }
+
     fn same(&self, other: &Kept) -> bool {
-        (self.cols, self.rows, self.cell) == (other.cols, other.rows, other.cell)
+        (self.cols, self.rows, self.cell, self.depth)
+            == (other.cols, other.rows, other.cell, other.depth)
             && self.material.same(other.material.as_ref())
     }
 
@@ -236,10 +243,12 @@ impl Held {
             };
             match pixels.take() {
                 Some(pixels) => {
-                    sent.extend(upload(id, stood.0, window, &pixels));
+                    sent.extend(upload(id, stood.0, window, &pixels, place.kept.depth));
                     images += 1;
                 }
-                None if *told != Some(stood) => sent.extend(placed(id, stood.0, window)),
+                None if *told != Some(stood) => {
+                    sent.extend(placed(id, stood.0, window, place.kept.depth))
+                }
                 None => {}
             }
             *told = Some(stood);
@@ -299,9 +308,9 @@ fn identity() -> u32 {
 /// The head a picture is sent and put under: its identity, the frame's placement and depth, the
 /// cells it takes, and the window of its pixels they show. `C=1` keeps a tall placement from
 /// scrolling, and `q=2` leaves no reply to read as the reader's next keystroke.
-fn head(action: &str, id: u32, cells: Rect, window: image::math::Rect) -> String {
+fn head(action: &str, id: u32, cells: Rect, window: image::math::Rect, depth: i64) -> String {
     format!(
-        "a={action},i={id},p={PLACEMENT},q=2,z={DEPTH},C=1,c={},r={},x={},y={},w={},h={}",
+        "a={action},i={id},p={PLACEMENT},q=2,z={depth},C=1,c={},r={},x={},y={},w={},h={}",
         cells.width, cells.height, window.x, window.y, window.width, window.height
     )
 }
@@ -309,12 +318,12 @@ fn head(action: &str, id: u32, cells: Rect, window: image::math::Rect) -> String
 /// One picture sent as the image a terminal keeps: its pixels as a PNG, in the chunks the protocol
 /// allows, under its identity and at the cells it stands on. The frames past the root travel as
 /// frame data composed onto it, each carrying only the rectangle it differs from the root in.
-fn upload(id: u32, cells: Rect, window: image::math::Rect, pixels: &Pixels) -> Vec<u8> {
+fn upload(id: u32, cells: Rect, window: image::math::Rect, pixels: &Pixels, depth: i64) -> Vec<u8> {
     let (root, past): (&image::RgbaImage, &[image::RgbaImage]) = match pixels {
         Pixels::Still(root) => (root, &[]),
         Pixels::Turning(root, past) => (root, past),
     };
-    let head = head("T,f=100", id, cells, window);
+    let head = head("T,f=100", id, cells, window, depth);
     let mut sent = format!("\x1b7\x1b[{};{}H", cells.y + 1, cells.x + 1).into_bytes();
     transmit(&mut sent, &head, &encoded(root));
     sent.extend_from_slice(b"\x1b8");
@@ -331,9 +340,11 @@ fn upload(id: u32, cells: Rect, window: image::math::Rect, pixels: &Pixels) -> V
 
 /// The image the terminal already holds, put on the cells it stands on now: no byte of it is sent
 /// again, and the placement it is put under is the one it was held by.
-fn placed(id: u32, cells: Rect, window: image::math::Rect) -> Vec<u8> {
+fn placed(id: u32, cells: Rect, window: image::math::Rect, depth: i64) -> Vec<u8> {
     let mut sent = format!("\x1b7\x1b[{};{}H", cells.y + 1, cells.x + 1).into_bytes();
-    sent.extend_from_slice(format!("\x1b_G{}\x1b\\", head("p", id, cells, window)).as_bytes());
+    sent.extend_from_slice(
+        format!("\x1b_G{}\x1b\\", head("p", id, cells, window, depth)).as_bytes(),
+    );
     sent.extend_from_slice(b"\x1b8");
     sent
 }
