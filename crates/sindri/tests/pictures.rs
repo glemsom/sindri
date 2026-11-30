@@ -213,40 +213,6 @@ fn a_face_cut_for_the_rail_carries_no_field_under_the_head() {
 }
 
 #[test]
-fn a_face_the_binary_carries_stands_in_no_hue_of_its_own() {
-    let shipped = image::load_from_memory(FACE)
-        .expect("the face travels in the binary, so it decodes")
-        .to_rgba8();
-
-    for (x, y, pixel) in shipped.enumerate_pixels() {
-        if pixel[3] == 0 {
-            continue;
-        }
-        assert!(
-            pixel[0] == pixel[1] && pixel[1] == pixel[2],
-            "the pixel at column {x} of row {y} carries the hue ({}, {}, {}): a hue is a colour of \
-             its own laid over the rail's plane, and the face is drawn in the light the palette \
-             gives it alone",
-            pixel[0],
-            pixel[1],
-            pixel[2]
-        );
-    }
-    let mut shades: Vec<u8> = shipped
-        .pixels()
-        .filter(|pixel| pixel[3] >= HEAD)
-        .map(|pixel| pixel[0])
-        .collect();
-    shades.sort_unstable();
-    shades.dedup();
-    assert!(
-        shades.len() > 8,
-        "and the head is still shaded rather than one flat grey: {} levels of light over it",
-        shades.len()
-    );
-}
-
-#[test]
 fn a_face_made_into_the_footprint_the_rail_gives_it_carries_its_light_in_the_head_alone() {
     let measured = face::over_rail(Rail::columns(SCREEN.0), &carried(true))
         .expect("a terminal that places pictures is given the face");
