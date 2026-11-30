@@ -59,6 +59,11 @@ fn boundary_is_clear(drawn: &RgbaImage) -> bool {
 
 const HEAD: u8 = 64;
 
+/// The light the face may carry in a channel, at most and at least: a picture that pins a channel
+/// spends the head's shading on a plate, and one cut under the least is no face over the rail.
+const CEILING: u8 = 216;
+const LIGHT: u8 = 150;
+
 fn head(drawn: &RgbaImage) -> Option<Rect> {
     let (width, height) = drawn.dimensions();
     let mut bounds: Option<(u32, u32, u32, u32)> = None;
@@ -208,6 +213,31 @@ fn a_face_cut_for_the_rail_carries_no_field_under_the_head() {
         margins_clear(&shipped, head, cell()),
         "the rows above the head and the columns beside it carry light, and the band's plane is \
          what stands there"
+    );
+}
+
+#[test]
+fn a_face_cut_for_the_rail_carries_its_light_under_the_ceiling_it_is_shown_on() {
+    let shipped = image::load_from_memory(include_bytes!("../face.png"))
+        .expect("the face travels in the binary, so it decodes")
+        .to_rgba8();
+
+    let brightest = shipped
+        .pixels()
+        .map(|pixel| pixel.0[..3].iter().copied().max().unwrap_or(0))
+        .max()
+        .expect("the face keeps a pixel of its own");
+
+    assert!(
+        brightest <= CEILING,
+        "the brightest channel of the picture is {brightest}, and a channel over {CEILING} pins: \
+         every step the head is shaded with past it is spent on one plate the terminal has nothing \
+         left to show, which over the rail's own plane reads as a single bright mass"
+    );
+    assert!(
+        brightest >= LIGHT,
+        "and the picture still reaches {brightest}, so the head is not cut under the rail's \
+         brightness to lose the glow it is drawn with"
     );
 }
 
