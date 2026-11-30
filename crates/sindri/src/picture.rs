@@ -237,10 +237,54 @@ fn raster(
     (width, height): (u32, u32),
     cell: CellSize,
 ) -> image::RgbaImage {
-    let mut pixels = picture
-        .resize_exact(width, height, image::imageops::FilterType::Triangle)
-        .to_rgba8();
+    let source = picture.to_rgba8();
+    let light = source
+        .pixels()
+        .map(|pixel| pixel[0].max(pixel[1]).max(pixel[2]))
+        .max()
+        .unwrap_or(0);
+    let mut pixels = straight(
+        image::imageops::resize(
+            &inked(source),
+            width,
+            height,
+            image::imageops::FilterType::Lanczos3,
+        ),
+        light,
+    );
     feathered(&mut pixels, cell);
+    pixels
+}
+
+/// Every pixel's colour spent on the alpha it is drawn with, because a sample mixes colours and not
+/// alphas: a field the picture was laid on carries none, and a colour that was half field is a
+/// lighter share of the light beside the head than the head was drawn with.
+fn inked(mut pixels: image::RgbaImage) -> image::RgbaImage {
+    for pixel in pixels.pixels_mut() {
+        let alpha = u32::from(pixel[3]);
+        for channel in 0..3 {
+            pixel[channel] = ((u32::from(pixel[channel]) * alpha + 127) / 255) as u8;
+        }
+    }
+    pixels
+}
+
+/// The colour poured back out of the alpha the sample spent, so the terminal is handed the picture
+/// as it is written and not as it was held: a sample's ringing is held to the `light` the picture
+/// reaches first, or a pixel brighter than its own alpha pours out as light it never carried.
+fn straight(mut pixels: image::RgbaImage, light: u8) -> image::RgbaImage {
+    for pixel in pixels.pixels_mut() {
+        let alpha = u32::from(pixel[3]);
+        if alpha == 0 {
+            pixel.0[..3].fill(0);
+            continue;
+        }
+        let most = (alpha * u32::from(light) + 127) / 255;
+        for channel in 0..3 {
+            let spent = u32::from(pixel[channel]).min(most);
+            pixel[channel] = ((spent * 255 + alpha / 2) / alpha) as u8;
+        }
+    }
     pixels
 }
 

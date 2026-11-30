@@ -258,6 +258,80 @@ fn a_face_made_into_the_footprint_the_rail_gives_it_carries_its_light_in_the_hea
     );
 }
 
+/// The step between two columns of the head a drawn face keeps, as the difference in the light
+/// channels it shows: the brow, the eyes and the strands of the beard are steps this wide, and a
+/// sample that reaches wider than the light it is taken from spends them on one plate.
+const STEPS: f64 = 1.4;
+
+#[test]
+fn a_face_drawn_into_its_footprint_keeps_the_steps_the_head_is_shaded_with() {
+    let measured = face::over_rail(Rail::columns(SCREEN.0), &carried(true))
+        .expect("a terminal that places pictures is given the face");
+    let drawn = measured
+        .rasterise(cell())
+        .expect("the face travels in the binary, so it decodes");
+    let (cols, rows) = (measured.cells().cols(), measured.cells().rows());
+
+    let steps = steps(&drawn);
+    assert!(
+        steps >= STEPS,
+        "the head drawn over {cols} by {rows} cells keeps {steps:.2} of a step between its own \
+         columns, and under {STEPS} it is one bright mass: the shading the head is cut with is \
+         finer than the cells it is drawn on, and a sample wider than the light it is taken from \
+         reads it as a plate"
+    );
+}
+
+#[test]
+fn a_face_drawn_into_its_footprint_carries_its_light_under_the_ceiling_it_is_shown_on() {
+    let measured = face::over_rail(Rail::columns(SCREEN.0), &carried(true))
+        .expect("a terminal that places pictures is given the face");
+    let drawn = measured
+        .rasterise(cell())
+        .expect("the face travels in the binary, so it decodes");
+    let (cols, rows) = (measured.cells().cols(), measured.cells().rows());
+
+    let brightest = drawn
+        .pixels()
+        .filter(|pixel| pixel[3] >= HEAD)
+        .map(|pixel| pixel.0[..3].iter().copied().max().unwrap_or(0))
+        .max()
+        .expect("the drawn face keeps a pixel of its own");
+
+    assert!(
+        brightest <= CEILING,
+        "the face drawn over {cols} by {rows} cells shows a head reaching {brightest}, and a \
+         channel over {CEILING} pins: a sample that swings past the light of a step shows a light \
+         the picture never carried, and the steps the head is shaded with are spent on one plate"
+    );
+    assert!(
+        brightest >= LIGHT,
+        "and the head still reaches {brightest}, so it is not sunk under the ceiling it is shown \
+         on"
+    );
+}
+
+fn steps(drawn: &RgbaImage) -> f64 {
+    let (width, height) = drawn.dimensions();
+    let light = |x: u32, y: u32| {
+        let pixel = drawn.get_pixel(x, y);
+        (pixel[0].max(pixel[1]).max(pixel[2]), pixel[3])
+    };
+    let (mut total, mut counted) = (0.0, 0.0);
+    for y in 0..height {
+        for x in 1..width {
+            let (here, held) = light(x, y);
+            let (before, was) = light(x - 1, y);
+            if held < HEAD || was < HEAD {
+                continue;
+            }
+            total += f64::from(here.abs_diff(before));
+            counted += 1.0;
+        }
+    }
+    total / counted
+}
+
 #[test]
 fn a_picture_loses_the_plate_it_was_made_on_and_keeps_the_light_it_carries() {
     let root = tempfile::tempdir().expect("a directory to stand in");
@@ -298,6 +372,56 @@ fn a_picture_loses_the_plate_it_was_made_on_and_keeps_the_light_it_carries() {
         boundary_is_clear(&drawn),
         "so the band shows through all four sides of the footprint"
     );
+}
+
+/// The share of a picture's own colour a pixel beside its transparent field keeps: a sample that
+/// mixed the field in would hold half of it, and half of it over the rail's plane is a dimmer
+/// head than the one the picture was cut with.
+const HELD: u8 = 150;
+
+#[test]
+fn a_picture_shrunk_into_its_footprint_keeps_the_colour_it_cuts_its_field_beside() {
+    let root = tempfile::tempdir().expect("a directory to stand in");
+    let mut laid = RgbaImage::from_pixel(200, 200, Rgba([0, 0, 0, 0]));
+    for y in 0..200 {
+        for x in 0..100 {
+            laid.put_pixel(x, y, Rgba([200, 120, 60, 255]));
+        }
+    }
+    laid.save(root.path().join("edge.png"))
+        .expect("a picture on disk");
+
+    let drawn = surface(root.path())
+        .across(2)
+        .band(1)
+        .picture("edge.png")
+        .expect("a picture inside the workspace is one the reader may point at")
+        .rasterise(cell())
+        .expect("a png inside the workspace decodes");
+
+    assert_eq!(
+        drawn.dimensions(),
+        (20, 20),
+        "two hundred pixels shrunk into two cells by one is twenty pixels by twenty"
+    );
+    let edge: Vec<_> = drawn
+        .pixels()
+        .filter(|pixel| pixel[3] > 0 && pixel[3] < 255)
+        .collect();
+    assert!(
+        !edge.is_empty(),
+        "the edge the picture was cut on is still neither one side nor the other after it shrinks"
+    );
+    for pixel in edge {
+        assert!(
+            pixel[0] >= HELD,
+            "a pixel holding {} of the picture's red holds {} of the 200 it was cut with, and the \
+             field beside it was no colour at all: a sample that mixed that field in would have \
+             spent the light on the alpha it never had",
+            pixel[3],
+            pixel[0]
+        );
+    }
 }
 
 #[test]
