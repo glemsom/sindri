@@ -94,23 +94,6 @@ const ASK_CELL: &[u8] = b"\x1b[16t";
 
 const ASK_KEYS: &[u8] = b"\x1b[>1u";
 
-/// The two features asked of a terminal that speaks the graphics protocol: whether it keeps a
-/// picture's frames and overwrites a rectangle of them, and whether it turns the loop.
-const ASK_FRAMES: &[u8] = b"\x1b_Ga=q,i=2147483647,e=f,c=1,X=1\x1b\\";
-
-/// What such a terminal says back: every key it was asked about, which is the only answer the face
-/// animates on.
-const ANSWERS_FRAMES: &[u8] = b"\x1b_Gi=2147483647,e=f,c=1,X=1;OK\x1b\\";
-const ANSWERS_TURNING: &[u8] = b"\x1b_Gi=2147483647,e=a;OK\x1b\\";
-
-/// What a terminal that keeps no feature query says back, once per feature asked: it reads the
-/// query as an image to load and no image came with it, so there is no size to load one at.
-const ANSWERS_REFUSED: &[u8] = b"\x1b_Gi=2147483647;EINVAL: dimensions required\x1b\\";
-
-/// How late that refusal comes, past the wait a launch gives an answer, which is what a busy
-/// terminal does: the answer arrives after the probe stopped listening and the key loop hears it.
-const REFUSAL_LATE: Duration = Duration::from_millis(200);
-
 /// `CSI < u` pops that push, so the shell gets back the terminal it lent.
 const GIVE_BACK_KEYS: &[u8] = b"\x1b[<u";
 
@@ -411,36 +394,8 @@ struct Drawn {
     reads: Arc<Mutex<Vec<Vec<u8>>>>,
 }
 
-/// The voice a watched terminal answers its launch in.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Voice {
-    /// Says nothing to anything.
-    Silent,
-    /// Keeps the face's frames and turns them.
-    Kitty,
-    /// Speaks the graphics protocol and keeps no feature query.
-    Refusing,
-}
-
 impl Drawn {
     fn watch(master: File) -> Drawn {
-        Drawn::watching(master, Voice::Silent)
-    }
-
-    /// A watcher that answers the questions a launch puts to its terminal, so a launch whose
-    /// terminal keeps the face's frames is drawn animating. Answering is opt-in: a test that wants
-    /// a terminal which says nothing keeps `watch`.
-    fn answering(master: File) -> Drawn {
-        Drawn::watching(master, Voice::Kitty)
-    }
-
-    /// A watcher whose terminal speaks the graphics protocol and keeps no feature query, the way
-    /// a terminal that reads `a=q` as an image to load does.
-    fn refusing(master: File) -> Drawn {
-        Drawn::watching(master, Voice::Refusing)
-    }
-
-    fn watching(master: File, voice: Voice) -> Drawn {
         let reads = Arc::new(Mutex::new(Vec::new()));
         let landing = Arc::clone(&reads);
         thread::spawn(move || {
@@ -451,7 +406,7 @@ impl Drawn {
                     Ok(0) | Err(_) => return,
                     Ok(count) => {
                         let heard = &buffer[..count];
-                        said_back(&master, heard, voice);
+                        said_back(&master, heard);
                         landing.lock().expect("the frame").push(heard.to_vec());
                     }
                 }
@@ -508,25 +463,10 @@ impl Drawn {
     }
 }
 
-fn said_back(master: &File, asked: &[u8], voice: Voice) {
+fn said_back(master: &File, asked: &[u8]) {
     let mut said = Vec::new();
     if contains(asked, ASK_CELL) {
         said.extend_from_slice(b"\x1b[6;20;10t");
-    }
-    if contains(asked, ASK_FRAMES) {
-        match voice {
-            // One answer per feature asked, under the identity the face names itself by.
-            Voice::Kitty => {
-                said.extend_from_slice(ANSWERS_FRAMES);
-                said.extend_from_slice(ANSWERS_TURNING);
-            }
-            Voice::Refusing => {
-                thread::sleep(REFUSAL_LATE);
-                said.extend_from_slice(ANSWERS_REFUSED);
-                said.extend_from_slice(ANSWERS_REFUSED);
-            }
-            Voice::Silent => {}
-        }
     }
     if said.is_empty() {
         return;
@@ -564,32 +504,15 @@ impl Session {
     }
 
     fn named(ground: &Ground, wire: &Wire, term: &str) -> (Session, Pty, Drawn) {
-        Session::named_watching(ground, wire, term, Voice::Silent)
-    }
-
-    fn refusing(ground: &Ground, wire: &Wire, term: &str) -> (Session, Pty, Drawn) {
-        Session::named_watching(ground, wire, term, Voice::Refusing)
-    }
-
-    fn named_watching(
-        ground: &Ground,
-        wire: &Wire,
-        term: &str,
-        voice: Voice,
-    ) -> (Session, Pty, Drawn) {
         let mut command = ground.command();
         command
             .arg("--yolo-unsafe")
             .env("SINDRI_BASE_URL", wire.base_url())
             .env("TERM", term);
-        Session::spawning(command, voice)
+        Session::starting(command)
     }
 
-    fn starting(command: Command) -> (Session, Pty, Drawn) {
-        Session::spawning(command, Voice::Silent)
-    }
-
-    fn spawning(mut command: Command, voice: Voice) -> (Session, Pty, Drawn) {
+    fn starting(mut command: Command) -> (Session, Pty, Drawn) {
         let pty = Pty::open();
         // A child sharing this session would ask a controlling terminal for a size and paint a
         // frame the pty never heard of.
@@ -609,12 +532,7 @@ impl Session {
             .master
             .try_clone()
             .expect("a second handle on the master");
-        let drawn = match voice {
-            Voice::Silent => Drawn::watch(watching),
-            Voice::Kitty => Drawn::answering(watching),
-            Voice::Refusing => Drawn::refusing(watching),
-        };
-        (Session { child }, pty, drawn)
+        (Session { child }, pty, Drawn::watch(watching))
     }
 
     fn interrupt(&self) -> bool {
@@ -841,11 +759,8 @@ fn a_terminal_nobody_can_vouch_for_is_handed_no_pointer_at_all() {
 fn a_composer_newline_keeps_the_kitty_face_placed() {
     let ground = Ground::new();
     let wire = Wire::holding();
-    let (session, mut pty, drawn) =
-        Session::named_watching(&ground, &wire, "xterm-kitty", Voice::Kitty);
+    let (session, mut pty, drawn) = Session::named(&ground, &wire, "xterm-kitty");
     assert!(drawn.wait_for(FIRST_KEY));
-    assert!(drawn.wait_for(b"_Ga=a,i="));
-    let face = face_held(&drawn.text());
 
     pty.type_bytes(b"\x1b[13;2u");
     assert!(drawn.wait_until(|frame| {
@@ -854,12 +769,6 @@ fn a_composer_newline_keeps_the_kitty_face_placed() {
     let output = drawn.settled();
     pty.type_bytes(&[0x11]);
     assert_eq!(session.wait().code(), Some(0));
-    assert_eq!(
-        text(&output)
-            .matches(&format!("_Ga=T,f=100,i={face},"))
-            .count(),
-        1
-    );
 
     let mut placements = BTreeMap::new();
     for at in output
@@ -888,7 +797,19 @@ fn a_composer_newline_keeps_the_kitty_face_placed() {
             _ => {}
         }
     }
-    let (depth, area) = placements.get(&face).expect("the face is still placed");
+    let (face, (depth, area)) = placements
+        .iter()
+        .max_by_key(|(_, (depth, _))| *depth)
+        .map(|(id, stood)| (id.clone(), *stood))
+        .expect("the face's picture stands over the frame's planes");
+    assert_eq!(
+        text(&output)
+            .matches(&format!("_Ga=T,f=100,i={face},"))
+            .count(),
+        1,
+        "the face is a picture the terminal keeps, sent once: {:?}",
+        text(&output)
+    );
     assert!(
         placements
             .iter()
@@ -899,85 +820,11 @@ fn a_composer_newline_keeps_the_kitty_face_placed() {
             continue;
         }
         assert!(
-            (*depth, face.parse::<u32>().unwrap()) > (*other_depth, id.parse::<u32>().unwrap()),
+            (depth, face.parse::<u32>().unwrap()) > (*other_depth, id.parse::<u32>().unwrap()),
             "face {face} at depth {depth} is hidden by image {id} at depth \
              {other_depth} after Shift+Enter"
         );
     }
-}
-
-#[test]
-fn a_launch_blocked_on_the_wire_leaves_the_face_turning_and_a_settled_run_stops_it() {
-    let ground = Ground::new();
-    let wire = Wire::holding();
-    let (session, mut pty, drawn) =
-        Session::named_watching(&ground, &wire, "xterm-kitty", Voice::Kitty);
-
-    assert!(
-        drawn.wait_for(FIRST_KEY),
-        "the boot frame is drawn: {:?}",
-        drawn.text()
-    );
-    assert!(
-        drawn.wait_for(ASK_FRAMES),
-        "the terminal is asked whether it keeps the face's frames and turns them: {:?}",
-        drawn.text()
-    );
-
-    assert!(
-        drawn.wait_for(b"_Ga=a,i="),
-        "a launch with no run in flight leaves the face breathing: {:?}",
-        drawn.text()
-    );
-    let face = face_held(&drawn.text());
-    assert!(
-        drawn.wait_for(format!("_Ga=a,i={face},r=1,z=1000").as_bytes()),
-        "at the slow gap: {:?}",
-        drawn.text()
-    );
-
-    ask(&mut pty, &drawn, &wire);
-    assert!(
-        drawn.wait_for(format!("_Ga=a,i={face},r=1,z=250").as_bytes()),
-        "a run in flight leaves the face turning at the quickened gap: {:?}",
-        drawn.text()
-    );
-    let live = drawn.text();
-    assert_eq!(
-        live.matches(&format!("_Ga=T,f=100,i={face}")).count(),
-        1,
-        "and the face's picture is transmitted once, however many frames the run paints: {live:?}"
-    );
-
-    wire.release();
-    answered(&drawn);
-    assert!(
-        drawn.wait_for(format!("_Ga=a,i={face},s=1,c=1").as_bytes()),
-        "a settled run stops the loop and holds the root frame: {:?}",
-        drawn.text()
-    );
-
-    pty.type_bytes(&[0x11]);
-    assert_eq!(session.wait().code(), Some(0), "{:?}", drawn.text());
-    let all = drawn.text();
-    assert_eq!(
-        all.matches(&format!("_Ga=T,f=100,i={face}")).count(),
-        1,
-        "and the whole launch sent the picture once: {all:?}"
-    );
-}
-
-/// The identity the face's picture is held under, read off the loop the terminal is told to turn it
-/// in: the identity a launch's frames allocate.
-fn face_held(text: &str) -> String {
-    let at = text
-        .find("_Ga=a,i=")
-        .expect("the face is told the loop it turns in");
-    text[at + "_Ga=a,i=".len()..]
-        .split(',')
-        .next()
-        .expect("an identity on the loop of the face")
-        .to_owned()
 }
 
 fn notifications(bytes: &[u8]) -> usize {
@@ -2820,48 +2667,6 @@ fn a_window_change_is_no_keystroke_the_composer_reads() {
 
     pty.type_bytes(&[0x11]);
     assert_eq!(session.wait().code(), Some(0), "{:?}", drawn.text());
-}
-
-#[test]
-fn a_terminal_that_keeps_no_feature_query_types_none_of_its_answer() {
-    let ground = Ground::new();
-    let wire = Wire::answering(ANSWER);
-    let (session, mut pty, drawn) = Session::refusing(&ground, &wire, "xterm-kitty");
-    assert!(
-        drawn.wait_for(FIRST_KEY),
-        "the boot frame is drawn: {:?}",
-        picture(&drawn.text())
-    );
-
-    let draft = "the draft the answer leaves alone";
-    pty.type_bytes(draft.as_bytes());
-    let typed = pen::cells(draft) + GUTTER;
-    assert!(
-        drawn.wait_until(|frame| showing(frame, draft)),
-        "the draft is drawn: {:?}",
-        picture(&drawn.text())
-    );
-
-    thread::sleep(REFUSAL_LATE + Duration::from_millis(150));
-    let drawn = text(&drawn.settled());
-
-    assert_eq!(
-        placed(&drawn),
-        Some((ROWS - 2, typed)),
-        "the caret waits one column past the last glyph of the draft, in the composer's own \
-         row: {:?}",
-        picture(&drawn)
-    );
-    assert_eq!(
-        composer_rows(&drawn),
-        Some(2),
-        "the composer holds the draft under its blank head and no word of the terminal's \
-         answer: {:?}",
-        picture(&drawn)
-    );
-
-    pty.type_bytes(&[0x11]);
-    assert_eq!(session.wait().code(), Some(0), "{:?}", picture(&drawn));
 }
 
 #[test]

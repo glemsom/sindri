@@ -3,7 +3,7 @@ use ratatui::layout::Rect;
 use ratatui::style::Color;
 
 use crate::graphics::{CellSize, Footprint};
-use crate::held::{Held, Kept, Pixels, Told};
+use crate::held::{Held, Kept, Told};
 use crate::ink::Ink;
 use crate::instrument;
 use crate::ledger::{Rail, RailBand};
@@ -1061,10 +1061,7 @@ impl Placement {
         };
         let size = self.shade.size();
         let kept = Kept::of(self.shade, size.cols, size.rows, cell);
-        held.hold(&kept, |_| {
-            self.pixels()
-                .map(|pixels| Told::Pixels(Pixels::Still(pixels)))
-        });
+        held.hold(&kept, |_| self.pixels().map(Told::Pixels));
         held.place(&kept, self.cells, self.shows);
     }
 }

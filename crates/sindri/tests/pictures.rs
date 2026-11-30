@@ -272,46 +272,6 @@ fn a_picture_loses_the_plate_it_was_made_on_and_keeps_the_light_it_carries() {
 }
 
 #[test]
-fn the_face_is_four_frames_of_one_picture_and_the_shape_of_it_never_moves() {
-    let root = face::over_rail(40, &carried(true))
-        .expect("a terminal that places pictures is given the face")
-        .rasterise(cell())
-        .expect("the face travels in the binary, so it decodes");
-    let frames = face::frames(&root);
-
-    assert_eq!(
-        frames.len(),
-        3,
-        "the breath is the picture's light turned down twice and back up: three frames past the \
-         one the picture is carried as"
-    );
-    for (at, frame) in frames.iter().enumerate() {
-        assert_eq!(
-            frame.dimensions(),
-            root.dimensions(),
-            "frame {at} past the root is the root's own size, so the shape never moves"
-        );
-        for (lit, dimmed) in root.pixels().zip(frame.pixels()) {
-            assert_eq!(
-                dimmed[3], lit[3],
-                "frame {at} past the root keeps the alpha the root carries at every pixel"
-            );
-            assert!(
-                (0..3).all(|channel| dimmed[channel] <= lit[channel]),
-                "and no channel of it is brighter than the root's: {dimmed:?} against {lit:?}"
-            );
-        }
-        assert!(
-            root.pixels()
-                .zip(frame.pixels())
-                .any(|(lit, dimmed)| lit != dimmed),
-            "frame {at} past the root is a different light from it, or the terminal has nothing \
-             to turn"
-        );
-    }
-}
-
-#[test]
 fn a_terminal_that_places_no_picture_is_given_no_cells_and_no_words_for_the_face() {
     assert!(
         face::over_rail(40, &carried(false)).is_none(),

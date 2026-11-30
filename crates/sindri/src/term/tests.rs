@@ -7,14 +7,12 @@ use rustix::termios::{LocalModes, Winsize};
 
 use sindri::capability::{Answers, Asked, Capabilities, Question};
 use sindri::composer::Key;
-use sindri::face::{self, Face};
+use sindri::face::Face;
 use sindri::facts::Facts;
-use sindri::held::Motion;
 use sindri::ink::{Ink, Look};
 use sindri::link::{Link, Links};
 use sindri::palette::Palette;
 use sindri::pen::{self, Clip};
-use sindri::pulse::Turning;
 use sindri::size::{SCALE, Sized};
 use sindri::view::Transcript;
 
@@ -120,20 +118,20 @@ fn a_terminal_that_says_nothing_answers_nothing_to_the_sizing_question() {
 }
 
 #[test]
-fn the_two_answers_to_the_picture_questions_arrive_whole() {
+fn the_two_answers_to_a_question_arrive_whole() {
     let _one_screen = lock(&ONE_SCREEN);
     let pty = Pty::open();
     pty.resize(80, 24, 0, 0);
     let terminal = Terminal::pair(pty.slave.as_fd(), pty.slave.as_fd()).expect("a terminal to ask");
     let _screen = Screen::take(&terminal, false, false).expect("the screen is taken");
-    // Ghostty answers a launch's two feature questions with an error each, and both answers are
-    // longer than one read: half an answer is a half nobody can use.
+    // Ghostty answers a launch's question with an error twice over, and both answers are longer
+    // than one read: half an answer is a half nobody can use.
     let answer: &[u8] = b"\x1b_Gi=337;EINVAL: dimensions required\x1b\\";
     let said = [answer, answer].concat();
     std::io::Write::write_all(&mut &pty.master, &said).expect("the terminal answers");
 
     assert_eq!(
-        terminal.ask(Question::Animation),
+        terminal.ask(Question::Cell),
         Some(said),
         "both answers are the answer, however many reads they take"
     );
@@ -1145,14 +1143,14 @@ fn transcript_placement() -> Placement {
 
 /// The face the frame asks for, made the way the frame makes one: the picture the binary carries,
 /// measured into a footprint, over the cells of that footprint.
-fn a_face(motion: Motion) -> Face {
+fn a_face() -> Face {
     let cell = CellSize::NOMINAL;
     let picture =
         sindri::face::over_rail(40, &sindri::picture::Surface::of(None, cell, true, false))
             .expect("the face travels in the binary");
     let cells = picture.cells();
     let area = Rect::new(4, 2, cells.cols(), cells.rows());
-    Face::new(picture, area, cell, motion)
+    Face::new(picture, area, cell)
 }
 
 /// The identity each face's picture is held under, read off the heads the terminal was sent them by.
@@ -1170,49 +1168,10 @@ fn identities(drawn: &str) -> Vec<u32> {
 }
 
 #[test]
-fn the_face_is_sent_once_with_the_frames_it_is_turned_through_and_a_repaint_sends_nothing() {
+fn the_face_is_sent_once_as_the_one_image_it_is_and_a_repaint_sends_nothing() {
     let wire = Wire::default();
     let mut backend = Backend::new(wire.clone(), true);
-    let face = a_face(Motion::Turning(Some(Turning::FLIGHT)));
-    backend.pictures(&[], Some(&face)).unwrap();
-    let first = wire.drawn();
-    let root = face
-        .picture()
-        .rasterise(face.cell())
-        .expect("the face travels in the binary, so it decodes");
-    let past = face::frames(&root).len();
-
-    assert_eq!(
-        first.matches("_Ga=T").count(),
-        1,
-        "the face's root frame is one image written once: {first:?}"
-    );
-    assert_eq!(
-        first.matches("_Ga=f").count(),
-        past,
-        "and every frame past the root is sent as frame data under it: {first:?}"
-    );
-    let identity = identities(&first)[0];
-    let gap = Turning::FLIGHT.gap_ms();
-    assert!(
-        first.contains(&format!("_Ga=a,i={identity},r=1,z={gap}")),
-        "the loop they are turned in is told at the gap the run is in: {first:?}"
-    );
-    let sent = first.len();
-    backend.pictures(&[], Some(&face)).unwrap();
-    drop(backend);
-    assert_eq!(
-        wire.drawn().len(),
-        sent,
-        "a repaint of the same face transmits no image data at all"
-    );
-}
-
-#[test]
-fn a_still_face_is_one_image_and_a_repaint_sends_nothing() {
-    let wire = Wire::default();
-    let mut backend = Backend::new(wire.clone(), true);
-    let face = a_face(Motion::Still);
+    let face = a_face();
     backend.pictures(&[], Some(&face)).unwrap();
     let sent = wire.drawn().len();
     backend.pictures(&[], Some(&face)).unwrap();
@@ -1222,11 +1181,7 @@ fn a_still_face_is_one_image_and_a_repaint_sends_nothing() {
     assert_eq!(
         drawn.matches("_Ga=T").count(),
         1,
-        "a face a terminal turns nothing of is the picture alone, sent once: {drawn:?}"
-    );
-    assert!(
-        !drawn.contains("_Ga=f") && !drawn.contains("_Ga=a"),
-        "with no frame data and no loop travelling after it: {drawn:?}"
+        "the face is the picture alone, sent once: {drawn:?}"
     );
     assert_eq!(
         drawn.len(),
@@ -1243,13 +1198,8 @@ fn a_face_at_another_size_is_another_picture_and_the_one_it_stood_at_is_given_ba
     let narrow = sindri::face::over_rail(4, &sindri::picture::Surface::of(None, cell, true, false))
         .expect("the face travels in the binary");
     let cells = narrow.cells();
-    let narrowed = Face::new(
-        narrow,
-        Rect::new(4, 2, cells.cols(), cells.rows()),
-        cell,
-        Motion::Still,
-    );
-    let whole = a_face(Motion::Still);
+    let narrowed = Face::new(narrow, Rect::new(4, 2, cells.cols(), cells.rows()), cell);
+    let whole = a_face();
     assert_ne!(
         whole.picture().cells(),
         cells,
@@ -1283,7 +1233,7 @@ fn a_face_at_another_size_is_another_picture_and_the_one_it_stood_at_is_given_ba
 fn a_face_that_moved_is_placed_again_and_transmits_no_image() {
     let wire = Wire::default();
     let mut backend = Backend::new(wire.clone(), true);
-    let face = a_face(Motion::Turning(Some(Turning::FLIGHT)));
+    let face = a_face();
     backend.pictures(&[], Some(&face)).unwrap();
     let moved = Face::new(
         face.picture().clone(),
@@ -1292,7 +1242,6 @@ fn a_face_that_moved_is_placed_again_and_transmits_no_image() {
             ..face.area()
         },
         face.cell(),
-        face.motion(),
     );
     let sent = wire.drawn().len();
     backend.pictures(&[], Some(&moved)).unwrap();
@@ -1322,37 +1271,10 @@ fn a_face_that_moved_is_placed_again_and_transmits_no_image() {
 }
 
 #[test]
-fn a_motion_that_changed_is_told_the_loop_and_sends_no_image_again() {
-    let wire = Wire::default();
-    let mut backend = Backend::new(wire.clone(), true);
-    backend
-        .pictures(&[], Some(&a_face(Motion::Turning(Some(Turning::FLIGHT)))))
-        .unwrap();
-    let sent = wire.drawn().len();
-    backend
-        .pictures(&[], Some(&a_face(Motion::Turning(None))))
-        .unwrap();
-    drop(backend);
-    let drawn = wire.drawn();
-
-    assert_eq!(
-        drawn.matches("_Ga=T").count(),
-        1,
-        "a face whose motion changed is the picture the terminal already holds: {drawn:?}"
-    );
-    assert_eq!(
-        drawn[sent..].matches("_Ga=").count(),
-        1,
-        "and the frame that changed nothing but the motion is told one thing: {:?}",
-        &drawn[sent..]
-    );
-}
-
-#[test]
 fn the_face_is_held_after_the_bands_it_stands_over() {
     let wire = Wire::default();
     let mut backend = Backend::new(wire.clone(), true);
-    let face = a_face(Motion::Turning(Some(Turning::FLIGHT)));
+    let face = a_face();
     backend.pictures(&[rail_placement()], Some(&face)).unwrap();
     let sent = wire.drawn().len();
     backend.pictures(&[rail_placement()], Some(&face)).unwrap();
@@ -1382,7 +1304,7 @@ fn the_face_is_held_after_the_bands_it_stands_over() {
 fn a_screen_cleared_for_a_resize_leaves_no_placement_of_the_face_it_drew_before() {
     let wire = Wire::default();
     let mut backend = Backend::new(wire.clone(), true);
-    let face = a_face(Motion::Turning(Some(Turning::FLIGHT)));
+    let face = a_face();
     backend.pictures(&[], Some(&face)).unwrap();
     let drawn = wire.drawn().len();
     backend.clear().unwrap();
@@ -1390,7 +1312,6 @@ fn a_screen_cleared_for_a_resize_leaves_no_placement_of_the_face_it_drew_before(
         face.picture().clone(),
         Rect::new(2, 1, face.area().width, face.area().height),
         face.cell(),
-        face.motion(),
     );
     backend.pictures(&[], Some(&resized)).unwrap();
     drop(backend);
@@ -1423,7 +1344,7 @@ fn a_screen_cleared_for_a_resize_leaves_no_placement_of_the_face_it_drew_before(
 fn a_fullscreen_resize_clear_releases_the_face_and_rail_before_drawing_them_again() {
     let writes = Writes::default();
     let mut canvas = canvas_over(&writes, Rect::new(0, 0, 160, 50));
-    let face = a_face(Motion::Turning(Some(Turning::FLIGHT)));
+    let face = a_face();
     canvas
         .backend_mut()
         .pictures(&[rail_placement()], Some(&face))
@@ -1456,9 +1377,7 @@ fn a_fullscreen_resize_clear_releases_the_face_and_rail_before_drawing_them_agai
 fn a_face_the_frame_no_longer_asks_for_is_given_back() {
     let wire = Wire::default();
     let mut backend = Backend::new(wire.clone(), true);
-    backend
-        .pictures(&[], Some(&a_face(Motion::Turning(Some(Turning::FLIGHT)))))
-        .unwrap();
+    backend.pictures(&[], Some(&a_face())).unwrap();
     backend.pictures(&[], None).unwrap();
     backend.pictures(&[], None).unwrap();
     drop(backend);
@@ -1499,9 +1418,7 @@ fn the_end_of_a_launch_gives_the_face_back_with_every_other_image() {
 
     let wire = Wire::default();
     let mut backend = Backend::new(wire.clone(), true);
-    backend
-        .pictures(&[], Some(&a_face(Motion::Turning(Some(Turning::FLIGHT)))))
-        .unwrap();
+    backend.pictures(&[], Some(&a_face())).unwrap();
     backend.clear().unwrap();
     drop(backend);
     assert!(

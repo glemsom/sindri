@@ -22,7 +22,6 @@ use crate::face;
 use crate::facts::{Facts, Focus};
 use crate::files::Files;
 use crate::graphics::CellSize;
-use crate::held::Motion;
 use crate::ink::{Ink, Look};
 use crate::kept::{Kept, Move};
 use crate::keys::{self, Act, Body, Mode, Stack};
@@ -520,13 +519,6 @@ impl View {
             self.capabilities.pictures().draws(),
             self.capabilities.sizes_text(),
         )
-    }
-
-    fn motion(&self) -> Motion {
-        if !self.capabilities.animates() {
-            return Motion::Still;
-        }
-        Motion::Turning(pulse::turning(self.facts.pulse()))
     }
 
     fn face_surface(&self) -> Surface {
@@ -1262,12 +1254,7 @@ impl View {
                 painted.shaded(placement);
             }
             if let (Some(picture), Some(cells)) = (picture, band.picture) {
-                painted.face = Some(face::Face::new(
-                    picture,
-                    cells,
-                    self.capabilities.cell(),
-                    self.motion(),
-                ));
+                painted.face = Some(face::Face::new(picture, cells, self.capabilities.cell()));
             }
         }
         let drawn = self.transcript(layout.transcript, buffer, &mut painted);

@@ -19,7 +19,6 @@ struct Scripted {
     size: Option<CellSize>,
     cell: Option<&'static [u8]>,
     sizing: Option<&'static [u8]>,
-    animation: Option<&'static [u8]>,
     asked: RefCell<Vec<Question>>,
 }
 
@@ -39,7 +38,6 @@ impl Asked for Scripted {
         match question {
             Question::Cell => self.cell,
             Question::Sizing => self.sizing,
-            Question::Animation => self.animation,
         }
         .map(<[u8]>::to_vec)
     }
@@ -271,9 +269,8 @@ fn a_terminal_that_names_large_text_is_asked_and_the_answer_read() {
     );
     assert_eq!(
         scripted.asked(),
-        [Question::Cell, Question::Sizing, Question::Animation],
-        "the cell first, then the sizing, and the face's animation last of all: a terminal that \
-         speaks Kitty is asked whether it keeps frames and turns them"
+        [Question::Cell, Question::Sizing],
+        "the cell first, then the sizing: a terminal that speaks Kitty is asked both"
     );
 }
 
@@ -331,68 +328,5 @@ fn the_cell_is_read_off_the_bytes_the_terminal_sent_and_the_keys_beside_it_kept(
         typed,
         b"\x1b[6;18;9".to_vec(),
         "and every byte of it is a key"
-    );
-}
-
-/// One feature answer a terminal gives, in the keys it names and the word it says of them.
-fn reply(keys: &str, said: &str) -> String {
-    format!("\x1b_G{keys};{said}\x1b\\")
-}
-
-#[test]
-fn a_terminal_that_answers_both_features_animates_and_one_that_answers_neither_does_not() {
-    let both = format!("a{}{}b", reply("e=f,c=1,X=1", "OK"), reply("e=a", "OK"));
-    let (animates, typed) = animation_reply(both.as_bytes());
-    assert!(
-        animates,
-        "a terminal that keeps frames and animates them is handed the loop"
-    );
-    assert_eq!(
-        typed,
-        b"ab".to_vec(),
-        "and the keys that arrived beside the answer are the launch's"
-    );
-
-    assert!(
-        !animation_reply(reply("e=f,c=1,X=1", "ENOTSUPPORTED").as_bytes()).0,
-        "a terminal that answers no such feature is handed the still face"
-    );
-    assert!(
-        !animation_reply(b"").0,
-        "a terminal that says nothing is handed the still face too"
-    );
-
-    let only_frames = format!(
-        "{}{}",
-        reply("e=f,c=1,X=1", "OK"),
-        reply("e=a", "ENOTSUPPORTED")
-    );
-    assert!(
-        !animation_reply(only_frames.as_bytes()).0,
-        "frames without animation are no loop: both features are needed"
-    );
-    let no_overwrite = format!("{}{}", reply("e=f,c=1", "OK"), reply("e=a", "OK"));
-    assert!(
-        !animation_reply(no_overwrite.as_bytes()).0,
-        "and frames the terminal will not overwrite a rectangle of are no frames the face can \
-         be sent, so they are no animation either"
-    );
-
-    let animating = Answers::silent()
-        .animating()
-        .ask(Question::Animation)
-        .expect("a terminal that animates answers the question");
-    assert!(
-        animation_reply(&animating).0,
-        "and a scripted terminal that animates answers both features"
-    );
-    assert!(
-        !animation_reply(
-            &Answers::silent()
-                .ask(Question::Animation)
-                .expect("a terminal that does not animate still says so")
-        )
-        .0,
-        "while one that does not says it keeps none of them"
     );
 }

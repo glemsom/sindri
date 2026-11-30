@@ -1,7 +1,6 @@
 use sindri_core::config::Environment;
 
 use crate::graphics::CellSize;
-use crate::held;
 use crate::palette::Palette;
 use crate::picture;
 use crate::pictures::Pictures;
@@ -21,7 +20,6 @@ const ASK_SIZING: &[u8] = b"\x1b[H\x1b[6n\x1b]66;s=2; \x1b\\\x1b[6n\x1b[2J";
 pub enum Question {
     Cell,
     Sizing,
-    Animation,
 }
 
 impl Question {
@@ -29,7 +27,6 @@ impl Question {
         match self {
             Question::Cell => ASK_CELL.to_vec(),
             Question::Sizing => ASK_SIZING.to_vec(),
-            Question::Animation => held::frames_asked(),
         }
     }
 }
@@ -43,7 +40,6 @@ pub trait Asked {
 pub struct Answers {
     cell: Option<CellSize>,
     sized: bool,
-    animation: bool,
 }
 
 impl Answers {
@@ -64,27 +60,6 @@ impl Answers {
             ..self
         }
     }
-
-    pub fn animating(self) -> Answers {
-        Answers {
-            animation: true,
-            ..self
-        }
-    }
-}
-
-/// The answers a terminal gives the feature queries it was asked: the parameters of each query
-/// echoed back, under the identity the query named, with the payload the terminal says of them.
-fn answered(asked: &[u8], said: &str) -> Vec<u8> {
-    let asked = String::from_utf8_lossy(asked);
-    let mut answered = String::new();
-    for query in asked.split("\x1b\\").filter(|query| !query.is_empty()) {
-        let params = query
-            .strip_prefix("\x1b_Ga=q,")
-            .expect("a feature query names no feature");
-        answered.push_str(&format!("\x1b_G{params};{said}\x1b\\"));
-    }
-    answered.into_bytes()
 }
 
 impl Asked for Answers {
@@ -99,13 +74,6 @@ impl Asked for Answers {
                 true => b"\x1b[1;1R\x1b[1;3R".to_vec(),
                 false => b"\x1b[1;1R\x1b[1;1R".to_vec(),
             }),
-            Question::Animation => Some(answered(
-                &question.asked(),
-                match self.animation {
-                    true => "OK",
-                    false => "ENOTSUPPORTED",
-                },
-            )),
         }
     }
 }
@@ -117,7 +85,6 @@ pub struct Capabilities {
     sizing: bool,
     pointer: bool,
     pictures: Pictures,
-    animation: bool,
     face: bool,
 }
 
@@ -129,7 +96,6 @@ impl Default for Capabilities {
             sizing: false,
             pointer: false,
             pictures: Pictures::none(),
-            animation: false,
             face: true,
         }
     }
@@ -174,15 +140,6 @@ impl Capabilities {
                 }
                 None => false,
             };
-        let animation = pictures.draws()
-            && match asked.ask(Question::Animation) {
-                Some(bytes) => {
-                    let (animates, keys) = animation_reply(&bytes);
-                    typed.extend(keys);
-                    animates
-                }
-                None => false,
-            };
         let pointer = pointer::speaks(term.as_deref(), program.as_deref(), vte.as_deref());
         (
             Capabilities {
@@ -191,7 +148,6 @@ impl Capabilities {
                 sizing,
                 pointer,
                 pictures,
-                animation,
                 face,
             },
             typed,
@@ -244,10 +200,6 @@ impl Capabilities {
         &mut self.pictures
     }
 
-    pub fn animates(&self) -> bool {
-        self.animation
-    }
-
     pub fn draws_face(&self) -> bool {
         self.face
     }
@@ -282,37 +234,6 @@ fn cell_at(bytes: &[u8]) -> Option<(usize, CellSize)> {
         end + OPENING.len() + 1,
         CellSize::new(width.parse().ok()?, height.parse().ok()?),
     ))
-}
-
-/// The answer the terminal's two feature reports carry, and the keys that arrived beside them: the
-/// face animates only where both the frames and their animation were answered `OK`.
-fn animation_reply(bytes: &[u8]) -> (bool, Vec<u8>) {
-    let (mut frames, mut turns) = (false, false);
-    let mut typed = Vec::with_capacity(bytes.len());
-    let mut at = 0;
-    while at < bytes.len() {
-        match feature_at(&bytes[at..]) {
-            Some((length, keys, kept)) => {
-                let supports = |key: &str| keys.split(',').any(|said| said == key);
-                frames |= kept && supports("e=f") && supports("c=1") && supports("X=1");
-                turns |= kept && supports("e=a");
-                at += length;
-            }
-            None => {
-                typed.push(bytes[at]);
-                at += 1;
-            }
-        }
-    }
-    (frames && turns, typed)
-}
-
-fn feature_at(bytes: &[u8]) -> Option<(usize, &str, bool)> {
-    const OPENING: &[u8] = b"\x1b_G";
-    let params = bytes.strip_prefix(OPENING)?;
-    let end = params.windows(2).position(|pair| pair == b"\x1b\\")?;
-    let (keys, payload) = std::str::from_utf8(&params[..end]).ok()?.split_once(';')?;
-    Some((end + OPENING.len() + 2, keys, payload == "OK"))
 }
 
 /// The answer the terminal's two cursor reports carry, and the keys that arrived beside them: the
@@ -363,13 +284,6 @@ pub(crate) mod caps {
         probed(
             &[("TERM", "xterm-kitty"), ("COLORTERM", "truecolor")],
             Answers::silent(),
-        )
-    }
-
-    pub(crate) fn animating() -> Capabilities {
-        probed(
-            &[("TERM", "xterm-kitty"), ("COLORTERM", "truecolor")],
-            Answers::silent().animating(),
         )
     }
 
