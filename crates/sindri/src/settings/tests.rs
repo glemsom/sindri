@@ -691,3 +691,116 @@ fn help_shortens_consistently_on_short_terminals_and_preserves_text_entry() {
     settings.activate();
     assert!(!settings.help_key(Key::Char('?')));
 }
+
+fn row<'a>(settings: &'a Settings, key: &str) -> &'a Row {
+    settings
+        .rows
+        .iter()
+        .find(|row| row.key.name == key)
+        .unwrap_or_else(|| panic!("the screen has a row for {key}"))
+}
+
+fn text(rows: &[ScreenRow]) -> String {
+    rows.iter()
+        .flat_map(|row| row.spans.iter().map(|(words, _)| words.as_str()))
+        .collect::<Vec<_>>()
+        .join("")
+}
+
+#[test]
+fn a_headroom_row_reads_inactive_until_a_context_window_is_declared() {
+    let mut settings = Settings::of(&Config {
+        output_headroom: Some(4096),
+        tool_result_headroom: Some(2048),
+        ..Config::default()
+    });
+    assert_eq!(
+        settings.value(row(&settings, "output_headroom")),
+        "4,096 tokens · inactive"
+    );
+    assert_eq!(
+        settings.value(row(&settings, "tool_result_headroom")),
+        "2,048 tokens · inactive"
+    );
+    assert_eq!(
+        settings.value(row(&settings, "max_turns")),
+        "Not set",
+        "only the headroom rows depend on the window"
+    );
+    at(&mut settings, "context_window");
+    settings.replace("200000".into());
+    assert_eq!(
+        settings.value(row(&settings, "output_headroom")),
+        "4,096 tokens"
+    );
+    assert_eq!(
+        settings.value(row(&settings, "tool_result_headroom")),
+        "2,048 tokens"
+    );
+}
+
+#[test]
+fn replacing_the_model_drops_the_verified_assertions_and_marks_them_pending() {
+    let base = Config {
+        provider: Some(Wire::Openai),
+        model: Some("served-model".into()),
+        route: Some(sindri_core::provider::Route::Responses),
+        responses_continuation_verified: Some(true),
+        native_compaction_verified: Some(true),
+        ..Config::default()
+    };
+    let mut settings = Settings::of(&base);
+    at(&mut settings, "model");
+    settings.replace("other-model".into());
+
+    let touched = settings.touched();
+    let pending: Vec<_> = touched.rows().collect();
+    assert_eq!(
+        pending,
+        vec![
+            ("model", "other-model"),
+            ("native_compaction_verified", ""),
+            ("responses_continuation_verified", ""),
+        ],
+        "an assertion about one model does not survive into the next"
+    );
+    assert!(settings.changed() > 0);
+}
+
+#[test]
+fn a_row_the_environment_overrules_names_the_variable_in_force() {
+    let mut settings = Settings::of(&Config::default());
+    settings.told(&[("model", "SINDRI_MODEL")]);
+    at(&mut settings, "model");
+    assert!(
+        text(&settings.help(72)).contains("In force from SINDRI_MODEL; this file is overruled.")
+    );
+    at(&mut settings, "max_turns");
+    assert!(!text(&settings.help(72)).contains("In force from"));
+}
+
+#[test]
+fn the_footer_says_status_and_face_apply_now_only_once_one_is_pending() {
+    let mut settings = Settings::of(&Config::default());
+    at(&mut settings, "max_turns");
+    settings.replace("40".into());
+    assert!(!text(&settings.footer(200)).contains("apply now"));
+
+    at(&mut settings, "status");
+    settings.replace("true".into());
+    assert!(
+        text(&settings.footer(200))
+            .contains("Status and appearance apply now; other changes wait for the next run")
+    );
+
+    at(&mut settings, "status");
+    settings.replace(String::new());
+    assert!(!text(&settings.footer(200)).contains("apply now"));
+
+    at(&mut settings, "face");
+    settings.replace("false".into());
+    assert!(
+        text(&settings.footer(200))
+            .contains("Status and appearance apply now; other changes wait for the next run")
+    );
+}

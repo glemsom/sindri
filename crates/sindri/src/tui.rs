@@ -407,7 +407,26 @@ impl<'a> Loop<'a> {
                 }
             }
             Outcome::Settings => {
-                self.view.open_settings(&self.config);
+                let flags = self.cli.flags();
+                let mut spoken = Config::spoken_by(&self.environment);
+                for (key, given, flag) in [
+                    ("api_key", flags.api_key.is_some(), "--api-key"),
+                    ("route", flags.route.is_some(), "--route"),
+                    (
+                        "context_window",
+                        flags.context_window.is_some(),
+                        "--context-window",
+                    ),
+                ] {
+                    if !given {
+                        continue;
+                    }
+                    match spoken.iter_mut().find(|(name, _)| *name == key) {
+                        Some((_, variable)) => *variable = flag,
+                        None => spoken.push((key, flag)),
+                    }
+                }
+                self.view.open_settings_told(&self.config, &spoken);
                 self.paint()?;
                 Ok(None)
             }

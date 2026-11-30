@@ -533,7 +533,12 @@ impl View {
     }
 
     pub fn open_settings(&mut self, config: &Config) {
+        self.open_settings_told(config, &[]);
+    }
+
+    pub fn open_settings_told(&mut self, config: &Config, spoken: &[(&'static str, &'static str)]) {
         self.settings = Settings::of(config);
+        self.settings.told(spoken);
         self.stack.open(Mode::Settings);
     }
 

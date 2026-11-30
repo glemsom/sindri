@@ -16,6 +16,7 @@ use sindri_core::wire::Wire;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Settings {
     rows: Vec<Row>,
+    spoken: Vec<(&'static str, &'static str)>,
     narrow: Narrow,
     refusal: Option<String>,
     editor: Option<Editor>,
@@ -78,12 +79,17 @@ impl Settings {
                     touched: false,
                 })
                 .collect(),
+            spoken: Vec::new(),
             narrow: Narrow::default(),
             refusal: None,
             editor: None,
             help_open: false,
             help_offset: 0,
         }
+    }
+
+    pub fn told(&mut self, spoken: &[(&'static str, &'static str)]) {
+        self.spoken = spoken.to_vec();
     }
 
     pub fn refresh(&mut self) -> bool {
@@ -333,6 +339,7 @@ impl Settings {
 
     fn replace(&mut self, value: String) {
         let row = self.standing();
+        let name = row.key.name;
         row.text = value;
         row.touched = true;
         self.refusal = None;
@@ -342,6 +349,17 @@ impl Settings {
         {
             row.text.clear();
             row.touched = true;
+        }
+        if matches!(name, "provider" | "model" | "base_url") {
+            for row in self.rows.iter_mut().filter(|row| {
+                matches!(
+                    row.key.name,
+                    "responses_continuation_verified" | "native_compaction_verified"
+                ) && !row.text.is_empty()
+            }) {
+                row.text.clear();
+                row.touched = true;
+            }
         }
     }
 
@@ -553,6 +571,23 @@ impl Settings {
     }
 
     fn value(&self, row: &Row) -> String {
+        let shown = self.rendered(row);
+        if self.inert(row) {
+            return format!("{shown} · inactive");
+        }
+        shown
+    }
+
+    fn inert(&self, row: &Row) -> bool {
+        matches!(row.key.name, "output_headroom" | "tool_result_headroom")
+            && self
+                .rows
+                .iter()
+                .find(|other| other.key.name == "context_window")
+                .is_none_or(|window| window.text.trim().is_empty())
+    }
+
+    fn rendered(&self, row: &Row) -> String {
         if row.key.name == "api_key" && !row.text.is_empty() {
             return "Configured · hidden".into();
         }
@@ -696,6 +731,18 @@ impl Settings {
                 rows.push(list::whole(&line, Look::plain(Ink::Muted)));
             }
         }
+        if let Some((_, variable)) = self.spoken.iter().find(|(key, _)| {
+            self.rows
+                .get(self.current())
+                .is_some_and(|row| row.key.name == *key)
+        }) {
+            for line in crate::rows::wrap(
+                &format!("In force from {variable}; this file is overruled."),
+                width,
+            ) {
+                rows.push(list::whole(&line, Look::plain(Ink::Muted)));
+            }
+        }
         if self.rows.get(self.current()).is_some_and(|row| {
             matches!(
                 row.key.name,
@@ -765,12 +812,24 @@ impl Settings {
             "↑↓ move · Enter edit · Esc cancel · ? help · Tab next"
         };
         if self.rows.iter().any(|row| {
-            row.touched && row.text != row.before && matches!(row.key.name, "provider" | "base_url")
+            row.touched
+                && row.text != row.before
+                && matches!(row.key.name, "provider" | "model" | "base_url")
         }) {
             rows.extend(list::refusal(
                 "Endpoint changed: check the model, address and credentials before Apply",
                 width,
             ));
+        }
+        if self.rows.iter().any(|row| {
+            row.touched && row.text != row.before && matches!(row.key.name, "status" | "face")
+        }) {
+            for line in crate::rows::wrap(
+                "Status and appearance apply now; other changes wait for the next run",
+                width,
+            ) {
+                rows.push(list::whole(&line, Look::plain(Ink::Muted)));
+            }
         }
         if let Some(reason) = self.refusal() {
             rows.extend(list::refusal(reason, width));

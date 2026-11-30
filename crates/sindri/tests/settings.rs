@@ -570,3 +570,22 @@ fn quantity_confirmation_persists_normalized_seconds() {
     assert_eq!(fresh.timeout, Some(120));
     assert!(read(&file_in(&home)).contains("timeout = 120"));
 }
+
+#[test]
+fn a_row_the_environment_overrules_says_so_on_the_card_it_opened_with() {
+    let home = home(HAND_WRITTEN);
+    let mut view = View::of(
+        Capabilities::default(),
+        Facts::default().asked(),
+        Transcript::none(),
+    );
+    view.open_settings_told(&resolved(&home), &[("model", "SINDRI_MODEL")]);
+    walk_to(&mut view, "model");
+    let drawn: String = view
+        .settings()
+        .frame(80, 40)
+        .iter()
+        .flat_map(|row| row.spans.iter().map(|(words, _)| words.as_str()))
+        .collect();
+    assert!(drawn.contains("In force from SINDRI_MODEL"));
+}
