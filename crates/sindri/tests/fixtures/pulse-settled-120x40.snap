@@ -7,11 +7,11 @@ pulse-settled at 120x40
 01 |⋯ 1 call · 23 ms                                                                                                        | dim:1 plain:1 dim:14 plain:104
 02 |│ The marker is a clock, so the row it heads is laid out again whenever       wire      anthropic                       | dim:2 muted:69 plain:7 dim:10 plain:32
 03 |│ the mark it wears moves, and a step that changes nothing costs nothing.     model     claude-sonnet-4-5-20250929      | dim:2 muted:71 plain:5 dim:10 plain:32
-04 |✓ 9.4s A braille marker at the head of the newest answer carries the run's    think     high                            | ok:1 plain:1 muted:4 plain:72 dim:10 plain:32
-05 |  elapsed time, one step every 80 ms, and settles on the verdict it                                                     | plain:120
-06 |  stopped with — the duration it stopped at, kept and never recomputed.       turns         6 /  250                    | plain:78 dim:10 plain:32
-07 |  The rows under it keep the answer's own gutter, held open and blank.        ctx       █░░░░░ 48.2k / 200k             | plain:78 dim:10 plain:1 dim:5 plain:26
-08 |                                                                              cache     88%                             | plain:78 dim:10 plain:32
+04 |✓ 9.4s                                                                        think     high                            | ok:1 plain:1 muted:4 plain:72 dim:10 plain:32
+05 |  A braille marker at the head of the newest answer carries the run's                                                   | plain:120
+06 |  elapsed time, one step every 80 ms, and settles on the verdict it           turns         6 /  250                    | plain:78 dim:10 plain:32
+07 |  stopped with — the duration it stopped at, kept and never recomputed.       ctx       █░░░░░ 48.2k / 200k             | plain:78 dim:10 plain:1 dim:5 plain:26
+08 |  The rows under it keep the answer's own gutter, held open and blank.        cache     88%                             | plain:78 dim:10 plain:32
 09 |                                                                                                                        | plain:120
 10 |                                                                              workspace …/sindri/.worktrees/46-rail     | plain:78 dim:10 plain:32
 11 |                                                                              branch    spec/1-capability               | plain:78 dim:10 plain:32

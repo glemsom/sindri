@@ -2266,7 +2266,7 @@ fn a_fence_that_interrupts_an_items_words_rules_both_ends_past_the_items_gutter(
 #[test]
 fn the_picture_a_mermaid_fence_draws_lands_on_the_row_its_tag_was_drawn_on() {
     let drawing = Surface::of(None, CellSize::NOMINAL, true, false);
-    let rows = markdown::rows_on("```mermaid\nflowchart TD\n  A-->B\n```", 60, 0, &drawing);
+    let rows = markdown::rows_on("```mermaid\nflowchart TD\n  A-->B\n```", 60, &drawing);
 
     assert!(
         rows[0].picture().is_some(),
@@ -2297,7 +2297,7 @@ fn a_mermaid_fence_long_enough_to_fold_that_draws_a_picture_is_drawn_whole() {
             .collect::<Vec<String>>()
             .join("\n")
     );
-    let rows = markdown::rows_on(&chart, 60, 0, &drawing);
+    let rows = markdown::rows_on(&chart, 60, &drawing);
     let said = drawn(&rows);
 
     assert!(
@@ -2327,7 +2327,7 @@ fn a_mermaid_fence_long_enough_to_fold_that_draws_a_picture_is_drawn_whole() {
 #[test]
 fn a_mermaid_fence_that_draws_keeps_the_accent_its_tag_wears_today() {
     let drawing = Surface::of(None, CellSize::NOMINAL, true, false);
-    let rows = markdown::rows_on("```mermaid\nflowchart TD\n  A-->B\n```", 60, 0, &drawing);
+    let rows = markdown::rows_on("```mermaid\nflowchart TD\n  A-->B\n```", 60, &drawing);
 
     assert!(
         wears(&rows[0], "mermaid", Look::new(Ink::Accent, Face::Faint)),
@@ -2539,7 +2539,6 @@ fn a_fence_still_arriving_is_drawn_whole_and_folded_only_once_its_closing_line_h
         let open = markdown::rows_in(
             &arriving,
             40,
-            0,
             "",
             &Surface::none(),
             markdown::Wholeness::Arriving,
@@ -2562,7 +2561,6 @@ fn a_fence_still_arriving_is_drawn_whole_and_folded_only_once_its_closing_line_h
         let landed = markdown::rows_in(
             &format!("{arriving}{closing}"),
             40,
-            0,
             "",
             &Surface::none(),
             markdown::Wholeness::Arriving,
@@ -2580,7 +2578,6 @@ fn opened(text: &str, cols: u16, open: &[usize]) -> Vec<Row> {
     markdown::rows_in(
         text,
         cols,
-        0,
         "",
         &Surface::none(),
         markdown::Wholeness::Whole,
@@ -3506,7 +3503,7 @@ fn large() -> Surface {
 
 #[test]
 fn the_two_highest_headings_are_drawn_at_twice_the_cell_and_a_lower_level_is_not() {
-    let rows = markdown::rows_on("# One\n\n## Two\n\n### Three", 40, 0, &large());
+    let rows = markdown::rows_on("# One\n\n## Two\n\n### Three", 40, &large());
 
     assert_eq!(
         drawn(&rows),
@@ -3546,7 +3543,7 @@ fn a_terminal_that_draws_no_large_text_is_handed_the_heading_it_is_handed_today(
     let said = "# One\n\n## Two\n\n### Three";
 
     assert_eq!(
-        drawn(&markdown::rows_on(said, 40, 0, &Surface::none())),
+        drawn(&markdown::rows_on(said, 40, &Surface::none())),
         ["", "One", "═══", "", "Two", "───", "", "Three"],
         "a terminal that draws no large text is handed one row per heading and no half row"
     );
@@ -3554,10 +3551,9 @@ fn a_terminal_that_draws_no_large_text_is_handed_the_heading_it_is_handed_today(
         drawn(&markdown::rows_on(
             said,
             40,
-            0,
             &Surface::of(None, CellSize::NOMINAL, false, false)
         )),
-        drawn(&markdown::rows_on(said, 40, 0, &Surface::none())),
+        drawn(&markdown::rows_on(said, 40, &Surface::none())),
         "a surface that says the terminal sizes no text is the surface of a terminal that \
          places no picture"
     );
@@ -3565,7 +3561,7 @@ fn a_terminal_that_draws_no_large_text_is_handed_the_heading_it_is_handed_today(
 
 #[test]
 fn a_large_heading_wider_than_the_band_is_cut_by_the_bands_edge_and_never_by_a_column() {
-    let rows = markdown::rows_on("# abcdefghijklmnopqrstuvwxyz", 20, 0, &large());
+    let rows = markdown::rows_on("# abcdefghijklmnopqrstuvwxyz", 20, &large());
 
     assert_eq!(
         drawn(&rows),
@@ -3589,7 +3585,7 @@ fn a_large_heading_wider_than_the_band_is_cut_by_the_bands_edge_and_never_by_a_c
         "each large row is the cells its glyphs leave, and never a column past the band"
     );
 
-    let wide = markdown::rows_on("# 日本語日本語", 20, 0, &large());
+    let wide = markdown::rows_on("# 日本語日本語", 20, &large());
     let widths: Vec<u16> = wide.iter().map(Row::width).collect();
     assert_eq!(
         widths,
@@ -3604,7 +3600,6 @@ fn a_wrapped_large_heading_keeps_one_large_row_to_a_line_and_the_rows_under_it_k
     let rows = markdown::rows_on(
         "> ## a heading behind a bar, wide enough to be drawn over several lines",
         20,
-        0,
         &large(),
     );
 
@@ -3640,7 +3635,7 @@ fn a_wrapped_large_heading_keeps_one_large_row_to_a_line_and_the_rows_under_it_k
 
 #[test]
 fn a_heading_a_band_leaves_no_whole_cell_for_is_cut_by_its_edge_and_never_by_a_column() {
-    let cut = markdown::rows_on("# 日本", 3, 0, &large());
+    let cut = markdown::rows_on("# 日本", 3, &large());
     assert_eq!(
         drawn(&cut),
         ["", "日", "本", "══"],
@@ -3654,7 +3649,7 @@ fn a_heading_a_band_leaves_no_whole_cell_for_is_cut_by_its_edge_and_never_by_a_c
         );
     }
 
-    let whole = markdown::rows_on("# 日", 4, 0, &large());
+    let whole = markdown::rows_on("# 日", 4, &large());
     assert_eq!(
         drawn(&whole),
         ["", "日", "", "════"],

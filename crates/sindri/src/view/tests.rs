@@ -5941,10 +5941,15 @@ fn the_marker_stands_over_the_answer_the_record_holds_once_the_run_has_settled()
     );
     let drawn = painted(&mut view, 100, 30);
 
-    assert!(
-        holds(&drawn, "✓ 9.4s Hello world"),
-        "the marker settles on the newest answer the record holds, in that answer's own first \
-         row: {:?}",
+    let head = frame_rows(&drawn)
+        .iter()
+        .position(|row| row.trim_end() == "✓ 9.4s")
+        .unwrap_or_else(|| panic!("the marker is a row of its own: {:?}", frame_rows(&drawn)));
+    assert_eq!(
+        frame_rows(&drawn)[head + 1].trim_end(),
+        "  Hello world",
+        "the marker settles on the newest answer the record holds, in the row above that \
+         answer's own first row: {:?}",
         frame_rows(&drawn)
     );
 }
@@ -6440,9 +6445,19 @@ fn an_answer_the_record_gained_takes_the_marker_from_the_one_before_it() {
         older[0].starts_with("  the answer"),
         "and keeps the answer's own gutter, unmarked: {older:?}"
     );
-    assert!(
-        holds(&drawn, "✓ 9.4s the answer it holds now"),
-        "and the answer the record gained wears it: {:?}",
+    let head = frame_rows(&drawn)
+        .iter()
+        .position(|row| row.trim_end() == "✓ 9.4s")
+        .unwrap_or_else(|| {
+            panic!(
+                "the marker the gained answer wears: {:?}",
+                frame_rows(&drawn)
+            )
+        });
+    assert_eq!(
+        frame_rows(&drawn)[head + 1].trim_end(),
+        "  the answer it holds now",
+        "and the answer the record gained stands under its head's own row: {:?}",
         frame_rows(&drawn)
     );
 }

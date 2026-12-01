@@ -11,10 +11,10 @@ pulse-live at 120x40
 05 |  from one value, and the core may not name a terminal at all.                                                          | plain:120
 06 |│ The marker is a clock, so the row it heads is laid out again whenever       turns         6 /  250                    | dim:2 muted:69 plain:7 dim:10 plain:32
 07 |│ the mark it wears moves, and a step that changes nothing costs nothing.     ctx       █░░░░░ 48.2k / 200k             | dim:2 muted:71 plain:5 dim:10 plain:1 dim:5 plain:26
-08 |⠹ 4.2s A braille marker at the head of the newest answer carries the run's    cache     88%                             | accent:1 plain:1 dim:4 plain:72 dim:10 plain:32
-09 |  elapsed time, one step every 80 ms, and settles on the verdict it                                                     | plain:120
-10 |  stopped with — the duration it stopped at, kept and never recomputed.       workspace …/sindri/.worktrees/46-rail     | plain:78 dim:10 plain:32
-11 |                                                                              branch    spec/1-capability               | plain:78 dim:10 plain:32
+08 |⠹ 4.2s                                                                        cache     88%                             | accent:1 plain:1 dim:4 plain:72 dim:10 plain:32
+09 |  A braille marker at the head of the newest answer carries the run's                                                   | plain:120
+10 |  elapsed time, one step every 80 ms, and settles on the verdict it           workspace …/sindri/.worktrees/46-rail     | plain:78 dim:10 plain:32
+11 |  stopped with — the duration it stopped at, kept and never recomputed.       branch    spec/1-capability               | plain:78 dim:10 plain:32
 12 |                                                                                                                        | plain:120
 13 |                                                                              sandbox   bwrap                           | plain:78 dim:10 plain:32
 14 |                                                                                                                        | plain:120
