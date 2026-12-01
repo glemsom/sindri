@@ -47,8 +47,7 @@ impl fmt::Display for Enforcement {
     }
 }
 
-/// Whether a command may reach the machine's network. It rides the boundary so a sealed
-/// handoff carries it into a child launch.
+/// Whether a command may reach the machine's network.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Network {

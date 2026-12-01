@@ -1268,7 +1268,7 @@ fn a_reply_that_asks_for_the_files_in_the_folder_runs_bash_and_answers_with_what
     );
 }
 
-const REACH: &str = "if (exec 3<>/dev/tcp/1.1.1.1/80) 2>/dev/null; then printf 'reached\\n'; else printf 'blocked\\n'; fi";
+const REACH_OUT: &str = "if (exec 3<>/dev/tcp/1.1.1.1/80) 2>/dev/null; then printf 'reached\\n'; else printf 'blocked\\n'; fi";
 
 #[test]
 fn a_launch_asked_for_network_isolation_commands_no_network_and_its_child_launch_inherits_it() {
@@ -1288,7 +1288,7 @@ fn a_launch_asked_for_network_isolation_commands_no_network_and_its_child_launch
          cp -R \"$TMPDIR/children/sindri/sessions\" {}",
         ground.workspace.join("child-sessions").display()
     );
-    let parent = format!("printf 'parent:'; {REACH}; {child}");
+    let parent = format!("printf 'parent:'; {REACH_OUT}; {child}");
     let wire = Wire::answering(vec![bash_reply(&parent), Reply::stream(ANTHROPIC)]);
 
     let output = ground
@@ -1321,6 +1321,20 @@ fn a_launch_asked_for_network_isolation_commands_no_network_and_its_child_launch
     assert!(
         transcript.contains("child-exit=") && !transcript.contains("child-exit=0"),
         "the child launch ran and stayed inside the sandbox's network: {transcript}"
+    );
+
+    let own = std::fs::read_to_string(ground.session().join("session.json"))
+        .expect("the parent's own document");
+    let own: serde_json::Value = serde_json::from_str(&own).expect("the parent's own document");
+    assert_eq!(
+        own["enforcement"],
+        serde_json::json!("bubblewrap"),
+        "the parent launch confined its commands too: {own}"
+    );
+    assert_eq!(
+        own["network"],
+        serde_json::json!("isolated"),
+        "the parent's own record says network isolated: {own}"
     );
     let children = std::fs::read_dir(ground.workspace.join("child-sessions"))
         .expect("the child launch recorded a session of its own")
