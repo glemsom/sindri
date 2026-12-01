@@ -77,10 +77,13 @@ impl Machine {
         )
     }
 
-    /// Every argv the stand-in was handed, in the order it was handed them.
+    fn asked(&self) -> bool {
+        self.spoken.exists()
+    }
+
     fn handed(&self) -> Vec<Vec<String>> {
         std::fs::read_to_string(&self.spoken)
-            .unwrap_or_default()
+            .expect("the stand-in kept the argv it was handed")
             .split("===\n")
             .filter(|asked| !asked.is_empty())
             .map(|asked| asked.lines().map(String::from).collect())
@@ -312,9 +315,8 @@ fn an_unsafe_run_has_no_sandbox_to_prove() {
         "the proof says so rather than claiming one: {proof}"
     );
     assert!(
-        machine.handed().is_empty(),
-        "and no probe is run, so a machine that could not make one is never asked: {:?}",
-        machine.handed()
+        !machine.asked(),
+        "and no probe is run, so a machine that could not make one is never asked"
     );
 }
 
