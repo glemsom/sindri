@@ -57,28 +57,22 @@ const BOX: char = '☐';
 pub(crate) const BAR: &str = "▏ ";
 
 pub fn rows(text: &str, cols: u16) -> Vec<Row> {
-    rows_under(text, cols, 0)
+    rows_on(text, cols, &Surface::none())
 }
 
-pub fn rows_under(text: &str, cols: u16, reserve: u16) -> Vec<Row> {
-    rows_on(text, cols, reserve, &Surface::none())
-}
-
-pub fn rows_on(text: &str, cols: u16, reserve: u16, surface: &Surface) -> Vec<Row> {
-    rows_in(text, cols, reserve, "", surface, Wholeness::Whole, &[])
+pub fn rows_on(text: &str, cols: u16, surface: &Surface) -> Vec<Row> {
+    rows_in(text, cols, "", surface, Wholeness::Whole, &[])
 }
 
 pub(crate) fn rows_in(
     text: &str,
     cols: u16,
-    reserve: u16,
     gutter: &str,
     surface: &Surface,
     wholeness: Wholeness,
     open: &[usize],
 ) -> Vec<Row> {
     let mut room = Room::new(cols.max(1), surface);
-    room.reserve = usize::from(reserve);
     room.wholeness = wholeness;
     room.open = open.to_vec();
     if !gutter.is_empty() {
@@ -228,7 +222,6 @@ struct Room {
     rule: Option<Rule>,
     destination: Option<String>,
     laid: Vec<Laid>,
-    reserve: usize,
     surface: Surface,
     image: Option<(String, String)>,
     scale: u16,
@@ -267,7 +260,6 @@ impl Room {
             mermaid: None,
             table: None,
             rule: None,
-            reserve: 0,
             surface: surface.clone(),
             image: None,
             scale: 1,
@@ -1138,14 +1130,9 @@ impl Room {
             .iter()
             .map(|mark| usize::from(pen::cells(&mark.text)))
             .sum();
-        let reserve = match self.rows.is_empty() {
-            true => self.reserve,
-            false => 0,
-        };
         usize::from(self.wide)
             .saturating_sub(bars)
             .saturating_sub(marks)
-            .saturating_sub(reserve)
             .max(1)
     }
 

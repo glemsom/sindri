@@ -245,8 +245,8 @@ fn the_rail_s_state_row_steps_with_the_answer_s_marker() {
         .expect("the rail says what the run is doing");
 
     assert_eq!(
-        rows[0], "⠹ 4.2s The marker is one cell and at most fourteen",
-        "the answer's head wears the step the frame is on"
+        rows[0], "⠹ 4.2s",
+        "the answer's head wears the step the frame is on, on a row of its own"
     );
     assert_eq!(
         rows[state_row], "  state ⠹ running",
@@ -256,10 +256,7 @@ fn the_rail_s_state_row_steps_with_the_answer_s_marker() {
     view.handed(view.facts().clone().pulsed(Some(Pulse::live(4_280))));
     let rows = frame::painted(&mut view, 60, 12).words();
 
-    assert_eq!(
-        rows[0], "⠸ 4.2s The marker is one cell and at most fourteen",
-        "one step later the head has moved"
-    );
+    assert_eq!(rows[0], "⠸ 4.2s", "one step later the head has moved");
     assert_eq!(
         rows[state_row], "  state ⠸ running",
         "and the rail's row has moved with it"
@@ -267,19 +264,96 @@ fn the_rail_s_state_row_steps_with_the_answer_s_marker() {
 }
 
 #[test]
-fn the_marker_prefixes_the_newest_answers_first_row_in_the_answers_own_gutter() {
+fn a_settled_run_draws_its_head_on_a_row_of_its_own_above_the_answer_it_heads() {
+    let mut view = answering();
+    view.handed(
+        view.facts()
+            .clone()
+            .pulsed(Some(Pulse::settled(&Stop::Cancelled, 5_000))),
+    );
+    let rows = frame::painted(&mut view, 60, 12).words();
+
+    assert_eq!(
+        rows[0], "✗ cancelled 5.0s",
+        "the head stands on a row of its own, above the answer it heads: {rows:?}"
+    );
+    assert!(
+        !rows[1].contains("cancelled") && !rows[2].contains("cancelled"),
+        "and no row of the answer carries the head's words: {rows:?}"
+    );
+}
+
+#[test]
+fn every_row_of_a_settled_answers_words_begins_in_the_answers_own_gutter() {
+    let mut view = answering();
+    view.handed(
+        view.facts()
+            .clone()
+            .pulsed(Some(Pulse::settled(&Stop::Cancelled, 5_000))),
+    );
+    let rows = frame::painted(&mut view, 60, 12).words();
+
+    assert_eq!(
+        &rows[1..4],
+        [
+            "  The marker is one cell and at most fourteen characters",
+            "  beside it, so a frame narrow enough to cut prose still",
+            "  holds the whole mark.",
+        ],
+        "a stopped answer reads as a paragraph under a state line, the first of its rows in the \
+         same two-column gutter as the rest: {rows:?}"
+    );
+}
+
+#[test]
+fn a_run_still_writing_draws_its_head_on_a_row_of_its_own_above_the_answer_it_heads() {
     let mut view = answering();
     view.handed(view.facts().clone().pulsed(Some(Pulse::live(4_200))));
     let rows = frame::painted(&mut view, 60, 12).words();
 
     assert_eq!(
-        rows[0], "⠹ 4.2s The marker is one cell and at most fourteen",
-        "the newest answer's first row wears the marker at its head"
+        rows[0], "⠹ 4.2s",
+        "the newest answer's head stands on a row of its own: {rows:?}"
     );
     assert_eq!(
-        rows[1], "  characters beside it, so a frame narrow enough to cut",
-        "and the rows under it keep the answer's own gutter, held open and blank"
+        rows[1], "  The marker is one cell and at most fourteen characters",
+        "and the answer's first row begins in the answer's own gutter, under it: {rows:?}"
     );
+    assert_eq!(
+        rows[2], "  beside it, so a frame narrow enough to cut prose still",
+        "as every row of the answer does, with no row starting part-way across: {rows:?}"
+    );
+}
+
+#[test]
+fn the_head_row_says_the_mark_the_stops_word_where_it_has_one_and_the_time_the_run_took() {
+    for (stop, said) in [
+        (Stop::Final, "✓ 9.4s"),
+        (Stop::MaxTurns(Some(250)), "✗ max_turns 9.4s"),
+        (Stop::MaxTurns(None), "✗ max_turns 9.4s"),
+        (Stop::Budget(Budget::Clock), "✗ budget 9.4s"),
+        (Stop::Cancelled, "✗ cancelled 9.4s"),
+        (failed(), "✗ error 9.4s"),
+    ] {
+        let mut view = answering();
+        view.handed(
+            view.facts()
+                .clone()
+                .pulsed(Some(Pulse::settled(&stop, 9_400))),
+        );
+        let rows = frame::painted(&mut view, 60, 12).words();
+
+        assert_eq!(
+            rows[0],
+            said,
+            "the head row of a run that stopped on {}: {rows:?}",
+            stop.word()
+        );
+        assert!(
+            rows[1].starts_with("  The marker is one cell"),
+            "and no word of the answer is given up to it: {rows:?}"
+        );
+    }
 }
 
 #[test]
@@ -300,7 +374,14 @@ fn the_marker_heads_the_newest_answer_and_an_older_one_keeps_its_gutter() {
         "the older answer, unmarked"
     );
     assert_eq!(rows[1], "│ and then a thought");
-    assert_eq!(rows[2], "⠹ 4.2s and the newest answer");
+    assert_eq!(
+        rows[2], "⠹ 4.2s",
+        "the head of the newest answer stands on a row of its own"
+    );
+    assert_eq!(
+        rows[3], "  and the newest answer",
+        "and the answer it heads keeps the answer's own gutter under it"
+    );
 }
 
 #[test]
@@ -313,12 +394,42 @@ fn a_marker_survives_a_narrow_frame() {
     );
     let rows = frame::painted(&mut view, 24, 14).words();
 
-    assert!(
-        rows[0].starts_with("✗ cancelled 5.0s "),
-        "the whole mark, in a frame with room to spare for it: {:?}",
-        rows[0]
+    assert_eq!(
+        rows[0], "✗ cancelled 5.0s",
+        "the whole head, on its own row, in a band with room to spare for it: {rows:?}"
     );
     assert!(pen::cells(&rows[0]) <= 24, "and no cell past the frame");
+}
+
+#[test]
+fn a_head_wider_than_the_band_is_cut_at_the_band_s_edge_and_loses_no_word_of_the_answer() {
+    let mut headed = answering();
+    headed.handed(
+        headed
+            .facts()
+            .clone()
+            .pulsed(Some(Pulse::settled(&Stop::Cancelled, 5_000))),
+    );
+    let mut bare = answering();
+    let rows = frame::painted(&mut headed, 14, 24).words();
+    let alone = frame::painted(&mut bare, 14, 24).words();
+
+    assert_eq!(
+        rows[0], "✗ cancelled 5▸",
+        "a head wider than the band is cut at the band's edge, as any other row is: {rows:?}"
+    );
+    let said = |drawn: &[String]| -> Vec<String> {
+        drawn
+            .iter()
+            .filter(|row| !row.is_empty())
+            .cloned()
+            .collect()
+    };
+    assert_eq!(
+        said(&rows[1..]),
+        said(&alone),
+        "and no row of the answer loses a word or a column to it: {rows:?} against {alone:?}"
+    );
 }
 
 #[test]
@@ -331,8 +442,12 @@ fn a_settled_marker_is_the_value_at_stop_and_is_never_recomputed() {
     );
     let at_stop = frame::painted(&mut view, 60, 12).words();
     assert_eq!(
-        at_stop[0], "✓ 9.4s The marker is one cell and at most fourteen",
-        "the duration the run stopped at"
+        at_stop[0], "✓ 9.4s",
+        "the duration the run stopped at, on the head's own row"
+    );
+    assert_eq!(
+        at_stop[1], "  The marker is one cell and at most fourteen characters",
+        "and the answer's first row under it, beginning in its own gutter"
     );
 
     assert_eq!(

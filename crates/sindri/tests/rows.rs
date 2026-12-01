@@ -464,7 +464,7 @@ fn the_whole_height_costs_a_layout_only_for_what_it_has_not_seen() {
 }
 
 #[test]
-fn every_row_but_a_fences_line_fits_the_width_it_was_laid_out_for() {
+fn every_row_but_a_fences_line_and_the_markers_own_fits_the_width_it_was_laid_out_for() {
     let secrets = SecretSet::default();
     let entries = [
         turn(1000),
@@ -517,12 +517,20 @@ fn every_row_but_a_fences_line_fits_the_width_it_was_laid_out_for() {
         let head = Pulse::live(4_200).head();
         live.text("a braille marker at the head of the newest answer, and its words");
         live.live(Some(&head));
-        for row in live.rows(0) {
+        for (at, row) in live.rows(0).iter().enumerate() {
             let drawn = row.width();
-            assert!(
-                drawn <= cols,
-                "a row {drawn} columns wide was laid out for the marker's answer at {cols}: {row:?}"
-            );
+            match at {
+                0 => assert!(
+                    drawn <= cols || row.cut(cols),
+                    "the marker's row fits a {cols}-column band or is cut at its edge, and is \
+                     never drawn past it uncut: {row:?}"
+                ),
+                _ => assert!(
+                    drawn <= cols,
+                    "a row {drawn} columns wide was laid out for the marker's answer at {cols}: \
+                     {row:?}"
+                ),
+            }
         }
     }
 }
@@ -1321,17 +1329,22 @@ fn three_exchanges_are_three_prompts_and_three_answers_and_no_row_saying_a_run_e
             .any(|word| row.contains(word) && row.starts_with(&['─', '✓', '✗'][..]))),
         "no row of the band says a run ended: {whole}"
     );
-    let answer = drawn
+    let head = drawn
         .iter()
-        .position(|row| row == "✓ 1.2s answer 3")
+        .position(|row| row == "✓ 1.2s")
         .unwrap_or_else(|| panic!("the last answer wears the check the run ended on: {whole}"));
     assert_eq!(
-        drawn[answer..]
+        drawn[head + 1],
+        "  answer 3",
+        "and the answer it heads stands under it, in the answer's own gutter: {whole}"
+    );
+    assert_eq!(
+        drawn[head..]
             .iter()
             .take_while(|row| !row.is_empty())
             .count(),
-        1,
-        "and no row is drawn under it, so the answer is the last row of the exchange: {whole}"
+        2,
+        "so the head and the answer under it are the last rows of the exchange: {whole}"
     );
 }
 
@@ -1357,12 +1370,14 @@ fn the_stop_row_and_the_mark_at_the_head_of_the_answer_say_one_word() {
         let whole = drawn.join("\n");
         let word = stop.word();
 
-        assert!(
-            drawn
-                .iter()
-                .any(|row| row.starts_with(&format!("✗ {word} "))
-                    && row.contains("the retry test is the question")),
-            "{word} is on the mark at the head of the answer it ended: {whole}"
+        let head = drawn
+            .iter()
+            .position(|row| row == &format!("✗ {word} 1.2s"))
+            .unwrap_or_else(|| panic!("{word} is on the head of the answer it ended: {whole}"));
+        assert_eq!(
+            drawn[head + 1],
+            "  the retry test is the question",
+            "and the answer it heads stands under it, in the answer's own gutter: {whole}"
         );
         assert!(
             drawn.iter().any(|row| row == &format!("✗ {word}")),
@@ -1385,11 +1400,14 @@ fn a_final_stop_lays_no_row_where_the_answer_it_ended_on_wears_the_check() {
         !drawn.iter().any(|row| row.contains("final")),
         "a run that ended on its answer says no row about ending: {whole}"
     );
-    assert!(
-        drawn
-            .iter()
-            .any(|row| row == "✓ 1.2s the retry test is the question"),
-        "the answer stands under the check and the time the run took: {whole}"
+    let head = drawn
+        .iter()
+        .position(|row| row == "✓ 1.2s")
+        .unwrap_or_else(|| panic!("the check and the time the run took head the answer: {whole}"));
+    assert_eq!(
+        drawn[head + 1],
+        "  the retry test is the question",
+        "and the answer stands under it, in the answer's own gutter: {whole}"
     );
 }
 
@@ -1638,20 +1656,22 @@ fn a_row_too_narrow_for_a_marker_gives_up_the_marker_before_it_cuts_a_word() {
 }
 
 #[test]
-fn a_marker_no_band_holds_beside_a_word_leaves_the_answer_its_columns() {
+fn a_marker_takes_a_row_of_its_own_and_no_column_of_the_answer() {
     let head = Pulse::live(4_200).head();
     let mut rows = Rows::new();
     rows.text("the answer's own words");
 
-    for cols in 6..=7 {
+    for cols in 4..=24 {
         rows.measure(Measure::new(cols, Surface::none(), None));
         rows.live(Some(&head));
         let marked: Vec<String> = rows.rows(0).iter().map(words).collect();
         rows.live(None);
         let bare: Vec<String> = rows.rows(0).iter().map(words).collect();
         assert_eq!(
-            marked, bare,
-            "a marker {cols} columns cannot hold beside a word of the answer takes no column of it"
+            &marked[1..],
+            &bare[..],
+            "the marker of a {cols}-column band takes the head's own row and no column of the \
+             answer, whose every row wraps where it wrapped without one"
         );
     }
 }
@@ -2059,7 +2079,7 @@ fn a_streaming_answer_adds_rows_and_a_fence_still_open_is_code() {
 }
 
 #[test]
-fn the_marker_heads_the_newest_answers_first_row_and_no_other() {
+fn the_marker_heads_the_newest_answer_from_a_row_of_its_own_and_no_other() {
     let mut rows = Rows::new();
     rows.measure(Measure::new(60, Surface::none(), None));
     rows.text("the first thing said. ");
@@ -2075,9 +2095,11 @@ fn the_marker_heads_the_newest_answers_first_row_and_no_other() {
         [
             "  the first thing said.",
             "│ and then a thought.",
-            "⠹ 4.2s and the answer being read now.",
+            "⠹ 4.2s",
+            "  and the answer being read now.",
         ],
-        "the marker is on the newest answer, and the older one is drawn as it always was"
+        "the marker heads the newest answer from a row of its own, and the answer under it \
+         keeps the answer's own gutter"
     );
 }
 
@@ -2183,8 +2205,8 @@ fn a_markers_step_lays_the_row_it_heads_and_no_other() {
         laid + 1,
         "a marker's step lays the row it heads"
     );
-    assert_eq!(words(&before[0]), "⠹ 4.2s a short answer.");
-    assert_eq!(words(&stepped[0]), "⠸ 4.2s a short answer.");
+    assert_eq!(words(&before[0]), "⠹ 4.2s");
+    assert_eq!(words(&stepped[0]), "⠸ 4.2s");
     let mut once = Rows::new();
     once.measure(Measure::new(60, Surface::none(), None));
     once.text("a short answer.");
@@ -2209,13 +2231,21 @@ fn a_markers_step_lays_one_row_however_long_the_answer_under_it_is() {
     rows.live(Some(&Pulse::live(4_200).head()));
     let deep = rows.rows(0).len();
     assert!(deep > 200, "the answer is {deep} rows deep");
+    let before: Vec<Row> = rows.rows(0).to_vec();
 
     let laid = rows.laid();
     rows.live(Some(&Pulse::live(4_280).head()));
+    let stepped: Vec<Row> = rows.rows(0).to_vec();
     assert_eq!(
         rows.laid(),
         laid + 1,
-        "a step of the marker costs the same however long the answer under it is"
+        "a step of the marker costs one row however long the answer under it is"
+    );
+    assert_eq!(words(&stepped[0]), "⠸ 4.2s", "the row the step moved");
+    assert_eq!(
+        before[1..],
+        stepped[1..],
+        "and the answer's rows under it are the same rows before and after the step"
     );
 }
 
@@ -2255,34 +2285,40 @@ fn a_fragment_that_lands_lays_the_answers_rows_and_leaves_the_markers_cells() {
 }
 
 #[test]
-fn a_marker_the_band_gives_up_steps_without_laying_the_answer_again() {
+fn a_marker_wider_than_the_band_steps_on_the_row_it_stands_on_and_no_row_of_the_answer() {
     let mut rows = Rows::new();
-    rows.measure(Measure::new(6, Surface::none(), None));
+    rows.measure(Measure::new(5, Surface::none(), None));
     rows.text("an answer too wide for a marker beside it");
     rows.live(Some(&Pulse::live(4_200).head()));
     let first: Vec<Row> = rows.rows(0).to_vec();
+    assert_eq!(
+        words(&first[0]),
+        "⠹ 4.2s",
+        "a band five columns wide holds the marker on a row of its own: {first:?}"
+    );
     assert!(
-        !words(&first[0]).contains('⠹'),
-        "the band holds no marker beside a word of the answer: {:?}",
-        words(&first[0])
+        first[0].cut(5),
+        "and the row is cut at the band's edge rather than given a word of the answer: {first:?}"
     );
 
     let laid = rows.laid();
     rows.live(Some(&Pulse::live(4_280).head()));
+    let stepped: Vec<Row> = rows.rows(0).to_vec();
     assert_eq!(
         rows.laid(),
         laid + 1,
-        "the row the marker would head is laid, and the answer under it is not"
+        "a step lays the row the marker stands on, and no row of the answer"
     );
+    assert_eq!(words(&stepped[0]), "⠸ 4.2s", "the row the step moved");
     assert_eq!(
-        rows.rows(0).to_vec(),
-        first,
-        "and a marker the band gave up moves no cell of it"
+        &stepped[1..],
+        &first[1..],
+        "and no word of the answer moved with it"
     );
 }
 
 #[test]
-fn a_marker_whose_words_widen_lays_the_rows_under_it_again() {
+fn a_marker_whose_words_widen_lays_the_row_it_stands_on_and_no_row_of_the_answer() {
     let mut rows = Rows::new();
     rows.measure(Measure::new(40, Surface::none(), None));
     rows.text("aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii");
@@ -2297,14 +2333,20 @@ fn a_marker_whose_words_widen_lays_the_rows_under_it_again() {
     rows.live(Some(&Pulse::live(10_000).head()));
 
     let wide: Vec<Row> = rows.rows(0).to_vec();
-    assert!(
-        rows.laid() > laid + 1,
-        "a wider marker lays the rows under it again, because what they wrap at moved"
+    assert_eq!(
+        rows.laid(),
+        laid + 1,
+        "a wider marker lays the row it stands on, because no row of the answer depends on it"
     );
-    assert_ne!(
-        painted_cells(&narrow[0])[3..],
-        painted_cells(&wide[0])[3..],
-        "and the answer's first words wrap at the columns the marker's own words reserve"
+    assert_eq!(
+        words(&wide[0]),
+        "⠴ 10s",
+        "and that row says the step and the time it stands on"
+    );
+    assert_eq!(
+        &wide[1..],
+        &narrow[1..],
+        "while every row of the answer under it wraps where it wrapped before"
     );
 }
 
@@ -2321,9 +2363,10 @@ fn the_recorded_answers_marker_moves_the_row_it_heads_and_no_other_entries() {
         rows.rows(at);
     }
     let before: Vec<Row> = rows.rows(newest).to_vec();
-    assert!(
-        words(&before[0]).contains("4.2s"),
-        "the marker heads the recorded answer's first row"
+    assert_eq!(
+        words(&before[0]),
+        "⠹ 4.2s",
+        "the marker stands on a row of its own, above the recorded answer it heads"
     );
     let laid = rows.laid();
 
@@ -2955,7 +2998,7 @@ fn a_live_answer_that_opens_on_a_large_heading_keeps_the_cells_the_sizing_leaves
     rows.text("# A gate rule");
     rows.live(Some(&Pulse::live(4_200).head()));
 
-    let heading = rows.rows(0)[1].clone();
+    let heading = rows.rows(0)[2].clone();
     assert_eq!(
         spelled(&heading, 40),
         "  A   g a t e   r u l e",
@@ -4387,7 +4430,7 @@ fn a_fence_that_opens_a_live_answer_claims_no_ground_of_its_own() {
 }
 
 #[test]
-fn a_fence_that_opens_a_live_answer_keeps_its_picture_under_the_marker() {
+fn a_fence_that_opens_a_live_answer_keeps_its_picture_under_the_markers_row() {
     let text = "```mermaid\nflowchart TD\n  A-->B\n```\nand the prose under it\n";
     let surface = Surface::of(None, CellSize::new(10, 20), true, false);
     let mut rows = Rows::new();
@@ -4397,9 +4440,9 @@ fn a_fence_that_opens_a_live_answer_keeps_its_picture_under_the_marker() {
     rows.live(Some(&head));
 
     let laid = rows.rows(0);
-    let picture = laid[0]
+    let picture = laid[1]
         .picture()
-        .expect("the fence opens the marked answer, so its picture stands under the marker")
+        .expect("the fence opens the marked answer, so its picture stands under the head's row")
         .cells()
         .rows();
     assert!(
@@ -4407,11 +4450,10 @@ fn a_fence_that_opens_a_live_answer_keeps_its_picture_under_the_marker() {
         "the rows laid are the picture's block: {picture} rows of picture, {} of answer",
         laid.len()
     );
-    let marked = painted(&laid[0], 40);
-    assert!(
-        said(&marked).starts_with(&head.text()),
-        "the marker stands in the row's own gutter, from the first column: {}",
-        said(&marked)
+    assert_eq!(
+        said(&painted(&laid[0], 40)),
+        head.text(),
+        "the marker stands on a row of its own, above the fence it opens"
     );
 
     let mut settled = Rows::new();
@@ -4422,21 +4464,25 @@ fn a_fence_that_opens_a_live_answer_keeps_its_picture_under_the_marker() {
     });
     let drawn = settled.rows(0);
     assert_eq!(
-        drawn.iter().position(|row| row.picture().is_some()),
+        drawn
+            .iter()
+            .position(|row| row.picture().is_some())
+            .map(|at| at + 1),
         laid.iter().position(|row| row.picture().is_some()),
-        "the answer settled draws its picture on the same row the marker's answer does"
+        "the fence's picture stands directly under the head's row, one row lower than the \
+         settled answer draws it and no row of it given up to the marker"
     );
 }
 
 #[test]
-fn a_row_set_under_a_marker_moves_the_run_it_names_with_its_words() {
+fn a_row_under_a_marker_moves_the_run_it_names_with_its_words() {
     let mut rows = Rows::new();
     rows.measure(Measure::new(40, Surface::none(), None));
     rows.text("[the spec](https://example.test/spec) and the prose under it\n");
     let head = Pulse::live(4_200).head();
     rows.live(Some(&head));
 
-    let marked = rows.rows(0)[0].clone();
+    let marked = rows.rows(0)[1].clone();
     let (buffer, links) = laid(&marked, Rect::new(0, 0, 40, 1));
     let drawn: String = (0..marked.width())
         .map(|x| {
@@ -4467,11 +4513,13 @@ fn a_row_set_under_a_marker_moves_the_run_it_names_with_its_words() {
         None,
         "no cell past it is a way there"
     );
-    for column in 0..=head.width() {
+    let marker = rows.rows(0)[0].clone();
+    let (buffer, links) = laid(&marker, Rect::new(0, 0, 40, 1));
+    for column in 0..40 {
         assert_eq!(
             links.at(0, column),
             None,
-            "column {column} is the marker's own, and names nothing"
+            "column {column} of the marker's own row names nothing: {buffer:?}"
         );
     }
 }
@@ -4609,7 +4657,7 @@ fn a_row_set_under_a_gutter_moves_the_run_it_names_with_its_words() {
 #[test]
 fn a_row_set_under_a_gutter_keeps_the_picture_it_stands_on() {
     let surface = Surface::of(None, CellSize::new(10, 20), true, false);
-    let rows = markdown::rows_on("```mermaid\nflowchart TD\n  A-->B\n```", 40, 0, &surface);
+    let rows = markdown::rows_on("```mermaid\nflowchart TD\n  A-->B\n```", 40, &surface);
     let at = rows
         .iter()
         .position(|row| row.picture().is_some())
@@ -4875,11 +4923,15 @@ fn a_run_that_starts_after_a_stop_says_its_words_below_that_stops_entry() {
     let ended = frame::painted(&mut view, 60, 12).words();
 
     assert_eq!(
-        ended[0], "✗ cancelled 1.2s the first run's answer",
-        "the marker settles on the answer the run ended on: {ended:?}"
+        ended[0], "✗ cancelled 1.2s",
+        "the marker settles on a row of its own above the answer the run ended on: {ended:?}"
     );
     assert_eq!(
-        ended[1], "✗ cancelled",
+        ended[1], "  the first run's answer",
+        "the answer it heads being the row under it: {ended:?}"
+    );
+    assert_eq!(
+        ended[2], "✗ cancelled",
         "and the stop it ended on is the transcript's last entry till a run follows it: {ended:?}"
     );
 
@@ -4895,7 +4947,7 @@ fn a_run_that_starts_after_a_stop_says_its_words_below_that_stops_entry() {
     };
 
     assert!(
-        at("✗ cancelled") < at("⠋ 0.0s the second run is working"),
+        at("✗ cancelled") < at("⠋ 0.0s"),
         "the run after it says its words under that stop rather than above it: {after:?}"
     );
 }
@@ -4973,13 +5025,13 @@ fn a_stop_and_the_marker_beside_it_say_the_same_word_and_never_two() {
             .position(|row| row == said)
             .unwrap_or_else(|| panic!("the frame draws {said:?}: {whole}"))
     };
-    let marker = at("✗ error 1.2s the answer the run got");
+    let marker = at("✗ error 1.2s");
     let entry = at("✗ error");
 
     assert_eq!(
         drawn[marker + 1],
-        "  before it stopped",
-        "the marker settles on the run's answer: {whole}"
+        "  the answer the run got before it",
+        "the marker settles on a row of its own above the run's answer: {whole}"
     );
     assert_eq!(
         drawn[entry + 1],

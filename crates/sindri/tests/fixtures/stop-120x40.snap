@@ -7,14 +7,14 @@ stop at 120x40
 01 |⋯ 1 call · 23 ms                                                                                                        | dim:1 plain:1 dim:14 plain:104
 02 |│ The marker is a clock, so the row it heads is laid out again whenever       wire      anthropic                       | dim:2 muted:69 plain:7 dim:10 plain:32
 03 |│ the mark it wears moves, and a step that changes nothing costs nothing.     model     claude-sonnet-4-5-20250929      | dim:2 muted:71 plain:5 dim:10 plain:32
-04 |✗ error 1.2s A run that stopped for a reason says the reason, and it says     think     high                            | err:1 plain:1 muted:10 plain:66 dim:10 plain:32
-05 |  it twice: once in the marker beside the answer it ended on, and once in                                               | plain:120
-06 |  the entry the record keeps where the run ended. A failure carries one       turns         6 /  250                    | plain:78 dim:10 plain:32
-07 |  line of the run's own words about it, and a final answer and a              ctx       █░░░░░ 48.2k / 200k             | plain:78 dim:10 plain:1 dim:5 plain:26
-08 |  cancellation carry no line they do not have.                                cache     88%                             | plain:78 dim:10 plain:32
-09 |✗ error                                                                                                                 | err:1 plain:1 dim:5 plain:113
-10 |  the wire refused the request: 401 unauthorized                              workspace …/sindri/.worktrees/46-rail     | muted:48 plain:30 dim:10 plain:32
-11 |                                                                              branch    spec/1-capability               | plain:78 dim:10 plain:32
+04 |✗ error 1.2s                                                                  think     high                            | err:1 plain:1 muted:10 plain:66 dim:10 plain:32
+05 |  A run that stopped for a reason says the reason, and it says it twice:                                                | plain:120
+06 |  once in the marker beside the answer it ended on, and once in the entry     turns         6 /  250                    | plain:78 dim:10 plain:32
+07 |  the record keeps where the run ended. A failure carries one line of the     ctx       █░░░░░ 48.2k / 200k             | plain:78 dim:10 plain:1 dim:5 plain:26
+08 |  run's own words about it, and a final answer and a cancellation carry no    cache     88%                             | plain:78 dim:10 plain:32
+09 |  line they do not have.                                                                                                | plain:120
+10 |✗ error                                                                       workspace …/sindri/.worktrees/46-rail     | err:1 plain:1 dim:5 plain:71 dim:10 plain:32
+11 |  the wire refused the request: 401 unauthorized                              branch    spec/1-capability               | muted:48 plain:30 dim:10 plain:32
 12 |                                                                                                                        | plain:120
 13 |                                                                              sandbox   bwrap                           | plain:78 dim:10 plain:32
 14 |                                                                                                                        | plain:120

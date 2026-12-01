@@ -298,8 +298,8 @@ impl Row {
     }
 
     pub fn cut(&self, room: u16) -> bool {
-        self.fence
-            .is_some_and(|fence| u32::from(fence.walk) + u32::from(room) < u32::from(self.width()))
+        let walked = self.fence.map_or(0, |fence| fence.walk);
+        u32::from(walked) + u32::from(room) < u32::from(self.width())
     }
 
     pub fn linking(mut self, left: u16, width: u16, destination: impl Into<String>) -> Row {
@@ -385,15 +385,6 @@ impl Row {
         row.spans.append(&mut moved.spans);
         row.links.append(&mut moved.links);
         row.sizes.append(&mut moved.sizes);
-        row
-    }
-
-    pub(crate) fn headed_by(self, head: &Row, by: u16) -> Row {
-        let mut row = self.shifted(by);
-        let mut spans = head.spans.clone();
-        spans.push((String::from(" "), Look::plain(Ink::Plain)));
-        spans.extend(row.spans.split_off(row.spans.len().min(1)));
-        row.spans = spans;
         row
     }
 
@@ -596,17 +587,20 @@ fn laid(
             fold,
             exit.is_some_and(|exit| !exit.is_ok()),
         ),
-        Entry::Assistant { text, .. } => (
-            answer_on(
+        Entry::Assistant { text, .. } => {
+            let mut rows = Vec::new();
+            if let Some(head) = head {
+                rows.push(head_row(head));
+            }
+            rows.extend(answer_rows(
                 &text.to_string(),
                 cols,
-                head,
                 surface,
                 markdown::Wholeness::Whole,
                 folds.open,
-            ),
-            None,
-        ),
+            ));
+            (rows, None)
+        }
         Entry::Reasoning { text, .. } => (thought(&text.to_string(), cols), None),
         Entry::Prompt { text } => {
             let (lead, words) = asked(&text.to_string(), cols);
@@ -822,63 +816,28 @@ fn thought(text: &str, cols: u16) -> Vec<Row> {
         .collect()
 }
 
-fn answer_on(
-    text: &str,
-    cols: u16,
-    head: Option<&Head>,
-    surface: &Surface,
-    wholeness: markdown::Wholeness,
-    open: &[usize],
-) -> Vec<Row> {
-    let (head, reserve) = reserved(head, cols);
-    let mut rows = answer_rows(text, cols, reserve, surface, wholeness, open);
-    if let Some(head) = head
-        && let Some(first) = rows.first_mut()
-    {
-        headed(first, head, cols, reserve);
-    }
-    rows
-}
-
-fn headed(row: &mut Row, head: &Head, cols: u16, reserve: u16) {
-    let first = std::mem::replace(row, Row::blank());
-    *row = first.headed_by(&head_row(head, cols), reserve);
-}
-
-fn reserved(head: Option<&Head>, cols: u16) -> (Option<&Head>, u16) {
-    let (gutter, room) = margin(INDENT, cols);
-    let reserve = head.map_or(0, |head| {
-        head.width()
-            .saturating_add(1)
-            .saturating_sub(pen::cells(gutter))
-    });
-    match reserve < room {
-        true => (head, reserve),
-        false => (None, 0),
-    }
-}
-
 fn answer_rows(
     text: &str,
     cols: u16,
-    reserve: u16,
     surface: &Surface,
     wholeness: markdown::Wholeness,
     open: &[usize],
 ) -> Vec<Row> {
     let (gutter, _) = margin(INDENT, cols);
-    markdown::rows_in(text, cols, reserve, gutter, surface, wholeness, open)
+    markdown::rows_in(text, cols, gutter, surface, wholeness, open)
 }
 
-fn head_row(head: &Head, cols: u16) -> Row {
+fn head_row(head: &Head) -> Row {
     let Some(((glyph, ink), words)) = head.spans().split_first() else {
         return Row::blank();
     };
-    let words = words
-        .iter()
-        .map(|(text, ink)| (String::from(text.trim_start()), *ink))
-        .collect();
-    marked(glyph, *ink, words, cols)
+    let mut spans = vec![(glyph.clone(), *ink), (String::from(" "), Ink::Plain)];
+    spans.extend(
+        words
+            .iter()
+            .map(|(text, ink)| (String::from(text.trim_start()), *ink)),
+    );
+    Row::of(spans)
 }
 
 fn marked(marker: &str, ink: Ink, words: Vec<(String, Ink)>, cols: u16) -> Row {
@@ -1435,14 +1394,7 @@ pub struct Rows {
     laid: usize,
     ended: bool,
     head: Option<Head>,
-    unmarked: Option<Unmarked>,
-}
-
-#[derive(Clone, Debug)]
-struct Unmarked {
-    reserve: u16,
-    first: usize,
-    row: Row,
+    head_at: Option<usize>,
 }
 
 #[derive(Clone, Debug)]
@@ -1667,36 +1619,27 @@ impl Rows {
     }
 
     fn stepped(&mut self, at: usize, revision: u64, head: Option<Head>) -> bool {
-        let cols = self.measure.cols;
-        let (fitted, reserve) = reserved(head.as_ref(), cols);
         let What::Live { revision: laid, .. } = &self.held[at].what else {
             return false;
         };
         if *laid != revision {
             return false;
         }
-        let Some(unmarked) = self
-            .unmarked
-            .as_ref()
-            .filter(|unmarked| unmarked.reserve == reserve)
-        else {
+        let Some(head) = head else {
             return false;
         };
-        let mut row = unmarked.row.clone();
-        if let Some(head) = fitted {
-            headed(&mut row, head, cols, reserve);
-        }
+        let Some(at_head) = self.head_at else {
+            return false;
+        };
         let held = &mut self.held[at];
-        held.walk(&mut row);
-        let Some(stand) = held
-            .rows
-            .as_mut()
-            .and_then(|rows| rows.get_mut(unmarked.first))
-        else {
+        let Some(stand) = held.rows.as_mut().and_then(|rows| rows.get_mut(at_head)) else {
             return false;
         };
-        *stand = row;
-        held.what = What::Live { revision, head };
+        *stand = head_row(&head);
+        held.what = What::Live {
+            revision,
+            head: Some(head),
+        };
         self.lays += 1;
         self.laid += 1;
         true
@@ -1705,7 +1648,6 @@ impl Rows {
     fn live_rows(&mut self, head: Option<&Head>) -> Vec<Row> {
         let cols = self.measure.cols;
         let surface = &self.measure.surface;
-        let (head, reserve) = reserved(head, cols);
         let newest = self
             .in_flight
             .said()
@@ -1713,44 +1655,30 @@ impl Rows {
             .filter(|(_, (_, said))| *said == Said::Answer)
             .map(|(at, _)| at)
             .last();
-        let mut unmarked = None;
+        let mut head_at = None;
         let mut rows: Vec<Row> = Vec::new();
         for (at, (words, said)) in self.in_flight.said().enumerate() {
-            let heads = Some(at) == newest;
-            let reserve = match heads {
-                true => reserve,
-                false => 0,
-            };
-            let mut drawn = match said {
-                Said::Reasoning => thought(words, cols),
-                Said::Answer => answer_rows(
-                    words,
-                    cols,
-                    reserve,
-                    surface,
-                    markdown::Wholeness::Arriving,
-                    &[],
-                ),
-            };
-            if heads && let Some(row) = drawn.first().cloned() {
-                unmarked = Some(Unmarked {
-                    reserve,
-                    first: rows.len(),
-                    row,
-                });
-                if let Some(head) = head
-                    && let Some(first) = drawn.first_mut()
-                {
-                    headed(first, head, cols, reserve);
-                }
+            if Some(at) == newest
+                && let Some(head) = head
+            {
+                head_at = Some(rows.len());
+                rows.push(head_row(head));
             }
-            rows.extend(drawn);
+            rows.extend(match said {
+                Said::Reasoning => thought(words, cols),
+                Said::Answer => {
+                    answer_rows(words, cols, surface, markdown::Wholeness::Arriving, &[])
+                }
+            });
         }
-        if let (None, Some(head)) = (newest, head) {
-            rows.push(head_row(head, cols));
+        if newest.is_none()
+            && let Some(head) = head
+        {
+            head_at = Some(rows.len());
+            rows.push(head_row(head));
         }
         self.laid += rows.len();
-        self.unmarked = unmarked;
+        self.head_at = head_at;
         rows
     }
 
@@ -1773,7 +1701,7 @@ impl Rows {
         self.held
             .retain(|held| !matches!(held.what, What::Live { .. }));
         self.ended = false;
-        self.unmarked = None;
+        self.head_at = None;
     }
 
     fn pending(&self, turn: u32, id: Option<&Redacted>) -> Option<usize> {
@@ -1918,7 +1846,7 @@ impl Rows {
             held.rows = None;
             held.walks.clear();
         }
-        self.unmarked = None;
+        self.head_at = None;
     }
 
     pub fn rows(&mut self, at: usize) -> &[Row] {

@@ -725,7 +725,6 @@ fn a_picture_is_laid_out_as_the_rows_it_takes_with_its_words_at_the_head() {
     let rows = markdown::rows_on(
         "before ![a purple field](shot.png) after",
         80,
-        0,
         &surface(&workspace),
     );
     let at = rows
@@ -767,7 +766,7 @@ fn a_picture_is_laid_out_as_the_rows_it_takes_with_its_words_at_the_head() {
 fn a_picture_written_with_no_alternate_text_is_spoken_of_as_its_source() {
     let (_root, workspace) = workspace(40, 40);
 
-    let rows = markdown::rows_on("![](shot.png)", 80, 0, &surface(&workspace));
+    let rows = markdown::rows_on("![](shot.png)", 80, &surface(&workspace));
 
     assert_eq!(
         frame::drawn(
@@ -785,12 +784,7 @@ fn a_terminal_that_places_no_picture_is_given_the_words_and_no_rows_for_it() {
     let (_root, workspace) = workspace(40, 40);
     let words_only = Surface::of(Some(&workspace), CellSize::new(10, 20), false, false);
 
-    let rows = markdown::rows_on(
-        "before ![a purple field](shot.png) after",
-        80,
-        0,
-        &words_only,
-    );
+    let rows = markdown::rows_on("before ![a purple field](shot.png) after", 80, &words_only);
 
     assert!(
         rows.iter().all(|row| row.picture().is_none()),
@@ -811,7 +805,7 @@ fn a_refused_picture_is_a_row_saying_why_it_was_not_drawn() {
     let (root, workspace) = workspace(40, 40);
     shoot(&root.path().join("outside.png"), 40, 40);
 
-    let rows = markdown::rows_on("![a field](../outside.png)", 80, 0, &surface(&workspace));
+    let rows = markdown::rows_on("![a field](../outside.png)", 80, &surface(&workspace));
     let said = rows
         .iter()
         .map(|row| frame::drawn(row, 80))
@@ -836,7 +830,7 @@ fn a_picture_whose_words_are_wider_than_the_band_wraps_and_is_never_cut() {
 
     for draws in [true, false] {
         let on = Surface::of(Some(&taken), CellSize::new(10, 20), draws, false);
-        let rows = markdown::rows_on(&format!("![{alt}](shot.png)"), 30, 0, &on);
+        let rows = markdown::rows_on(&format!("![{alt}](shot.png)"), 30, &on);
         let said = rows
             .iter()
             .map(|row| frame::drawn(row, 30))
@@ -856,7 +850,7 @@ fn a_picture_whose_words_are_wider_than_the_band_wraps_and_is_never_cut() {
 
     let (above, band) = workspace(40, 40);
     shoot(&above.path().join("outside.png"), 40, 40);
-    let rows = markdown::rows_on("![a field](../outside.png)", 24, 0, &surface(&band));
+    let rows = markdown::rows_on("![a field](../outside.png)", 24, &surface(&band));
     let said = rows
         .iter()
         .map(|row| frame::drawn(row, 24))
@@ -1503,7 +1497,7 @@ fn a_terminal_that_names_itself_as_one_that_places_pictures_is_told_so() {
 fn a_mermaid_fence_that_draws_is_a_block_the_diagram_is_placed_over() {
     let (_root, workspace) = workspace(40, 40);
     let source = "```mermaid\nflowchart TD\n  A-->B\n```";
-    let rows = markdown::rows_on(source, 200, 0, &surface(&workspace));
+    let rows = markdown::rows_on(source, 200, &surface(&workspace));
     let at = rows
         .iter()
         .position(|row| row.picture().is_some())
@@ -1542,7 +1536,6 @@ fn a_mermaid_fence_still_streaming_claims_no_cells_for_a_picture() {
     let rows = markdown::rows_on(
         "```mermaid\nflowchart TD\n  A-->B",
         200,
-        0,
         &surface(&workspace),
     );
 
@@ -3142,7 +3135,7 @@ fn a_diagram_gives_way_on_its_rows_to_the_band_it_is_read_in() {
     let (_root, workspace) = workspace(40, 40);
     let source = "```mermaid\nflowchart TD\n  A-->B\n  B-->C\n  C-->D\n```";
     let of = |surface: &Surface| {
-        let rows = markdown::rows_on(source, 60, 0, surface);
+        let rows = markdown::rows_on(source, 60, surface);
         let at = rows
             .iter()
             .position(|row| row.picture().is_some())
