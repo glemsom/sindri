@@ -31,7 +31,7 @@ fn resolved_in(text: &str, vars: &[(&str, &str)], flags: Config) -> Config {
     resolved(home.path(), vars, flags).expect("the config loads")
 }
 
-const EXAMPLES: [(&str, &str); 23] = [
+const EXAMPLES: [(&str, &str); 24] = [
     ("provider", "\"openai\""),
     ("model", "\"claude-sonnet-4-5\""),
     ("route", "\"responses\""),
@@ -55,9 +55,10 @@ const EXAMPLES: [(&str, &str); 23] = [
     ("status", "true"),
     ("face", "false"),
     ("ssh_agent", "false"),
+    ("network_isolation", "true"),
 ];
 
-const SPOKEN: [(&str, &str, &str); 23] = [
+const SPOKEN: [(&str, &str, &str); 24] = [
     ("provider", "openai", "\"openai\""),
     ("model", "claude-sonnet-4-5", "\"claude-sonnet-4-5\""),
     ("route", "responses", "\"responses\""),
@@ -93,6 +94,7 @@ const SPOKEN: [(&str, &str, &str); 23] = [
     ("status", "true", "true"),
     ("face", "false", "false"),
     ("ssh_agent", "false", "false"),
+    ("network_isolation", "true", "true"),
 ];
 
 fn examples_document() -> String {
@@ -185,6 +187,7 @@ fn every_key_in_the_schema_is_accepted() {
         "a file that turns the face off is read as the frame's own answer"
     );
     assert_eq!(config.ssh_agent, Some(false));
+    assert_eq!(config.network_isolation, Some(true));
     assert_eq!(config.thinking, Some(true));
     assert_eq!(
         config.extra_headers,
@@ -218,6 +221,7 @@ fn the_table_names_every_key_of_the_schema_in_the_order_the_screen_reads_them() 
         "status",
         "face",
         "ssh_agent",
+        "network_isolation",
     ];
 
     let named: Vec<&str> = Config::SCHEMA.iter().map(|field| field.name).collect();
@@ -244,7 +248,8 @@ fn the_table_names_every_key_of_the_schema_in_the_order_the_screen_reads_them() 
             "thinking",
             "status",
             "face",
-            "ssh_agent"
+            "ssh_agent",
+            "network_isolation"
         ],
         "a key the table calls a switch is one the screen's space flips, and no other key is"
     );
@@ -1001,6 +1006,7 @@ fn two_configs_that_differ_only_in_what_a_frame_reads_decide_the_same_run() {
             "command_budget_ms" => other.command_budget_ms = Some(1_000),
             "output_budget_bytes" => other.output_budget_bytes = Some(1_024),
             "ssh_agent" => other.ssh_agent = Some(true),
+            "network_isolation" => other.network_isolation = Some(true),
             other => panic!("`{other}` is a key this test does not set"),
         }
         assert!(

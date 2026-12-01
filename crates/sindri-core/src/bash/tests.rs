@@ -2,6 +2,7 @@ use tempfile::TempDir;
 
 use super::*;
 use crate::config::Config;
+use crate::policy::Network;
 
 struct Ground {
     _root: TempDir,
@@ -92,6 +93,100 @@ fn the_sandbox_argv_is_the_boundary_and_nothing_else() {
     .collect();
 
     assert_eq!(argv, expected);
+}
+
+fn isolated_boundary(ground: &Ground, extra: &[&str]) -> Boundary {
+    let workspace = ground.directory("workspace");
+    let config = Config {
+        extra_writable_paths: Some(
+            extra
+                .iter()
+                .map(|name| ground.directory(name))
+                .collect::<Vec<PathBuf>>(),
+        ),
+        network_isolation: Some(true),
+        ..Config::default()
+    };
+    Boundary::from_config(&config, &workspace, Enforcement::Bubblewrap).expect("the boundary holds")
+}
+
+#[test]
+fn an_isolated_boundary_commands_no_network() {
+    let ground = Ground::new();
+    let isolated = isolated_boundary(&ground, &["adata"]);
+    let shared = boundary(&ground, &["adata"], Enforcement::Bubblewrap);
+    assert_eq!(isolated.network(), Network::Isolated);
+    assert_eq!(shared.network(), Network::Shared);
+
+    let shared_argv = invocation(&shared, Path::new(TEMP), "echo hi")
+        .expect("the boundary renders an argv")
+        .argv();
+    let mut expected = shared_argv.clone();
+    let at = expected
+        .iter()
+        .position(|arg| arg == "--share-net")
+        .expect("a shared boundary shares the host's network");
+    expected.remove(at);
+
+    assert_eq!(
+        invocation(&isolated, Path::new(TEMP), "echo hi")
+            .expect("the boundary renders an argv")
+            .argv(),
+        expected,
+        "isolation is the removal of the share flag and nothing else"
+    );
+}
+
+#[test]
+fn an_unsafe_boundary_is_never_isolated() {
+    let ground = Ground::new();
+    let workspace = ground.directory("workspace");
+    let config = Config {
+        network_isolation: Some(true),
+        ..Config::default()
+    };
+
+    let boundary = Boundary::from_config(&config, &workspace, Enforcement::Unsafe)
+        .expect("the boundary holds");
+
+    assert_eq!(
+        boundary.network(),
+        Network::Shared,
+        "an unsafe launch claims no network that is not confined"
+    );
+    assert_eq!(
+        invocation(&boundary, Path::new(TEMP), "echo hi")
+            .expect("the boundary renders an argv")
+            .argv(),
+        vec!["/bin/bash", "-c", "echo hi"]
+    );
+}
+
+#[test]
+fn the_description_names_the_missing_network_and_nothing_that_still_reaches() {
+    let ground = Ground::new();
+    let isolated = isolated_boundary(&ground, &[]);
+    let shared = boundary(&ground, &[], Enforcement::Bubblewrap);
+
+    let description = isolated.description();
+    assert!(
+        description.contains(
+            "Commands run with no network: no route out, no name resolved, only a loopback \
+             nothing answers on."
+        ),
+        "the model is told commands have no network: {description}"
+    );
+    for reach in ["ssh", "open", "agent", "socket", "wire", "unix"] {
+        assert!(
+            !description.contains(reach),
+            "the description names no way out, and it names `{reach}`: {description}"
+        );
+    }
+    assert!(
+        !shared.description().contains("no network"),
+        "a shared boundary says nothing about the network: {}",
+        shared.description()
+    );
 }
 
 #[test]
