@@ -15,7 +15,7 @@ markdown-rule at 80x24
 09 |                                                                                | plain:80
 10 |▏ and goes on behind the bar                                                    | dim:2 plain:78
 11 |                                                                                | plain:80
-12 |  • an item hangs its rule under its own gutter                                 | plain:2 accent:2 plain:76
+12 |  • an item hangs its rule under its own gutter                                 | plain:2 muted:2 plain:76
 13 |                                                                                | plain:80
 14 |    ──────────────────────────────────────────────────────────────────────────  | plain:4 dim:74 plain:2
 15 |                                                                                | plain:80

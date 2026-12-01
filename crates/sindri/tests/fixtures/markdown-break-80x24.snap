@@ -3,7 +3,7 @@ source: crates/sindri/tests/frame/mod.rs
 expression: self.text(name)
 ---
 markdown-break at 80x24
-00 |  • an item's words break here                                                  | plain:2 accent:2 plain:76
+00 |  • an item's words break here                                                  | plain:2 muted:2 plain:76
 01 |    and carry on under its gutter                                               | plain:80
 02 |                                                                                | plain:80
 03 |  The words before a break                                                      | plain:80
