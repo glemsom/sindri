@@ -1,4 +1,5 @@
 use super::*;
+use crate::ink::Face;
 
 fn decided() -> Config {
     Config {
@@ -803,4 +804,219 @@ fn the_footer_says_status_and_face_apply_now_only_once_one_is_pending() {
         text(&settings.footer(200))
             .contains("Status and appearance apply now; other changes wait for the next run")
     );
+}
+
+fn drawn_at(rows: &[ScreenRow], at: usize) -> Vec<&ScreenRow> {
+    rows.iter().filter(|row| row.choice == Some(at)).collect()
+}
+
+fn words(row: &ScreenRow) -> String {
+    text(std::slice::from_ref(row))
+}
+
+fn at_action(settings: &mut Settings, offset: usize) {
+    while settings.walked(Move::Previous) {}
+    for _ in 0..settings.rows().count() + offset {
+        settings.walked(Move::Next);
+    }
+}
+
+fn inks(row: &ScreenRow) -> Vec<Ink> {
+    row.spans.iter().map(|(_, look)| look.ink()).collect()
+}
+
+fn look_of<'a>(row: &'a ScreenRow, words: &str) -> &'a Look {
+    row.spans
+        .iter()
+        .find(|(text, _)| text == words)
+        .map(|(_, look)| look)
+        .unwrap_or_else(|| panic!("the row draws {words:?} as a span, not {:?}", row.spans))
+}
+
+fn blank_marker() -> String {
+    pen::blank(pen::cells(list::MARK))
+}
+
+#[test]
+fn a_selected_field_marks_its_name_in_the_accent_and_leaves_its_value_in_plain_ink() {
+    let mut settings = Settings::of(&decided());
+    at(&mut settings, "model");
+    let current = settings.current();
+    let rows = settings.body(80);
+    let drawn = drawn_at(&rows, current);
+    assert_eq!(
+        drawn.len(),
+        1,
+        "a wide screen sets a field's name and value on one row"
+    );
+    let selected = drawn[0];
+    let value = settings.value(row(&settings, FIELDS[current].key));
+
+    assert_eq!(
+        look_of(selected, list::MARK),
+        &Look::plain(Ink::Accent),
+        "the marker stands in the gutter in the accent"
+    );
+    assert_eq!(
+        look_of(selected, &pen::pad(FIELDS[current].label, 23)),
+        &Look::plain(Ink::Accent),
+        "the name of a selected field is the accent"
+    );
+
+    let beside = drawn_at(&rows, current + 1);
+    let beside_value = settings.value(row(&settings, FIELDS[current + 1].key));
+    assert_eq!(
+        look_of(selected, &value).ink(),
+        look_of(beside[0], &beside_value).ink(),
+        "a selected field's value keeps the ink an unselected field's value is drawn in"
+    );
+}
+
+#[test]
+fn a_narrow_selected_field_stacks_the_marked_name_over_its_value_in_the_plain_ink() {
+    let mut settings = Settings::of(&decided());
+    at(&mut settings, "model");
+    settings.replace(String::from("a-typed-name"));
+    let current = settings.current();
+    let drawn: Vec<String> = settings
+        .body(40)
+        .iter()
+        .filter(|row| row.choice == Some(current))
+        .map(words)
+        .collect();
+    let value = settings.value(row(&settings, FIELDS[current].key));
+
+    assert_eq!(
+        drawn,
+        vec![
+            format!("{}{} *", list::MARK, FIELDS[current].label),
+            format!("{}{value}", blank_marker()),
+        ],
+        "the stacked name carries the marker, and the value keeps the marker's cells blank"
+    );
+    let rows = settings.body(40);
+    let stacked = drawn_at(&rows, current);
+    assert_eq!(
+        inks(stacked[0]),
+        vec![Ink::Accent, Ink::Plain],
+        "the name is the accent and the mark of a change to its value is not"
+    );
+    assert_eq!(inks(stacked[1]), vec![Ink::Plain]);
+}
+
+#[test]
+fn an_action_row_is_the_marker_and_its_words_in_one_ink_and_keeps_no_plate() {
+    let mut settings = Settings::of(&decided());
+    let actions = settings.rows().count();
+    at_action(&mut settings, 0);
+    assert_eq!(settings.current(), actions, "Apply follows the last field");
+
+    let rows = settings.body(80);
+    let apply = drawn_at(&rows, actions);
+    assert_eq!(apply.len(), 1, "an action is one row");
+    assert_eq!(
+        words(apply[0]),
+        format!(
+            "{}Apply 0 changes · changes affect the next run",
+            list::MARK
+        ),
+        "a selected Apply wears the marker"
+    );
+    assert_eq!(
+        inks(apply[0]),
+        vec![Ink::Dim],
+        "Apply spends no accent while there is nothing to apply"
+    );
+
+    settings.walked(Move::Next);
+    let rows = settings.body(80);
+    let cancel = drawn_at(&rows, actions + 1);
+    assert_eq!(
+        words(cancel[0]),
+        format!("{}Cancel · discard changes", list::MARK),
+        "a selected Cancel wears the marker"
+    );
+    assert_eq!(
+        inks(cancel[0]),
+        vec![Ink::Accent],
+        "an action carries the accent whole, because the name is the row"
+    );
+    assert_eq!(
+        words(drawn_at(&rows, actions)[0]),
+        format!(
+            "{}Apply 0 changes · changes affect the next run",
+            blank_marker()
+        ),
+        "an action the walk has left keeps the marker's cells blank"
+    );
+}
+
+fn assert_no_plate(rows: &[ScreenRow], width: u16) {
+    for row in rows {
+        for (text, look) in &row.spans {
+            assert!(
+                !look.faces().has(Face::Reversed),
+                "{text:?} wears a reversed plate at width {width}"
+            );
+            assert_ne!(
+                look.ink(),
+                Ink::Mark,
+                "{text:?} is drawn in the ink that reverses the cell at width {width}"
+            );
+        }
+    }
+}
+
+#[test]
+fn no_row_of_the_settings_screen_is_drawn_reversed_at_any_width_or_selection() {
+    let mut settings = Settings::of(&decided());
+    let actions = settings.rows().count();
+    while settings.walked(Move::Previous) {}
+    for _ in 0..actions + 2 {
+        let chosen = settings.current();
+        for width in [80u16, 40] {
+            let rows = settings.body(width);
+            assert_no_plate(&rows, width);
+            for row in &rows {
+                if words(row).starts_with(list::MARK) {
+                    assert_eq!(
+                        row.choice,
+                        Some(chosen),
+                        "{:?} stands marked off the row the walk is on at width {width}",
+                        words(row)
+                    );
+                }
+            }
+            assert!(
+                drawn_at(&rows, chosen)
+                    .iter()
+                    .any(|row| words(row).starts_with(list::MARK)),
+                "the row the walk is on is read by a glyph and not by colour alone at width \
+                 {width}"
+            );
+        }
+        settings.walked(Move::Next);
+    }
+}
+
+#[test]
+fn every_editor_the_settings_screen_opens_is_drawn_with_no_reversed_plate() {
+    let mut settings = Settings::of(&decided());
+    for key in [
+        "provider",
+        "model",
+        "max_turns",
+        "extra_writable_paths",
+        "api_key",
+    ] {
+        at(&mut settings, key);
+        settings.activate();
+        for width in [80u16, 40] {
+            assert_no_plate(&settings.body(width), width);
+            assert_no_plate(&settings.frame(width, 24), width);
+        }
+        settings.cancel_editor();
+    }
+    settings.key(Key::Char('?'));
+    assert_no_plate(&settings.frame(80, 24), 80);
 }
