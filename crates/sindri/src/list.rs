@@ -148,6 +148,13 @@ impl Column {
     }
 }
 
+pub fn marker(glyph: &str, chosen: bool) -> String {
+    match chosen {
+        true => glyph.to_owned(),
+        false => pen::blank(pen::cells(glyph)),
+    }
+}
+
 pub fn whole(words: &str, look: Look) -> ScreenRow {
     ScreenRow::whole(vec![(words.to_owned(), look)])
 }
@@ -186,9 +193,10 @@ impl List<'_> {
         }
         for (at, item) in self.items.iter().enumerate() {
             let marked = at == self.selected;
-            let (marker, named) = match marked {
-                true => (self.marker.to_owned(), Ink::Accent),
-                false => (pen::blank(pen::cells(self.marker)), item.ink),
+            let marker = marker(self.marker, marked);
+            let named = match marked {
+                true => Ink::Accent,
+                false => item.ink,
             };
             let look = Look::plain(named);
             let mut spans = vec![(marker, look), (item.name.clone(), look)];

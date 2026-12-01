@@ -24,7 +24,7 @@ settings-refused at 120x40
 18 |                        │   Context window         200,000 tokens                              │                        | dim:25 plain:3 muted:23 plain:44 dim:25
 19 |                        │   Output headroom        Not set                                     │                        | dim:25 plain:3 muted:23 plain:44 dim:25
 20 |                        │   Tool result headroom   Not set                                     │                        | dim:25 plain:3 muted:23 plain:44 dim:25
-21 |                        │ › Maximum turns          two hundred *                               │                        | dim:25 plain:1 accent+reversed:38 plain:31 dim:25
+21 |                        │ › Maximum turns          two hundred *                               │                        | dim:25 plain:1 accent:25 plain:44 dim:25
 22 |                        │   Command timeout        2 min                                       │                        | dim:25 plain:3 muted:23 plain:44 dim:25
 23 |                        │   Command budget         Not set                                     │                        | dim:25 plain:3 muted:23 plain:44 dim:25
 24 |                        │   Output budget          Not set                                     │                        | dim:25 plain:3 muted:23 plain:44 dim:25

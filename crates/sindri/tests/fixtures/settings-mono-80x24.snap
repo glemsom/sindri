@@ -8,7 +8,7 @@ settings-mono at 80x24
 02 |    │                                                                      │    | dim:5 plain:70 dim:5
 03 |    │ CONNECTION                                                           │    | dim:5 plain:1 accent+bold:10 plain:59 dim:5
 04 |    │   Wire                   anthropic                                   │    | dim:5 plain:3 muted:23 plain:44 dim:5
-05 |    │ › Model                  claude-sonnet-4-5                           │    | dim:5 plain:1 accent+reversed:42 plain:27 dim:5
+05 |    │ › Model                  claude-sonnet-4-5                           │    | dim:5 plain:1 accent:25 plain:44 dim:5
 06 |    │   Route                  Not applicable                              │    | dim:5 plain:3 muted:23 plain:44 dim:5
 07 |    │   Base URL               Not set                                     │    | dim:5 plain:3 muted:23 plain:44 dim:5
 08 |    │   Credential             Configured · hidden                         │    | dim:5 plain:3 muted:23 plain:44 dim:5

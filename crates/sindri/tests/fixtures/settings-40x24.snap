@@ -7,8 +7,8 @@ settings at 40x24
 01 |  Next run · 0 pending changes          | plain:2 muted:28 plain:10
 02 |                                        | plain:40
 03 |  CONNECTION                            | plain:2 accent+bold:10 plain:28
-04 |  › Wire                                | plain:2 accent+reversed:6 plain:32
-05 |    anthropic                           | plain:2 accent+reversed:11 plain:27
+04 |  › Wire                                | plain:2 accent:6 plain:32
+05 |    anthropic                           | plain:40
 06 |    Model                               | plain:40
 07 |    claude-sonnet-4-5                   | plain:40
 08 |    Route                               | plain:40

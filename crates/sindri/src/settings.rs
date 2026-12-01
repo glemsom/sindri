@@ -499,10 +499,10 @@ impl Settings {
                 group = field.group;
             }
             let selected = at == self.current();
-            let look = if selected {
-                Look::new(Ink::Accent, Faces::REVERSED)
-            } else {
-                Look::plain(Ink::Plain)
+            let marker = list::marker(list::MARK, selected);
+            let named = match selected {
+                true => Ink::Accent,
+                false => Ink::Plain,
             };
             let editing = selected && matches!(self.editor, Some(Editor::Text { .. }));
             let value = if editing && row.key.name != "api_key" {
@@ -510,31 +510,36 @@ impl Settings {
             } else {
                 self.value(row)
             };
-            let marker = if selected { "› " } else { "  " };
             let dirty = if row.touched && row.text != row.before {
                 " *"
             } else {
                 ""
             };
             let mut lines = if width < 44 {
+                let mut name = vec![(format!("{marker}{}", field.label), Look::plain(named))];
+                if !dirty.is_empty() {
+                    name.push((dirty.to_owned(), Look::plain(Ink::Plain)));
+                }
                 vec![
-                    ScreenRow::cut(vec![(format!("{marker}{}{dirty}", field.label), look)])
-                        .choosing(at),
-                    ScreenRow::cut(vec![(format!("  {value}"), look)]).choosing(at),
+                    ScreenRow::cut(name).choosing(at),
+                    ScreenRow::cut(vec![(
+                        format!("{}{value}", list::marker(list::MARK, false)),
+                        Look::plain(Ink::Plain),
+                    )])
+                    .choosing(at),
                 ]
             } else {
                 vec![
                     ScreenRow::cut(vec![
-                        (marker.to_owned(), look),
+                        (marker, Look::plain(named)),
                         (
                             pen::pad(field.label, 23),
-                            if selected {
-                                look
-                            } else {
-                                Look::plain(Ink::Muted)
-                            },
+                            Look::plain(match selected {
+                                true => Ink::Accent,
+                                false => Ink::Muted,
+                            }),
                         ),
-                        (format!("{value}{dirty}"), look),
+                        (format!("{value}{dirty}"), Look::plain(Ink::Plain)),
                     ])
                     .choosing(at),
                 ]
@@ -855,20 +860,9 @@ impl Settings {
             } else {
                 Ink::Accent
             };
-            let look = Look::new(
-                ink,
-                if selected {
-                    Faces::REVERSED
-                } else {
-                    Faces::PLAIN
-                },
-            );
+            let marker = list::marker(list::MARK, selected);
             rows.push(
-                ScreenRow::cut(vec![(
-                    format!("{}{text}", if selected { "› " } else { "  " }),
-                    look,
-                )])
-                .choosing(at),
+                ScreenRow::cut(vec![(format!("{marker}{text}"), Look::plain(ink))]).choosing(at),
             );
         }
         rows.push(ScreenRow::cut(vec![(

@@ -341,7 +341,7 @@ fn reported(params: &str) -> Option<Key> {
         27 => Some(Key::Escape),
         127 => Some(Key::Backspace),
         _ if ctrl => control(control_byte(code)?),
-        // Space is the one key a terminal reports rather than types, having no legacy spelling to
+        // Space is the one key a terminal reports and never types, having no legacy spelling to
         // send as text. Its report names the key and not the glyph, so no other code reads as one.
         32 => Some(Key::Char(' ')),
         _ => None,
