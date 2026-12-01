@@ -250,6 +250,14 @@ impl Boundary {
         self.network
     }
 
+    /// The same boundary with the machine's own network: the proof asks for it first, so a
+    /// machine that can make no sandbox at all is still named as that and not as this.
+    pub(crate) fn sharing_network(&self) -> Boundary {
+        let mut boundary = self.clone();
+        boundary.network = Network::Shared;
+        boundary
+    }
+
     pub fn description(&self) -> String {
         let mut lines: Vec<String> =
             vec![String::from("Run a command with `bash`."), String::new()];

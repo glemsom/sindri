@@ -86,6 +86,11 @@ const RESTRICTED: &str = "if [ \"${1:-}\" = --version ]; then\n  \
 
 const BROKEN: &str = "echo 'bwrap: cannot execute: Exec format error' >&2\nexit 1";
 
+const UNISOLATABLE: &str = "if [ \"${1:-}\" = --version ]; then\n  \
+                            echo 'bubblewrap 0.12.0 (stand-in)'\n  exit 0\nfi\n\
+                            case \" $* \" in *--share-net*) exit 0 ;; esac\n\
+                            echo 'bwrap: Creating new network namespace: Operation not permitted' >&2\nexit 1";
+
 fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
@@ -160,6 +165,45 @@ fn a_broken_bwrap_install_is_named_rather_than_excused() {
         "a bwrap on PATH that cannot answer is a failure, not an excuse: {err}"
     );
     assert!(output.stdout.is_empty(), "{}", text(&output.stdout));
+}
+
+#[test]
+fn a_machine_that_cannot_isolate_the_network_is_refused_by_name() {
+    let ground = Ground::new();
+    ground.write_config("network_isolation = true\n");
+    let path = ground.machine(UNISOLATABLE);
+
+    let output = run(ground.command(&path).args(["-b", "triage this"]));
+
+    let err = text(&output.stderr);
+    assert_eq!(
+        output.status.code(),
+        Some(3),
+        "the sandbox/setup failure, as for any check that cannot be made: {err}"
+    );
+    assert!(
+        err.contains(
+            "cannot create the sandbox: bubblewrap gives commands no network of their own"
+        ),
+        "the card names the network check rather than bubblewrap in general: {err}"
+    );
+    assert!(
+        err.contains("Creating new network namespace: Operation not permitted"),
+        "and carries what the check said: {err}"
+    );
+    assert!(
+        err.contains("network_isolation") && err.contains("--yolo-unsafe"),
+        "and offers both ways on: {err}"
+    );
+    assert!(
+        output.stdout.is_empty(),
+        "a run that never started answers nothing: {}",
+        text(&output.stdout)
+    );
+    assert!(
+        !ground.recorded(),
+        "boot refuses before a run is recorded: the card is the only thing left of it"
+    );
 }
 
 #[test]
