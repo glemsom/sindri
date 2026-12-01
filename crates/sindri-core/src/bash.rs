@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 
 use crate::pipe::Stream;
-use crate::policy::{Boundary, BoundaryError, Enforcement, SYSTEM_SSH_CONFIG_D};
+use crate::policy::{Boundary, BoundaryError, Enforcement, Network, SYSTEM_SSH_CONFIG_D};
 use crate::run::Cancel;
 
 pub const SHELL: &str = "/bin/bash";
@@ -123,15 +123,11 @@ pub fn invocation(
 
     // `--die-with-parent` is what lets a timeout kill the whole sandbox, and `--new-session`
     // is what keeps it off the terminal.
-    args.extend(
-        [
-            "--unshare-all",
-            "--share-net",
-            "--die-with-parent",
-            "--new-session",
-        ]
-        .map(String::from),
-    );
+    args.push(String::from("--unshare-all"));
+    if boundary.network() == Network::Shared {
+        args.push(String::from("--share-net"));
+    }
+    args.extend(["--die-with-parent", "--new-session"].map(String::from));
 
     args.extend(["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"].map(String::from));
 

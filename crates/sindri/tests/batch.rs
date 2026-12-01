@@ -1268,6 +1268,58 @@ fn a_reply_that_asks_for_the_files_in_the_folder_runs_bash_and_answers_with_what
     );
 }
 
+const REACH: &str = "if (exec 3<>/dev/tcp/1.1.1.1/80) 2>/dev/null; then printf 'reached\\n'; else printf 'blocked\\n'; fi";
+
+#[test]
+fn a_launch_asked_for_network_isolation_commands_no_network_and_its_child_launch_inherits_it() {
+    if let Some(reason) = sandbox_refusal() {
+        eprintln!("NOT VERIFIED: network isolation prerequisite: {reason}");
+        return;
+    }
+    let ground = Ground::new();
+    let directory = ground.config.join("sindri");
+    std::fs::create_dir_all(&directory).expect("the config directory");
+    std::fs::write(directory.join("config.toml"), "network_isolation = true\n")
+        .expect("a config asking for isolation");
+    let child = "env -i PATH=\"$PATH\" SINDRI_LAUNCH=\"$SINDRI_LAUNCH\" \"$SINDRI_EXECUTABLE\" \
+                 -b 'isolated child brief' --format json </dev/null >\"$TMPDIR/child.json\" \
+                 2>\"$TMPDIR/child.err\"; printf 'child-exit=%s\\n' \"$?\"";
+    let parent = format!("printf 'parent:'; {REACH}; {child}");
+    let wire = Wire::answering(vec![bash_reply(&parent), Reply::stream(ANTHROPIC)]);
+
+    let output = ground
+        .asking(&wire, "Reach out from here and start a launch of your own")
+        .env("SINDRI_TIMEOUT", "60")
+        .env("SINDRI_COMMAND_BUDGET_MS", "120000")
+        .output()
+        .expect("the binary should run");
+
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let transcript =
+        std::fs::read_to_string(ground.session().join("transcript.jsonl")).expect("the transcript");
+    assert!(
+        transcript.contains("parent:blocked"),
+        "a command inside an isolated launch reaches no host: {transcript}"
+    );
+    let asked = wire.requests();
+    assert_eq!(
+        asked.len(),
+        2,
+        "only the parent's own requests reach the wire: the child launch asks from inside the \
+         sandbox's network, where no route leaves: {}",
+        asked.len()
+    );
+    assert!(
+        asked[0].contains("Commands run with no network"),
+        "the wire is told commands have no network: {}",
+        asked[0]
+    );
+    assert!(
+        transcript.contains("child-exit=") && !transcript.contains("child-exit=0"),
+        "the child launch ran and stayed inside the sandbox's network: {transcript}"
+    );
+}
+
 fn bash_reply(command: &str) -> Reply {
     let input = serde_json::json!({"command": command}).to_string();
     let body = TOOL_USE.replace(

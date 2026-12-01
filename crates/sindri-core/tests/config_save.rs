@@ -396,6 +396,7 @@ fn every_key_set() -> Config {
         status: Some(true),
         face: Some(false),
         ssh_agent: Some(false),
+        network_isolation: Some(true),
     }
 }
 
@@ -695,6 +696,7 @@ fn every_row_of_the_table_shows_the_value_its_own_key_holds() {
         ("status", "true"),
         ("face", "false"),
         ("ssh_agent", "false"),
+        ("network_isolation", "true"),
     ];
 
     for field in Config::SCHEMA {
