@@ -52,6 +52,14 @@ impl State {
         directory
     }
 
+    fn network(&self, session: &Path, word: &str) {
+        let path = session.join("session.json");
+        let text = std::fs::read_to_string(&path).expect("a session document");
+        let mut document: Value = serde_json::from_str(&text).expect("a session document");
+        document["network"] = json!(word);
+        std::fs::write(&path, format!("{document:#}\n")).expect("a session document");
+    }
+
     fn transcript(&self, session: &Path, entries: &[Value]) {
         let text: String = entries.iter().map(|entry| format!("{entry}\n")).collect();
         std::fs::write(session.join("transcript.jsonl"), text).expect("a transcript");
@@ -393,6 +401,49 @@ fn a_record_written_before_the_prompt_was_a_fact_reads_with_no_prompt_line() {
         printed["transcript"].as_array().map(Vec::len),
         Some(2),
         "and the object hands on the two entries the file holds: {said}"
+    );
+}
+
+#[test]
+fn a_session_read_back_says_its_network_under_its_enforcement() {
+    let state = State::empty();
+    let directory = state.recording(&[]);
+    state.network(&directory, "isolated");
+
+    let shown = state.sindri(&["sessions", "show", FIRST]);
+
+    let said = text(&shown.stdout);
+    assert_eq!(shown.status.code(), Some(0), "{said}");
+    let lines: Vec<&str> = said.lines().collect();
+    let at = lines
+        .iter()
+        .position(|line| line.starts_with("enforcement"))
+        .unwrap_or_else(|| panic!("a reading names enforcement before any network: {said}"));
+    assert_eq!(
+        lines[at + 1],
+        "network isolated",
+        "the network line sits directly under the enforcement line: {said}"
+    );
+}
+
+#[test]
+fn a_session_recorded_before_the_network_was_a_fact_reads_as_shared() {
+    let state = State::empty();
+    state.first_run_records();
+
+    let shown = state.sindri(&["sessions", "show", FIRST]);
+
+    let said = text(&shown.stdout);
+    assert_eq!(shown.status.code(), Some(0), "{said}");
+    let lines: Vec<&str> = said.lines().collect();
+    let at = lines
+        .iter()
+        .position(|line| line.starts_with("enforcement"))
+        .unwrap_or_else(|| panic!("a reading names enforcement before any network: {said}"));
+    assert_eq!(
+        lines[at + 1],
+        "network shared",
+        "a record written before the network was a fact is read as shared: {said}"
     );
 }
 

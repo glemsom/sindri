@@ -530,8 +530,38 @@ fn an_unsafe_run_is_told_so_and_has_no_sandbox_to_prove() {
         "the report says how the run would be confined, in the two-valued words:\n{out}"
     );
     assert!(
+        out.contains("network       shared"),
+        "and the network beside it is the machine's own, since an unsafe run confines none of it:\n{out}"
+    );
+    assert!(
         out.contains("sandbox not proved: this run asked for no sandbox"),
         "and claims no proof it did not make:\n{out}"
+    );
+}
+
+#[test]
+fn a_report_states_the_network_directly_after_its_enforcement() {
+    let ground = Ground::new();
+    std::fs::write(
+        ground.config.join("sindri").join("config.toml"),
+        "provider = \"anthropic\"\nmodel = \"claude-sonnet-4-5\"\nnetwork_isolation = true\n",
+    )
+    .expect("a config asking for isolation");
+    let path = ground.machine(PROVES);
+
+    let output = run(ground.command(&path).args(["doctor"]));
+
+    let out = text(&output.stdout);
+    a_report_was_made(&output);
+    let lines: Vec<&str> = out.lines().collect();
+    let at = lines
+        .iter()
+        .position(|line| line.starts_with("enforcement"))
+        .unwrap_or_else(|| panic!("a report names enforcement before any network:\n{out}"));
+    assert_eq!(
+        lines[at + 1],
+        "network       isolated",
+        "the network fact sits directly under the enforcement fact:\n{out}"
     );
 }
 

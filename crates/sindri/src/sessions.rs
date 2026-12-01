@@ -99,6 +99,7 @@ fn reading(recorded: &Recorded) -> Result<String, String> {
         format!("session {}", recorded.guid()),
         format!("provider {}, model {}", recorded.wire(), recorded.model()),
         format!("enforcement {}", recorded.enforcement()),
+        format!("network {}", recorded.network()),
         format!("workspace {}", recorded.workspace().display()),
     ];
     if let Some(branch) = recorded.branch() {

@@ -112,6 +112,11 @@ fn a_new_session_document_says_running_and_names_its_guid() {
     assert_eq!(document["model"], json!("claude-sonnet-4"));
     assert_eq!(document["enforcement"], json!("unsafe"));
     assert_eq!(
+        document["network"],
+        json!("shared"),
+        "an unsafe launch's record claims no isolation"
+    );
+    assert_eq!(
         document["workspace"],
         json!(ground.workspace.display().to_string()),
         "the workspace is the one directory the run stands in"
@@ -136,6 +141,40 @@ fn a_new_session_document_says_running_and_names_its_guid() {
             .as_str()
             .is_some_and(|text| text.len() == 20 && text.ends_with('Z')),
         "the start is an RFC 3339 instant in UTC: {document}"
+    );
+}
+
+#[test]
+fn a_session_document_states_its_network_directly_after_its_enforcement() {
+    let ground = Ground::new();
+    let session = ground.session();
+    let isolating = Config {
+        network_isolation: Some(true),
+        ..Config::default()
+    };
+    let boundary = Boundary::from_config(&isolating, &ground.workspace, Enforcement::Bubblewrap)
+        .expect("the boundary holds");
+    let record = Record::open(&session, ground.facts(&boundary)).expect("a record");
+    drop(record);
+
+    let path = session.directory().join("session.json");
+    let text = std::fs::read_to_string(&path).expect("the document");
+    let lines: Vec<&str> = text.lines().collect();
+    let at = lines
+        .iter()
+        .position(|line| line.trim() == "\"enforcement\": \"bubblewrap\",")
+        .unwrap_or_else(|| panic!("the document states its enforcement: {text}"));
+    assert_eq!(
+        lines[at + 1].trim(),
+        "\"network\": \"isolated\",",
+        "the network word lands directly after the enforcement word: {text}"
+    );
+
+    let document = json(&path);
+    assert_eq!(
+        document["policy"]["network"],
+        json!("isolated"),
+        "and the policy block beside it states the same boundary: {document}"
     );
 }
 
