@@ -819,6 +819,26 @@ fn a_launch_outlives_the_runs_it_drives() {
 }
 
 #[test]
+fn a_held_launch_is_dropped_when_only_network_isolation_moved() {
+    let homes = Homes::new();
+    let launch = launch_answering(&homes, &Scripted::answering([]), FrontEnd::Terminal);
+    let config = naming_wire(String::from(UNANSWERED_ENDPOINT));
+
+    assert!(
+        launch.runs_on(&config),
+        "a config the launch was opened on is a prompt the held launch serves"
+    );
+    assert!(
+        !launch.runs_on(&Config {
+            network_isolation: Some(true),
+            ..config
+        }),
+        "asking for network isolation mid-conversation is another boundary, so the held launch \
+         is dropped and the next prompt opens a fresh one"
+    );
+}
+
+#[test]
 fn a_launch_hands_the_words_and_skills_its_tools_were_built_from() {
     let homes = Homes::new();
     homes.user_skill("triage", "sort the tickets before you read them");

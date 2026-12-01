@@ -5,7 +5,7 @@ pub(super) struct FieldView {
     pub(super) help: &'static str,
 }
 
-pub(super) const FIELDS: [FieldView; 23] = [
+pub(super) const FIELDS: [FieldView; 24] = [
     FieldView {
         key: "provider",
         label: "Wire",
@@ -125,6 +125,13 @@ pub(super) const FIELDS: [FieldView; 23] = [
         label: "Extra writable paths",
         group: "ACCESS & APPEARANCE",
         help: "Additional writable paths (extra_writable_paths).",
+    },
+    FieldView {
+        key: "network_isolation",
+        label: "Network isolation",
+        group: "ACCESS & APPEARANCE",
+        help: "Commands run with no network; the next prompt runs under the new boundary \
+               (network_isolation).",
     },
     FieldView {
         key: "ssh_agent",
