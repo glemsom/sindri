@@ -296,7 +296,7 @@ fn sandbox_refusal() -> Option<&'static str> {
         .as_deref()
 }
 
-/// The three checks `scripts/sandbox-probe.sh` makes, in its order, keeping the network in the argv as boot's own
+/// The checks `scripts/sandbox-probe.sh` makes, in its order, keeping the network in the argv as boot's own
 /// invocation does: a runner that refuses a network namespace alone is not a machine that refuses the sandbox
 /// a run would be made in.
 fn probe() -> Option<String> {
