@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use sindri_core::policy::{Enforcement, PolicyRecord};
+use sindri_core::policy::{Enforcement, Network, PolicyRecord};
 use sindri_core::provider::Route;
 use sindri_core::records::{Dials, SessionDocument};
 use sindri_core::run::{State as RunState, Stop};
@@ -36,8 +36,10 @@ fn document() -> SessionDocument {
         wire: Wire::Anthropic,
         model: String::from("claude-sonnet-4-5-20250929"),
         enforcement: Enforcement::Bubblewrap,
+        network: Network::Shared,
         policy: PolicyRecord {
             enforcement: Enforcement::Bubblewrap,
+            network: Network::Shared,
             writable: vec![String::from("/srv/workspace")],
             timeout_seconds: 120,
             command_budget_ms: 3_600_000,

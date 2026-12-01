@@ -297,6 +297,7 @@ impl Boundary {
     pub fn record_policy(&self) -> PolicyRecord {
         PolicyRecord {
             enforcement: self.enforcement,
+            network: self.network,
             writable: self
                 .granted()
                 .iter()
@@ -314,6 +315,7 @@ impl Boundary {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct PolicyRecord {
     pub enforcement: Enforcement,
+    pub network: Network,
     pub writable: Vec<String>,
     pub timeout_seconds: u64,
     pub command_budget_ms: u64,

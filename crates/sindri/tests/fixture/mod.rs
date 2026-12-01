@@ -747,6 +747,7 @@ fn document_of(config: &Config) -> SessionDocument {
         wire: Wire::Anthropic,
         model: String::from("claude-sonnet-4-5-20250929"),
         enforcement: boundary.enforcement(),
+        network: boundary.network(),
         policy: boundary.record_policy(),
         workspace: PathBuf::from(WORKSPACE),
         branch: Some(String::from("spec/1-capability")),

@@ -5,7 +5,7 @@ use std::process::ExitCode;
 use sindri_core::config::Process;
 use sindri_core::first_run::FirstRun;
 use sindri_core::launch::{Launch, Machine};
-use sindri_core::policy::Enforcement;
+use sindri_core::policy::{Enforcement, Network};
 use sindri_core::skills::{Diagnostic, Listing};
 use sindri_core::tools::{BASH, FrontEnd};
 
@@ -53,6 +53,7 @@ fn write(report: &str) -> io::Result<()> {
 
 struct Report {
     enforcement: Enforcement,
+    network: Network,
     workspace: PathBuf,
     proof: String,
     helpers: String,
@@ -66,6 +67,7 @@ impl Report {
         let figure = launch.figure();
         Report {
             enforcement: figure.enforcement,
+            network: figure.network,
             workspace: figure.workspace,
             proof: figure.proof,
             helpers: launch.helpers().render(),
@@ -78,6 +80,7 @@ impl Report {
     fn render(self) -> String {
         let mut lines: Vec<String> = vec![String::from("sindri doctor")];
         lines.push(fact("enforcement", self.enforcement.word()));
+        lines.push(fact("network", self.network.word()));
         lines.push(fact("workspace", &self.workspace.display().to_string()));
         lines.push(fact("sandbox", &self.proof));
 
