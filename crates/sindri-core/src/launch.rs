@@ -9,7 +9,7 @@ use crate::helpers::Helpers;
 use crate::open::{Ground, Opener};
 use crate::outcome::{Facts as Reported, Outcome};
 use crate::policy::{
-    Boundary, Enforcement, SYSTEM_SSH_CONFIG_D, agent_known_hosts, agent_ssh_config,
+    Boundary, Enforcement, Network, SYSTEM_SSH_CONFIG_D, agent_known_hosts, agent_ssh_config,
 };
 use crate::preamble::Preamble;
 use crate::provider::copilot::Signing;
@@ -125,6 +125,7 @@ pub struct Figure {
     pub model: String,
     pub route: Option<Route>,
     pub enforcement: Enforcement,
+    pub network: Network,
     pub workspace: PathBuf,
     pub session: PathBuf,
     pub proof: String,
@@ -313,6 +314,7 @@ impl<R> Launch<R> {
             model: self.model.clone(),
             route: self.route,
             enforcement: self.boundary.enforcement(),
+            network: self.boundary.network(),
             workspace: self.record.document().workspace.clone(),
             session: self.session.directory().to_path_buf(),
             proof: self.proof.to_string(),

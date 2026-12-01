@@ -146,6 +146,16 @@ What the **Opener** did with a judged target, and so what the call settles on: `
 own words — a spawn alone is no opening.
 _Avoid_: Result, answer, status, outcome
 
+**Network isolation**:
+A fact of the boundary, asked for in the config or in `SINDRI_NETWORK_ISOLATION` and off unless it is:
+every command a run starts, and every process those commands start, has no network of its own — no route
+out, no name resolved, only a loopback nothing answers on. It rides the boundary rather than the
+enforcement, so the sealed handoff carries it into a child launch and nothing inside the sandbox
+restates it. It narrows commands and everything they start, not the target a command hands to the
+**Opener**, which still leaves by the machine's own way; and an unsafe launch is never isolated, so
+nothing claims a network that is not confined.
+_Avoid_: Offline, air-gapped, no-net, networkless, sandbox-off
+
 ## Words from the wire
 
 **Wire**:

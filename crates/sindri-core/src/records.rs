@@ -1,4 +1,4 @@
-use crate::policy::{Boundary, Enforcement, PolicyRecord};
+use crate::policy::{Boundary, Enforcement, Network, PolicyRecord};
 use crate::provider::Route;
 use crate::redact::{Redacted, SecretSet};
 use crate::run::{Limits, State, Stop};
@@ -91,6 +91,7 @@ pub struct SessionDocument {
     pub wire: Wire,
     pub model: String,
     pub enforcement: Enforcement,
+    pub network: Network,
     pub policy: PolicyRecord,
     pub workspace: PathBuf,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -125,6 +126,7 @@ impl Record {
             wire: facts.wire,
             model: facts.model.to_owned(),
             enforcement: facts.boundary.enforcement(),
+            network: facts.boundary.network(),
             policy: facts.boundary.record_policy(),
             workspace: facts.workspace.to_path_buf(),
             branch: checkout.branch,
@@ -582,6 +584,8 @@ pub struct Recorded {
     wire: Wire,
     model: String,
     enforcement: Enforcement,
+    #[serde(default)]
+    network: Network,
     workspace: PathBuf,
     branch: Option<String>,
     commit: Option<String>,
@@ -606,6 +610,9 @@ impl Recorded {
     }
     pub fn enforcement(&self) -> Enforcement {
         self.enforcement
+    }
+    pub fn network(&self) -> Network {
+        self.network
     }
     pub fn workspace(&self) -> &Path {
         &self.workspace

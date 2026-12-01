@@ -296,7 +296,7 @@ fn sandbox_refusal() -> Option<&'static str> {
         .as_deref()
 }
 
-/// The three checks `scripts/sandbox-probe.sh` makes, in its order, keeping the network in the argv as boot's own
+/// The checks `scripts/sandbox-probe.sh` makes, in its order, keeping the network in the argv as boot's own
 /// invocation does: a runner that refuses a network namespace alone is not a machine that refuses the sandbox
 /// a run would be made in.
 fn probe() -> Option<String> {
@@ -1265,6 +1265,95 @@ fn a_reply_that_asks_for_the_files_in_the_folder_runs_bash_and_answers_with_what
         asked[1].contains("note.txt") && asked[1].contains("tool_use_id"),
         "and the wire is told it against the call that asked: {}",
         asked[1]
+    );
+}
+
+const REACH_OUT: &str = "if (exec 3<>/dev/tcp/1.1.1.1/80) 2>/dev/null; then printf 'reached\\n'; else printf 'blocked\\n'; fi";
+
+#[test]
+fn a_launch_asked_for_network_isolation_commands_no_network_and_its_child_launch_inherits_it() {
+    if let Some(reason) = sandbox_refusal() {
+        eprintln!("NOT VERIFIED: network isolation prerequisite: {reason}");
+        return;
+    }
+    let ground = Ground::new();
+    let directory = ground.config.join("sindri");
+    std::fs::create_dir_all(&directory).expect("the config directory");
+    std::fs::write(directory.join("config.toml"), "network_isolation = true\n")
+        .expect("a config asking for isolation");
+    let child = format!(
+        "env -i PATH=\"$PATH\" SINDRI_LAUNCH=\"$SINDRI_LAUNCH\" \"$SINDRI_EXECUTABLE\" \
+         -b 'isolated child brief' --format json </dev/null >\"$TMPDIR/child.json\" \
+         2>\"$TMPDIR/child.err\"; printf 'child-exit=%s\\n' \"$?\"; \
+         cp -R \"$TMPDIR/children/sindri/sessions\" {}",
+        ground.workspace.join("child-sessions").display()
+    );
+    let parent = format!("printf 'parent:'; {REACH_OUT}; {child}");
+    let wire = Wire::answering(vec![bash_reply(&parent), Reply::stream(ANTHROPIC)]);
+
+    let output = ground
+        .asking(&wire, "Reach out from here and start a launch of your own")
+        .env("SINDRI_TIMEOUT", "60")
+        .env("SINDRI_COMMAND_BUDGET_MS", "120000")
+        .output()
+        .expect("the binary should run");
+
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let transcript =
+        std::fs::read_to_string(ground.session().join("transcript.jsonl")).expect("the transcript");
+    assert!(
+        transcript.contains("parent:blocked"),
+        "a command inside an isolated launch reaches no host: {transcript}"
+    );
+    let asked = wire.requests();
+    assert_eq!(
+        asked.len(),
+        2,
+        "only the parent's own requests reach the wire: the child launch asks from inside the \
+         sandbox's network, where no route leaves: {}",
+        asked.len()
+    );
+    assert!(
+        asked[0].contains("Commands run with no network"),
+        "the wire is told commands have no network: {}",
+        asked[0]
+    );
+    assert!(
+        transcript.contains("child-exit=") && !transcript.contains("child-exit=0"),
+        "the child launch ran and stayed inside the sandbox's network: {transcript}"
+    );
+
+    let own = std::fs::read_to_string(ground.session().join("session.json"))
+        .expect("the parent's own document");
+    let own: serde_json::Value = serde_json::from_str(&own).expect("the parent's own document");
+    assert_eq!(
+        own["enforcement"],
+        serde_json::json!("bubblewrap"),
+        "the parent launch confined its commands too: {own}"
+    );
+    assert_eq!(
+        own["network"],
+        serde_json::json!("isolated"),
+        "the parent's own record says network isolated: {own}"
+    );
+    let children = std::fs::read_dir(ground.workspace.join("child-sessions"))
+        .expect("the child launch recorded a session of its own")
+        .map(|entry| entry.expect("a child session").path())
+        .collect::<Vec<_>>();
+    assert_eq!(children.len(), 1, "the child launch records one session");
+    let child_document = std::fs::read_to_string(children[0].join("session.json"))
+        .expect("the child's own document");
+    let child_document: serde_json::Value =
+        serde_json::from_str(&child_document).expect("the child's own document");
+    assert_eq!(
+        child_document["enforcement"],
+        serde_json::json!("bubblewrap"),
+        "the child launch confined itself too: {child_document}"
+    );
+    assert_eq!(
+        child_document["network"],
+        serde_json::json!("isolated"),
+        "the child launch inherits the isolation, and its own record says so: {child_document}"
     );
 }
 

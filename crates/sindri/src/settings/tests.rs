@@ -57,6 +57,7 @@ fn the_screen_walks_every_schema_field_in_connection_run_and_access_groups() {
         "command_budget_ms",
         "output_budget_bytes",
         "extra_writable_paths",
+        "network_isolation",
         "ssh_agent",
         "status",
         "face",
@@ -208,7 +209,8 @@ fn space_flips_every_row_the_table_calls_a_switch_and_types_into_every_other() {
             "thinking",
             "status",
             "face",
-            "ssh_agent"
+            "ssh_agent",
+            "network_isolation"
         ],
         "the space flips a key only where the table names it a switch"
     );
@@ -218,6 +220,7 @@ fn space_flips_every_row_the_table_calls_a_switch_and_types_into_every_other() {
         status: Some(false),
         face: Some(true),
         ssh_agent: Some(false),
+        network_isolation: Some(false),
         ..Config::default()
     };
     let mut settings = Settings::of(&set);
@@ -227,6 +230,7 @@ fn space_flips_every_row_the_table_calls_a_switch_and_types_into_every_other() {
         ("status", "false", "true"),
         ("face", "true", "false"),
         ("ssh_agent", "false", "true"),
+        ("network_isolation", "false", "true"),
     ] {
         at(&mut settings, name);
         assert_eq!(
@@ -253,6 +257,27 @@ fn space_flips_every_row_the_table_calls_a_switch_and_types_into_every_other() {
             field.name
         );
     }
+}
+
+#[test]
+fn the_network_isolation_row_says_when_the_boundary_it_sets_bites() {
+    let mut settings = Settings::of(&Config::default());
+    at(&mut settings, "network_isolation");
+
+    let help = text(&settings.help(72));
+    assert!(
+        help.contains("Network isolation"),
+        "the help is read against the row it belongs to: {help}"
+    );
+    assert!(
+        help.contains("no network"),
+        "it says what the setting does to a command: {help}"
+    );
+    assert!(help.contains("next prompt"), "and when it bites: {help}");
+    assert!(
+        help.contains("(network_isolation)"),
+        "it names the key the way every other help line does: {help}"
+    );
 }
 
 #[test]

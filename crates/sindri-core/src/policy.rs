@@ -47,6 +47,30 @@ impl fmt::Display for Enforcement {
     }
 }
 
+/// Whether a command may reach the machine's network.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Network {
+    #[default]
+    Shared,
+    Isolated,
+}
+
+impl Network {
+    pub fn word(self) -> &'static str {
+        match self {
+            Network::Shared => "shared",
+            Network::Isolated => "isolated",
+        }
+    }
+}
+
+impl fmt::Display for Network {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.word())
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct WritableSet {
     paths: Vec<PathBuf>,
@@ -119,6 +143,8 @@ pub struct Boundary {
     command_budget_ms: u64,
     output_budget_bytes: u64,
     enforcement: Enforcement,
+    #[serde(default)]
+    network: Network,
 }
 
 impl Boundary {
@@ -150,6 +176,11 @@ impl Boundary {
                 .output_budget_bytes
                 .unwrap_or(DEFAULT_OUTPUT_BUDGET_BYTES),
             enforcement,
+            network: match enforcement {
+                Enforcement::Unsafe => Network::Shared,
+                Enforcement::Bubblewrap if config.isolates_network() => Network::Isolated,
+                Enforcement::Bubblewrap => Network::Shared,
+            },
         })
     }
 
@@ -214,15 +245,34 @@ impl Boundary {
         self.enforcement
     }
 
+    pub fn network(&self) -> Network {
+        self.network
+    }
+
+    /// The same boundary with the machine's own network: the proof asks for it first, so a
+    /// machine that can make no sandbox at all is still named as that and not as this.
+    pub(crate) fn sharing_network(&self) -> Boundary {
+        let mut boundary = self.clone();
+        boundary.network = Network::Shared;
+        boundary
+    }
+
     pub fn description(&self) -> String {
         let mut lines: Vec<String> =
             vec![String::from("Run a command with `bash`."), String::new()];
 
         match self.enforcement {
             Enforcement::Bubblewrap => {
-                lines.push(String::from(
+                let network = match self.network {
+                    Network::Shared => "",
+                    Network::Isolated => {
+                        " Commands run with no network: no route out, no name resolved, only a \
+                         loopback nothing answers on."
+                    }
+                };
+                lines.push(format!(
                     "Commands run in unprivileged bubblewrap: the filesystem is read-only except \
-                     the writable paths below.",
+                     the writable paths below.{network}"
                 ));
                 lines.push(String::new());
                 for path in self.granted() {
@@ -254,6 +304,7 @@ impl Boundary {
     pub fn record_policy(&self) -> PolicyRecord {
         PolicyRecord {
             enforcement: self.enforcement,
+            network: self.network,
             writable: self
                 .granted()
                 .iter()
@@ -271,6 +322,7 @@ impl Boundary {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct PolicyRecord {
     pub enforcement: Enforcement,
+    pub network: Network,
     pub writable: Vec<String>,
     pub timeout_seconds: u64,
     pub command_budget_ms: u64,

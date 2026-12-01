@@ -38,7 +38,7 @@ impl Machine {
         let spoken = root.path().join("spoken-argv");
         let script = format!(
             "#!/bin/sh\nif [ \"${{1:-}}\" = --version ]; then\n{version}\nfi\n\
-                 printf '%s\\n' \"$@\" > '{spoken}'\n{creating}\n",
+                 printf '%s\\n' === \"$@\" >> '{spoken}'\n{creating}\n",
             spoken = spoken.display()
         );
         std::fs::write(&bwrap, script).expect("a stand-in bwrap");
@@ -62,6 +62,14 @@ impl Machine {
         )
     }
 
+    fn refusing_network() -> Machine {
+        Machine::new(
+            "echo 'bubblewrap 0.12.0 (stand-in)'\nexit 0",
+            "case \" $* \" in *--share-net*) exit 0 ;; esac\n\
+             echo 'bwrap: Creating new network namespace: Operation not permitted' >&2\nexit 1",
+        )
+    }
+
     fn broken() -> Machine {
         Machine::new(
             "echo 'bwrap: cannot execute: Exec format error' >&2\nexit 1",
@@ -69,11 +77,16 @@ impl Machine {
         )
     }
 
-    fn handed(&self) -> Vec<String> {
+    fn asked(&self) -> bool {
+        self.spoken.exists()
+    }
+
+    fn handed(&self) -> Vec<Vec<String>> {
         std::fs::read_to_string(&self.spoken)
             .expect("the stand-in kept the argv it was handed")
-            .lines()
-            .map(String::from)
+            .split("===\n")
+            .filter(|asked| !asked.is_empty())
+            .map(|asked| asked.lines().map(String::from).collect())
             .collect()
     }
 }
@@ -101,6 +114,15 @@ impl Ground {
 
     fn boundary(&self, enforcement: Enforcement) -> Boundary {
         Boundary::from_config(&Config::default(), &self.workspace, enforcement)
+            .expect("the boundary holds")
+    }
+
+    fn isolating(&self) -> Boundary {
+        let config = Config {
+            network_isolation: Some(true),
+            ..Config::default()
+        };
+        Boundary::from_config(&config, &self.workspace, Enforcement::Bubblewrap)
             .expect("the boundary holds")
     }
 }
@@ -144,7 +166,10 @@ fn the_sandbox_check_runs_the_argv_the_boundary_describes() {
     .expect("a machine that can make a sandbox proves it");
 
     let handed = machine.handed();
-    let flags: Vec<&str> = handed.iter().map(String::as_str).collect();
+    let [asked] = handed.as_slice() else {
+        panic!("a shared boundary hands the machine one invocation: {handed:?}");
+    };
+    let flags: Vec<&str> = asked.iter().map(String::as_str).collect();
     for flag in [
         "--unshare-all",
         "--share-net",
@@ -288,5 +313,125 @@ fn an_unsafe_run_has_no_sandbox_to_prove() {
     assert!(
         proof.to_string().contains("asked for no sandbox"),
         "the proof says so rather than claiming one: {proof}"
+    );
+    assert!(
+        !machine.asked(),
+        "and no probe is run, so a machine that could not make one is never asked"
+    );
+}
+
+#[test]
+fn a_boundary_that_isolates_proves_four_checks() {
+    let machine = Machine::working();
+    let ground = Ground::new();
+
+    let proof = proved(&machine.bwrap, &ground.isolating(), &ground.temp)
+        .expect("a machine that can make both sandboxes proves it");
+
+    assert_eq!(
+        proof.checks(),
+        &[
+            Check::Installed,
+            Check::Runs,
+            Check::Namespaces,
+            Check::Network
+        ],
+        "the network check comes after the ones a machine that can make no sandbox fails"
+    );
+    assert!(
+        proof.to_string().contains("sandbox proved (4 checks)"),
+        "the proof counts what it proved: {proof}"
+    );
+
+    let handed = machine.handed();
+    let [made, isolated] = handed.as_slice() else {
+        panic!("a proof of isolation hands the machine two invocations: {handed:?}");
+    };
+    assert!(
+        made.iter().any(|arg| arg == "--share-net"),
+        "the sandbox check is asked with the machine's own network: {made:?}"
+    );
+    assert!(
+        !isolated.iter().any(|arg| arg == "--share-net"),
+        "and the network check with none: {isolated:?}"
+    );
+}
+
+#[test]
+fn a_machine_that_refuses_the_network_namespace_names_the_network_check() {
+    let machine = Machine::refusing_network();
+    let ground = Ground::new();
+
+    let card = proved(&machine.bwrap, &ground.isolating(), &ground.temp)
+        .expect_err("a machine that refuses the isolated invocation makes no isolated sandbox");
+
+    assert_eq!(card.check(), Check::Network);
+    assert!(
+        card.said()
+            .contains("Creating new network namespace: Operation not permitted"),
+        "the card carries bwrap's own words: {card}"
+    );
+    assert!(
+        card.to_string().contains("network_isolation"),
+        "the remedy names the setting that asked for it: {card}"
+    );
+    assert!(
+        card.to_string().contains("--yolo-unsafe"),
+        "and the one thing that would run anyway: {card}"
+    );
+}
+
+#[test]
+fn a_kernel_that_forbids_user_namespaces_is_named_before_the_network() {
+    let machine = Machine::restricted();
+    let ground = Ground::new();
+
+    let card = proved(&machine.bwrap, &ground.isolating(), &ground.temp)
+        .expect_err("a kernel that forbids unprivileged user namespaces makes no sandbox at all");
+
+    assert_eq!(
+        card.check(),
+        Check::Namespaces,
+        "a machine that can make no sandbox says so in its own words, isolation or not: {card}"
+    );
+    assert!(
+        card.to_string()
+            .contains("unprivileged user namespaces: enable them"),
+        "with the remedy that belongs to it: {card}"
+    );
+    assert_eq!(
+        machine.handed().len(),
+        1,
+        "the proof stops at the namespaces check and never asks the network one"
+    );
+}
+
+#[test]
+fn a_shared_boundary_asks_no_network_question() {
+    let machine = Machine::refusing_network();
+    let ground = Ground::new();
+
+    let proof = proved(
+        &machine.bwrap,
+        &ground.boundary(Enforcement::Bubblewrap),
+        &ground.temp,
+    )
+    .expect("a machine that refuses only the isolated invocation still makes a sandbox");
+
+    assert_eq!(
+        proof.checks(),
+        &[Check::Installed, Check::Runs, Check::Namespaces],
+        "a shared boundary's proof is the three checks it always was"
+    );
+    assert_eq!(
+        proof.to_string(),
+        "sandbox proved (3 checks): bubblewrap is on PATH, bubblewrap runs, \
+             bubblewrap creates an unprivileged sandbox"
+    );
+    assert_eq!(
+        machine.handed().len(),
+        1,
+        "the machine is handed the shared invocation and no other: {:?}",
+        machine.handed()
     );
 }

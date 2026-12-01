@@ -2,10 +2,11 @@ use std::collections::BTreeMap;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
+use sindri_core::bash;
 use sindri_core::config::Config;
 use sindri_core::policy::{
-    Boundary, BoundaryError, Enforcement, MAX_TIMEOUT_SECONDS, WritableSet, agent_known_hosts,
-    agent_ssh_config,
+    Boundary, BoundaryError, Enforcement, MAX_TIMEOUT_SECONDS, Network, WritableSet,
+    agent_known_hosts, agent_ssh_config,
 };
 use tempfile::TempDir;
 
@@ -190,6 +191,77 @@ fn the_same_boundary_reached_by_file_environment_or_flags_renders_identical_byte
         through_file.description().as_bytes(),
         through_flags.description().as_bytes(),
         "a boundary reached through flags renders the file's bytes"
+    );
+}
+
+fn argv(boundary: &Boundary, temp: &Path) -> Vec<String> {
+    bash::invocation(boundary, temp, "curl example.com")
+        .expect("a confined boundary builds an invocation")
+        .argv()
+}
+
+#[test]
+fn the_environment_that_asks_for_isolation_makes_commands_run_with_no_network() {
+    let ground = Ground::new();
+    let workspace = ground.workspace();
+    let temp = ground.directory("tmp");
+
+    let boundary = boundary(
+        &resolved(
+            config_home("").path(),
+            &[("SINDRI_NETWORK_ISOLATION", "true")],
+            Config::default(),
+        ),
+        &workspace,
+        Enforcement::Bubblewrap,
+    );
+
+    assert_eq!(
+        boundary.network(),
+        Network::Isolated,
+        "a launch asked for isolation through the environment is isolated"
+    );
+    let argv = argv(&boundary, &temp);
+    assert!(
+        !argv.iter().any(|arg| arg == "--share-net"),
+        "and the argv it runs commands with shares no network back: {argv:?}"
+    );
+}
+
+#[test]
+fn an_unset_setting_and_an_off_setting_are_one_and_the_same_run() {
+    let ground = Ground::new();
+    let workspace = ground.workspace();
+    let temp = ground.directory("tmp");
+
+    let unset = boundary(
+        &resolved(config_home("").path(), &[], Config::default()),
+        &workspace,
+        Enforcement::Bubblewrap,
+    );
+    let off = boundary(
+        &resolved(
+            config_home("").path(),
+            &[],
+            Config {
+                network_isolation: Some(false),
+                ..Config::default()
+            },
+        ),
+        &workspace,
+        Enforcement::Bubblewrap,
+    );
+
+    assert_eq!(unset, off);
+    assert_eq!(
+        unset.network(),
+        Network::Shared,
+        "the default run keeps the machine's network"
+    );
+    assert_eq!(
+        argv(&unset, &temp),
+        argv(&off, &temp),
+        "and an off setting asks for exactly the argv an unset one does"
     );
 }
 

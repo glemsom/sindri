@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use serde_json::json;
 use sindri_core::config::Config;
-use sindri_core::policy::{Boundary, Enforcement};
+use sindri_core::policy::{Boundary, Enforcement, Network};
 use sindri_core::provider::Route;
 use sindri_core::records::{Facts, Record, choose, read_sessions};
 use sindri_core::redact::SecretSet;
@@ -167,6 +167,20 @@ fn a_prefix_no_session_carries_is_absent() {
 }
 
 #[test]
+fn a_session_recorded_before_the_network_was_a_fact_reads_as_shared() {
+    let state = Ground::empty();
+    state.session("7777-abcd", "2024-06-01T00:00:00Z", "final");
+
+    let read = read_sessions(&state.sessions()).expect("the state home reads");
+
+    assert_eq!(
+        read[0].network(),
+        Network::Shared,
+        "a document written before the network was a fact is read as shared"
+    );
+}
+
+#[test]
 fn a_run_that_was_recorded_reads_back_as_the_run_it_was() {
     let state = Ground::empty();
     let workspace = state.home.join("workspace");
@@ -208,6 +222,11 @@ fn a_run_that_was_recorded_reads_back_as_the_run_it_was() {
     assert_eq!(read.wire(), Wire::Copilot);
     assert_eq!(read.model(), "a-model-read-off-the-wire");
     assert_eq!(read.enforcement(), Enforcement::Unsafe);
+    assert_eq!(
+        read.network(),
+        Network::Shared,
+        "an unsafe launch claims no isolation"
+    );
     assert_eq!(read.workspace(), workspace.as_path());
     assert_eq!(read.turns(), 1);
     assert_eq!(read.stopped(), "final", "a run that stopped says why");

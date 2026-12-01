@@ -40,6 +40,7 @@ pub struct Config {
     pub status: Option<bool>,
     pub face: Option<bool>,
     pub ssh_agent: Option<bool>,
+    pub network_isolation: Option<bool>,
 }
 
 type Shown = fn(&Config) -> String;
@@ -197,7 +198,7 @@ impl Config {
         ))
     }
 
-    pub const SCHEMA: [Field; 23] = [
+    pub const SCHEMA: [Field; 24] = [
         Field::typed(
             "provider",
             "SINDRI_PROVIDER",
@@ -513,6 +514,18 @@ impl Config {
             |key, config, document| write_value(key, config.ssh_agent, document),
             or_lower!(ssh_agent),
         ),
+        Field::typed(
+            "network_isolation",
+            "SINDRI_NETWORK_ISOLATION",
+            FieldKind::Boolean,
+            |config| on_or_empty(config.network_isolation),
+            |key, config, text| {
+                config.network_isolation = Some(parsed(key, text)?);
+                Ok(())
+            },
+            |key, config, document| write_value(key, config.network_isolation, document),
+            or_lower!(network_isolation),
+        ),
     ];
 
     pub fn field(name: &str) -> Option<&'static Field> {
@@ -534,6 +547,9 @@ impl Config {
     }
     pub fn draws_face(&self) -> bool {
         self.face.unwrap_or(true)
+    }
+    pub fn isolates_network(&self) -> bool {
+        self.network_isolation.unwrap_or(false)
     }
     pub fn load_from(path: &Path) -> Result<Config, ConfigError> {
         let text = match std::fs::read_to_string(path) {
@@ -773,6 +789,7 @@ impl fmt::Debug for Config {
             .field("status", &self.status)
             .field("face", &self.face)
             .field("ssh_agent", &self.ssh_agent)
+            .field("network_isolation", &self.network_isolation)
             .finish()
     }
 }

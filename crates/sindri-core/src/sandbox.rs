@@ -5,20 +5,23 @@ use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
 use crate::bash;
-use crate::policy::{Boundary, Enforcement};
+use crate::policy::{Boundary, Enforcement, Network};
 
 pub const EXIT_CODE: u8 = 3;
 
 const PROBE: &str = "true";
 
-/// The three checks `scripts/sandbox-probe.sh` distinguishes, in its order, so a person reading
-/// either one reads the same names.
+/// The checks `scripts/sandbox-probe.sh` distinguishes, in its order, and after them the network
+/// one a boundary that isolates adds, so a person reading either one reads the same names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Check {
     Installed,
     Runs,
     /// Unprivileged user namespaces, which some kernels forbid and no retry can supply.
     Namespaces,
+    /// The network namespace, which a machine can refuse on its own: it makes a sandbox and
+    /// still hands commands the machine's network.
+    Network,
 }
 
 impl Check {
@@ -27,6 +30,7 @@ impl Check {
             Check::Installed => "bubblewrap is on PATH",
             Check::Runs => "bubblewrap runs",
             Check::Namespaces => "bubblewrap creates an unprivileged sandbox",
+            Check::Network => "bubblewrap gives commands no network of their own",
         }
     }
 
@@ -42,6 +46,10 @@ impl Check {
             Check::Namespaces => {
                 "this kernel does not allow unprivileged user namespaces: enable them, or run \
                  with --yolo-unsafe to run unconfined on purpose"
+            }
+            Check::Network => {
+                "this kernel does not allow the network namespace a sandbox needs: turn \
+                 network_isolation off, or run with --yolo-unsafe to run unconfined on purpose"
             }
         }
     }
@@ -140,7 +148,8 @@ pub fn prove_with(bwrap: &Path, boundary: &Boundary, session_temp: &Path) -> Res
     }
     checks.push(Check::Runs);
 
-    let invocation = bash::invocation(boundary, session_temp, PROBE)
+    let shared = boundary.sharing_network();
+    let invocation = bash::invocation(&shared, session_temp, PROBE)
         .map_err(|error| Card::new(Check::Namespaces, error.to_string()))?;
     let made = match ask(bwrap, invocation.args()) {
         Ok(made) => made,
@@ -150,6 +159,19 @@ pub fn prove_with(bwrap: &Path, boundary: &Boundary, session_temp: &Path) -> Res
         return Err(Card::new(Check::Namespaces, said_of(&made)));
     }
     checks.push(Check::Namespaces);
+
+    if boundary.network() == Network::Isolated {
+        let invocation = bash::invocation(boundary, session_temp, PROBE)
+            .map_err(|error| Card::new(Check::Network, error.to_string()))?;
+        let made = match ask(bwrap, invocation.args()) {
+            Ok(made) => made,
+            Err(error) => return Err(Card::new(Check::Network, error.to_string())),
+        };
+        if !made.status.success() {
+            return Err(Card::new(Check::Network, said_of(&made)));
+        }
+        checks.push(Check::Network);
+    }
 
     Ok(Proof { checks })
 }
