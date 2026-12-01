@@ -10,7 +10,7 @@ markdown-quote at 80x24
 04 |▏ half-written diagram never costs a raster pass and never flickers while it    | dim:2 plain:78
 05 |▏ is being typed.                                                               | dim:2 plain:78
 06 |                                                                                | plain:80
-07 |▏ • an item's heading, two columns further in                                   | dim:2 accent:2 muted+bold:41 plain:35
+07 |▏ • an item's heading, two columns further in                                   | dim:2 muted:2 muted+bold:41 plain:35
 08 |                                                                                | plain:80
 09 |                                                                                | plain:80
 10 |                                                                                | plain:80

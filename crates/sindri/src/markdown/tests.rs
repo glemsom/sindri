@@ -1127,7 +1127,7 @@ fn an_emphasis_that_opens_and_never_closes_leaves_the_rows_after_it_unemphasised
 #[test]
 fn a_bullet_marks_each_item_and_two_spaces_mark_each_depth() {
     let rows = markdown::rows("- one\n- two\n  - inner\n- three", 40);
-    let mark = Look::plain(Ink::Accent);
+    let mark = Look::plain(Ink::Muted);
     let word = Look::plain(Ink::Plain);
 
     assert_eq!(
@@ -1147,23 +1147,55 @@ fn a_bullet_marks_each_item_and_two_spaces_mark_each_depth() {
             ],
             vec![(String::from("• "), mark), (String::from("three"), word)],
         ],
-        "a marker is the accent and the words beside it the frame's own ink"
+        "a marker is drawn in the muted ink and the words beside it in the frame's own"
     );
 }
 
 #[test]
-fn a_deeper_items_indentation_is_drawn_plain_under_an_accent_marker() {
+fn a_deeper_items_indentation_is_drawn_plain_under_a_muted_marker() {
     let rows = markdown::rows("- an outer item\n  - ## an inner heading", 40);
     let rule = rows
         .iter()
         .find(|row| words(row).contains('─'))
         .unwrap_or_else(|| panic!("the rule of the inner heading: {}", drawn(&rows).join("|")));
 
+    assert!(
+        wears(&rows[0], "• ", Look::plain(Ink::Muted)),
+        "the marker of the item both are nested in is drawn in the muted ink: {:?}",
+        rows[0]
+    );
     assert_eq!(
         rule.spans()[0],
         (String::from("  "), Look::plain(Ink::Plain)),
         "the columns a deeper item is indented by are the frame's own ink, so an indent is never \
-         spent on the marker's accent: {rule:?}"
+         spent on the marker's muted ink: {rule:?}"
+    );
+}
+
+#[test]
+fn an_ordinal_lists_number_is_drawn_in_the_muted_ink_a_bullet_is_at_every_depth() {
+    let rows = markdown::rows("3. three\n   1. four", 40);
+    let mark = Look::plain(Ink::Muted);
+    let word = Look::plain(Ink::Plain);
+
+    assert_eq!(
+        drawn(&rows),
+        ["3. three", "   1. four"],
+        "one row per item, each opening on the number the list gives it, a deeper one three \
+         columns inside the one it belongs to"
+    );
+    assert_eq!(
+        said(&rows),
+        [
+            vec![(String::from("3. "), mark), (String::from("three"), word)],
+            vec![
+                (String::from("   "), word),
+                (String::from("1. "), mark),
+                (String::from("four"), word)
+            ],
+        ],
+        "a number is drawn in the muted ink the bullet is, at the depth its item sits at, and \
+         its words in the frame's own"
     );
 }
 
@@ -1237,7 +1269,7 @@ fn a_task_written_with_an_uppercase_x_draws_as_checked() {
 #[test]
 fn tasks_mixed_with_ordinary_items_indent_as_they_do_and_keep_their_own_marks() {
     let rows = markdown::rows("- one\n- [ ] two\n  - three\n- [x] four", 40);
-    let accent = Look::plain(Ink::Accent);
+    let muted = Look::plain(Ink::Muted);
     let word = Look::plain(Ink::Plain);
 
     assert_eq!(
@@ -1248,14 +1280,14 @@ fn tasks_mixed_with_ordinary_items_indent_as_they_do_and_keep_their_own_marks() 
     assert_eq!(
         said(&rows),
         [
-            vec![(String::from("• "), accent), (String::from("one"), word)],
+            vec![(String::from("• "), muted), (String::from("one"), word)],
             vec![
                 (String::from("☐ "), Look::plain(Ink::Dim)),
                 (String::from("two"), word)
             ],
             vec![
                 (String::from("  "), word),
-                (String::from("• "), accent),
+                (String::from("• "), muted),
                 (String::from("three"), word)
             ],
             vec![
@@ -1263,7 +1295,8 @@ fn tasks_mixed_with_ordinary_items_indent_as_they_do_and_keep_their_own_marks() 
                 (String::from("four"), word)
             ],
         ],
-        "the indent under a task is plain, and the task's own box keeps its ink"
+        "the indent under a task is plain, an ordinary item's marker is muted, and the task's \
+         own box keeps its ink"
     );
 }
 
@@ -1281,6 +1314,37 @@ fn an_ordinal_list_numbers_a_task_and_hangs_its_words_under_the_number_and_the_b
         ],
         "the number stands where the list put it, the box beside it, and the words that wrap hang \
          under the words beside the box"
+    );
+}
+
+#[test]
+fn a_numbered_task_draws_its_number_in_the_ink_its_box_or_tick_keeps() {
+    let rows = markdown::rows("1. one\n2. [ ] an open task\n3. [x] a done one", 40);
+    let word = Look::plain(Ink::Plain);
+
+    assert_eq!(
+        drawn(&rows),
+        ["1. one", "2. ☐ an open task", "3. ✓ a done one"],
+        "one row per item, the box and the tick two columns past the number"
+    );
+    assert_eq!(
+        said(&rows),
+        [
+            vec![
+                (String::from("1. "), Look::plain(Ink::Muted)),
+                (String::from("one"), word)
+            ],
+            vec![
+                (String::from("2. ☐ "), Look::plain(Ink::Dim)),
+                (String::from("an open task"), word)
+            ],
+            vec![
+                (String::from("3. ✓ "), Look::plain(Ink::Ok)),
+                (String::from("a done one"), word)
+            ],
+        ],
+        "a task's mark is drawn in one ink, the dim of an open box and the ok of a done one, so \
+         the number beside it takes that ink rather than the muted one its neighbours wear"
     );
 }
 

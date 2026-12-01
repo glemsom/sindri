@@ -915,7 +915,7 @@ impl Room {
         };
         self.marks.push(Mark {
             text: marker,
-            ink: Ink::Accent,
+            ink: Ink::Muted,
         });
         self.first = true;
     }
