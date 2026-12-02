@@ -734,7 +734,7 @@ fn text(rows: &[ScreenRow]) -> String {
 }
 
 #[test]
-fn a_headroom_row_reads_inactive_until_a_context_window_is_declared() {
+fn headroom_rows_are_active_with_an_assumed_or_named_window() {
     let mut settings = Settings::of(&Config {
         output_headroom: Some(4096),
         tool_result_headroom: Some(2048),
@@ -742,11 +742,11 @@ fn a_headroom_row_reads_inactive_until_a_context_window_is_declared() {
     });
     assert_eq!(
         settings.value(row(&settings, "output_headroom")),
-        "4,096 tokens · inactive"
+        "4,096 tokens"
     );
     assert_eq!(
         settings.value(row(&settings, "tool_result_headroom")),
-        "2,048 tokens · inactive"
+        "2,048 tokens"
     );
     assert_eq!(
         settings.value(row(&settings, "max_turns")),

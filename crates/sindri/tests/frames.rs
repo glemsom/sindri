@@ -590,3 +590,13 @@ fn settled_exchange_tally_and_its_counted_calls_at_narrow_and_medium_widths() {
         fixture::assert_frame("fold-open", width, 24);
     }
 }
+
+#[test]
+fn settings_context_120x40_explains_the_assumed_window_and_threshold() {
+    fixture::assert_frame("settings-context", 120, 40);
+}
+
+#[test]
+fn settings_context_editing_120x40_keeps_grouping_and_units() {
+    fixture::assert_frame("settings-context-editing", 120, 40);
+}
