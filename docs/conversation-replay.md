@@ -59,9 +59,9 @@ continuation features.
 
 ## Client-managed compaction
 
-With a validated `context_window`, requests reaching three quarters of the configured
-capacity attempt a separate ordinary, tool-free model summary request. Unknown capacity
-still replays faithfully. The summary asks for objectives, constraints, exact identifiers,
+Every run has a context window: 128,000 tokens unless the reader names another. Requests
+reaching three quarters of the window in force (96,000 for the default) attempt a separate
+ordinary, tool-free model summary request. The summary asks for objectives, constraints, exact identifiers,
 evidence, actual side effects versus plans, unresolved errors and next actions.
 Skill-delivery exchanges, standalone instruction snapshots, incomplete exchanges and the
 last two retained turns remain exact; current-run exchanges are never split. Older completed

@@ -352,15 +352,14 @@ fn a_context_window_of_nothing_is_refused_naming_the_key() {
 }
 
 #[test]
-fn an_unset_context_window_is_no_window_at_all() {
+fn an_unset_context_window_keeps_the_declaration_absent() {
     let home = config_home("");
 
     let config = resolved(home.path(), &[], Config::default()).expect("the config loads");
 
     assert_eq!(
         config.context_window, None,
-        "leaving the window unset is legal and is the default: no window, no percentage, \
-         and nothing guessed"
+        "the default belongs to the run, not the declaration"
     );
 }
 

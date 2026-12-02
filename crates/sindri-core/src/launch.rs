@@ -300,7 +300,7 @@ impl<R> Launch<R> {
             wire,
             route,
             config: config.clone(),
-            context_window: config.context_window,
+            context_window: Some(config.effective_context_window()),
             measured: Usage::default(),
             loaded: Loaded::default(),
             proof,
@@ -508,7 +508,7 @@ pub fn served(machine: &Machine<'_>, config: &Config) -> Option<Listing> {
 fn ask(config: &Config, endpoint: Endpoint, model: String, preamble: String) -> Ask {
     Ask::of(endpoint, model)
         .capacity(
-            config.context_window,
+            Some(config.effective_context_window()),
             config.output_headroom.unwrap_or(4096),
             config.tool_result_headroom.unwrap_or(4096),
         )
