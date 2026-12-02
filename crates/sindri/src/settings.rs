@@ -659,6 +659,9 @@ impl Settings {
                 return format!("{} {unit}", grouped(&(value / scale).to_string()));
             }
         }
+        if row.key.kind == FieldKind::Tokens && row.text.ends_with(['k', 'K', 'm', 'M']) {
+            return row.text.clone();
+        }
         let unit = match row.key.kind {
             FieldKind::Tokens => " tokens",
             FieldKind::DurationSeconds => " seconds",
@@ -689,7 +692,7 @@ impl Settings {
         let window_status = format!(
             "Window{assumed} {} · summarization at {}",
             grouped(&window.to_string()),
-            grouped(&(window / 4 * 3 + window % 4 * 3 / 4).to_string())
+            grouped(&(sindri_core::provider::summarization_threshold(window)).to_string())
         );
         let Some(capabilities) = config.context_capabilities() else {
             return Some(window_status);
@@ -1144,14 +1147,7 @@ impl Settings {
     }
 
     fn backspace(&mut self) -> bool {
-        if self.token_prefill {
-            self.token_prefill = false;
-            let row = self.standing();
-            row.text.clear();
-            row.touched = true;
-            self.refusal = None;
-            return true;
-        }
+        self.token_prefill = false;
         let masked = self.unmask();
         let erased = self.standing().text.pop().is_some() || masked;
         if erased {

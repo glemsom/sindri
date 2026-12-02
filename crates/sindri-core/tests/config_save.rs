@@ -890,3 +890,21 @@ fn a_key_the_table_does_not_hold_is_refused_even_when_the_visit_emptied_it() {
     );
     assert_eq!(read(&path), HAND_WRITTEN, "and nothing was written");
 }
+
+#[test]
+fn token_shorthand_in_a_real_config_file_loads_as_integer_counts() {
+    for (text, expected) in [
+        ("200k", 200_000),
+        ("1M", 1_000_000),
+        ("200,000", 200_000),
+        ("133.5k", 133_500),
+    ] {
+        let home = config_home(&format!(
+            "context_window = {text:?}\noutput_headroom = {text:?}\ntool_result_headroom = {text:?}\n"
+        ));
+        let config = Config::load_from(&file_in(&home)).unwrap();
+        assert_eq!(config.context_window, Some(expected));
+        assert_eq!(config.output_headroom, Some(expected));
+        assert_eq!(config.tool_result_headroom, Some(expected));
+    }
+}

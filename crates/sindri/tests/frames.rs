@@ -600,3 +600,8 @@ fn settings_context_120x40_explains_the_assumed_window_and_threshold() {
 fn settings_context_editing_120x40_keeps_grouping_and_units() {
     fixture::assert_frame("settings-context-editing", 120, 40);
 }
+
+#[test]
+fn settings_context_shorthand_120x40_is_drawn_verbatim_while_editing() {
+    fixture::assert_frame("settings-context-shorthand", 120, 40);
+}

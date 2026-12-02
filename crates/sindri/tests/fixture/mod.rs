@@ -244,7 +244,7 @@ fn named(name: &str, capabilities: Capabilities) -> View {
             view.open_settings(&in_force());
             view
         }
-        "settings-context" | "settings-context-editing" => {
+        "settings-context" | "settings-context-editing" | "settings-context-shorthand" => {
             let mut view = View::of(capabilities, Facts::default().asked(), Transcript::none());
             let mut config = in_force();
             config.context_window = None;
@@ -260,6 +260,12 @@ fn named(name: &str, capabilities: Capabilities) -> View {
             }
             if name == "settings-context-editing" {
                 view.key(Key::Enter);
+            }
+            if name == "settings-context-shorthand" {
+                view.key(Key::Enter);
+                for glyph in "133.5k".chars() {
+                    view.key(Key::Char(glyph));
+                }
             }
             view
         }
