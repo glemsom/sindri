@@ -1,6 +1,4 @@
-//! One paint of a view at a size, and one screen read off the bytes a launch drew at a size, read
-//! the way a test asks: the cells, the palette, the words, the caret. `dead_code` is allowed because
-//! every test binary compiles this harness and each one reads a different part of it.
+//! `dead_code` is allowed: every test binary compiles this harness and each reads a different part.
 #![allow(dead_code)]
 
 use std::path::PathBuf;
@@ -288,9 +286,8 @@ fn drawn_query(cells: &Buffer, body: Rect) -> Option<(u16, u16)> {
     None
 }
 
-/// The glyph one cell is written as: the skip a picture hides behind, its placeholder and the escape
-/// sequence a protocol is written in are all the blank of the band they sit on, because a picture is
-/// not glyphs and its rows are what a frame shows.
+/// The blank a picture's cell is written as: a skip, a placeholder and an escape sequence are
+/// all the band's blank, because a picture is not glyphs.
 fn glyph(cell: &Cell, x: u16, y: u16) -> char {
     let symbol = cell.symbol();
     if cell.skip || symbol.contains(PLACEHOLDER) || symbol.contains('\u{1b}') {

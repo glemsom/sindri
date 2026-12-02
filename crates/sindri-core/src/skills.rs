@@ -253,8 +253,7 @@ pub struct Listing {
 
 type ByName = BTreeMap<String, Skill>;
 
-/// `include_str!` bakes the text in, so deleting the directory afterwards changes
-/// nothing about the skills this build offers; the directory is where it is edited,
+/// `include_str!` bakes the text in: the directory is where a builtin skill is edited,
 /// never where it is read.
 const BUILTIN_SKILLS: &[&str] = &[
     include_str!("../skills/web-access/SKILL.md"),
@@ -315,9 +314,8 @@ fn sources(
     sources
 }
 
-/// The nearest directory holding a `.git`, which is a file in a worktree and a directory
-/// in a clone; a workspace in no repository is its own root, since walking further would
-/// hand a project whatever it sits inside. The preamble reads `AGENTS.md` here too.
+/// The nearest directory holding a `.git`, which is a file in a worktree; a workspace in no
+/// repository is its own root.
 pub(crate) fn repository_root(workspace: &Path) -> PathBuf {
     let mut cursor = Some(workspace);
     while let Some(directory) = cursor {
@@ -416,9 +414,6 @@ fn child_skill(child: &Path, scope: Scope, catalog: &mut Catalog) -> Option<Skil
     }
 }
 
-/// The frontmatter a `SKILL.md` must carry. A file that names neither flag leaves both doors
-/// open, while a flag written as a string — `"yes"`, `"true"` — is a diagnostic naming the
-/// line, never a value read as absent.
 #[derive(Deserialize)]
 struct Frontmatter {
     name: String,

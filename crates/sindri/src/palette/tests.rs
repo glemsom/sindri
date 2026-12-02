@@ -598,8 +598,6 @@ fn a_colour_is_spelled_in_the_channels_a_pixel_is_drawn_in_and_a_slots_colour_in
     }
 }
 
-/// Every ink a palette spells but the mark, which is no colour of its own: the reader's own
-/// reverse video.
 fn spelled_inks(palette: &Palette) -> Vec<Ink> {
     let inks: Vec<Ink> = Ink::ALL
         .into_iter()

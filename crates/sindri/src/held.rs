@@ -7,9 +7,8 @@ use ratatui::layout::Rect;
 
 use crate::graphics::{CellSize, Footprint};
 
-/// The first identity a picture is held under, and the one past the last: an identity is the
-/// terminal's own name for an image, so one launch numbers its pictures from the same place and
-/// stops before the range a terminal keeps for itself.
+/// An identity is the terminal's own name for an image: one launch numbers its pictures from
+/// `FIRST` and stops at `MOST`, before the range a terminal keeps for itself.
 const FIRST: u32 = 1024;
 const MOST: u32 = 0x8000_0000;
 
@@ -18,16 +17,13 @@ const MOST: u32 = 0x8000_0000;
 const PLACEMENT: u32 = 1;
 const DEPTH: i64 = i32::MIN as i64 / 2 - 2;
 
-/// The most a chunk of a picture carries, and the one chunk no more follows: the protocol's bound is
-/// on the encoded command, and four characters of base64 carry three bytes of a picture.
+/// The protocol bounds the encoded command, and four base64 characters carry three bytes: `RAW`
+/// is the bytes one chunk carries.
 const CHUNK: usize = 4096;
 pub(crate) const RAW: usize = CHUNK / 4 * 3;
 
 static NEXT: AtomicU32 = AtomicU32::new(FIRST);
 
-/// What a picture is made from, as far as the terminal can tell two of them apart: any value that
-/// says when it is the same is one, so a client holds its picture by the facts its pixels are drawn
-/// from.
 pub trait Material: Any {
     fn same(&self, other: &dyn Material) -> bool;
 }
@@ -40,8 +36,6 @@ impl<T: Any + PartialEq> Material for T {
     }
 }
 
-/// A picture the terminal keeps: what it was made from, the cells it takes, and the cell it was
-/// drawn at. Two of them are one picture to the terminal when all three are the same.
 #[derive(Clone)]
 pub struct Kept {
     material: Rc<dyn Material>,
@@ -94,8 +88,6 @@ struct Place {
     now: Option<Stood>,
 }
 
-/// How the terminal is told of a picture: by the holder, as the pixels it sends until they are sent,
-/// or by the client itself, where the frame's own cells speak for it and the holder only keeps it.
 #[derive(Clone)]
 enum Speech {
     Sent {
@@ -120,9 +112,6 @@ pub struct Held {
 }
 
 impl Held {
-    /// Holds the picture at the size it is drawn for, sending its pixels only where the terminal
-    /// holds none for it: a picture the terminal already keeps is no image made again. `make` is
-    /// handed the identity it is held under, and answers what the terminal is told of it.
     pub fn hold(&mut self, kept: &Kept, make: impl FnOnce(u32) -> Option<Told>) {
         if self.places.iter().any(|place| place.kept.same(kept)) {
             return;
@@ -147,9 +136,6 @@ impl Held {
         });
     }
 
-    /// Stands the picture on the cells the frame gives it, showing the window of its pixels they
-    /// are read through, or the whole of it: answers the identity it stands under, which a client
-    /// that tells the terminal of its picture itself names in the frame's own cells.
     pub fn place(
         &mut self,
         kept: &Kept,
@@ -164,9 +150,8 @@ impl Held {
         Some(place.id)
     }
 
-    /// The bytes that bring the terminal up to date for one pass, in the order it must apply
-    /// them: a picture the frame no longer stands given back first, then a transmission or a bare
-    /// placement for each picture in the frame's own order.
+    /// The bytes for one pass, in the order the terminal must apply them: a picture the frame no
+    /// longer stands is given back before any transmission or placement.
     pub fn pass(&mut self) -> Vec<u8> {
         let mut sent = Vec::new();
         for place in &self.places {
@@ -224,8 +209,7 @@ impl Held {
     }
 }
 
-/// The bytes that give every picture any terminal holds back, for a way out with no account of
-/// them to ask: no placement is left standing and no image is left stored.
+/// `d=A` frees every placement and every stored image at once, and `q=2` leaves no reply.
 pub fn give_back() -> Vec<u8> {
     b"\x1b_Ga=d,d=A,q=2\x1b\\".to_vec()
 }
@@ -236,9 +220,8 @@ fn identity() -> u32 {
     id
 }
 
-/// The head a picture is sent and put under: its identity, the frame's placement and depth, the
-/// cells it takes, and the window of its pixels they show. `C=1` keeps a tall placement from
-/// scrolling, and `q=2` leaves no reply to read as the reader's next keystroke.
+/// `C=1` keeps a tall placement from scrolling, and `q=2` leaves no reply to be read as the
+/// reader's next keystroke.
 fn head(action: &str, id: u32, cells: Rect, window: image::math::Rect, depth: i64) -> String {
     format!(
         "a={action},i={id},p={PLACEMENT},q=2,z={depth},C=1,c={},r={},x={},y={},w={},h={}",
@@ -246,8 +229,6 @@ fn head(action: &str, id: u32, cells: Rect, window: image::math::Rect, depth: i6
     )
 }
 
-/// One picture sent as the image a terminal keeps: its pixels as a PNG, in the chunks the protocol
-/// allows, under its identity and at the cells it stands on.
 fn upload(
     id: u32,
     cells: Rect,
@@ -262,8 +243,6 @@ fn upload(
     sent
 }
 
-/// The image the terminal already holds, put on the cells it stands on now: no byte of it is sent
-/// again, and the placement it is put under is the one it was held by.
 fn placed(id: u32, cells: Rect, window: image::math::Rect, depth: i64) -> Vec<u8> {
     let mut sent = format!("\x1b7\x1b[{};{}H", cells.y + 1, cells.x + 1).into_bytes();
     sent.extend_from_slice(
@@ -273,15 +252,12 @@ fn placed(id: u32, cells: Rect, window: image::math::Rect, depth: i64) -> Vec<u8
     sent
 }
 
-/// The bytes that give a picture back by the identity it was held under, and free the image the
-/// terminal stores for it, because a picture the frame no longer stands is never put back under
-/// that identity.
+/// `d=I` gives a picture back by its identity and frees the image the terminal stores for it.
 fn given(id: u32) -> Vec<u8> {
     format!("\x1b_Ga=d,d=I,i={id},q=2\x1b\\").into_bytes()
 }
 
-/// The pixels as a PNG in base64: the encoder writes into a buffer in memory, and a picture a
-/// frame holds is inside the format's bounds, so no step here can fail.
+/// Writing to an in-memory buffer cannot fail, and a picture a frame holds is inside PNG's bounds.
 fn encoded(pixels: &image::RgbaImage) -> String {
     let mut png = Vec::new();
     image::DynamicImage::ImageRgba8(pixels.clone())
@@ -290,8 +266,7 @@ fn encoded(pixels: &image::RgbaImage) -> String {
     base64::engine::general_purpose::STANDARD.encode(png)
 }
 
-/// One image, in the chunks the protocol allows: the first chunk carries the head, and each chunk
-/// after it says only whether another follows.
+/// The first chunk carries the head; each chunk after it says only whether another follows.
 fn transmit(sent: &mut Vec<u8>, head: &str, encoded: &str) {
     for (index, chunk) in encoded.as_bytes().chunks(CHUNK).enumerate() {
         let more = usize::from((index + 1) * CHUNK < encoded.len());

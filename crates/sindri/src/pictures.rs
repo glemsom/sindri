@@ -9,12 +9,9 @@ use crate::held::{Held, Kept, RAW, Told};
 use crate::pen;
 use crate::picture::Picture;
 
-/// The glyph a terminal reads a picture out of, one cell of it at a time.
+/// Kitty's placeholder glyph: the terminal reads one cell of a picture out of each.
 pub const PLACEHOLDER: char = '\u{10EEEE}';
 
-/// The pictures the frame draws in the terminal's own cells, and the holder that keeps what the
-/// terminal holds of them: a picture is sent under an identity once, and every frame after it is the
-/// cells it stands on and no byte at all.
 #[derive(Clone, Default)]
 pub struct Pictures {
     cell: Option<CellSize>,
@@ -37,8 +34,6 @@ impl Pictures {
         self.cell
     }
 
-    /// The same client at another cell size, keeping what it holds: a picture drawn at another cell
-    /// is another picture, sent under an identity of its own and made from its pixels again.
     pub fn celled(mut self, cell: CellSize) -> Pictures {
         if self.draws() {
             self.cell = Some(cell);
@@ -54,8 +49,6 @@ impl Pictures {
         self.held.rastered()
     }
 
-    /// Draws the picture over the cells of `shown`: every cell of it is a placeholder the terminal
-    /// reads the image out of, and the image itself travels the first time the frame stands it.
     pub fn place(&mut self, picture: &Picture, cell: CellSize, shown: Rect, buffer: &mut Buffer) {
         if self.cell.is_none() {
             return;
@@ -79,8 +72,6 @@ impl Pictures {
         spell(id, cells, shown, &told, buffer);
     }
 
-    /// The frame's pass: the holder drops every picture no row of this frame stood, and answers no
-    /// byte, because a picture the frame speaks in its own cells is told where it is drawn.
     pub fn pass(&mut self) {
         self.held.pass();
     }
@@ -96,9 +87,8 @@ impl std::fmt::Debug for Pictures {
     }
 }
 
-/// The picture spelled in the terminal's own placeholders: the first cell of every row carries that
-/// row's glyphs and the moves that put them where they stand, and the transmission of the image
-/// rides on the first row the first time the frame stands the picture.
+/// Only the first cell of a row carries its glyphs and the moves that put them where they stand;
+/// the transmission rides on the first row, the first time the frame stands the picture.
 fn spell(id: u32, cells: Footprint, shown: Rect, sent: &str, buffer: &mut Buffer) {
     let [extra, red, green, blue] = id.to_be_bytes();
     let ink = format!("\x1b[38;2;{red};{green};{blue}m");
@@ -130,8 +120,8 @@ fn spell(id: u32, cells: Footprint, shown: Rect, sent: &str, buffer: &mut Buffer
     }
 }
 
-/// The picture sent as the image the terminal keeps under its identity for the placeholders to
-/// read: its pixels as they are, in the chunks the protocol allows.
+/// `U=1` keeps the image for the placeholders to read; `f=32,t=d` sends the pixels as raw RGBA,
+/// chunked to the protocol's bound.
 fn sent(id: u32, pixels: &image::RgbaImage) -> String {
     let head = format!(
         "i={id},a=T,U=1,f=32,t=d,s={},v={}",
@@ -152,8 +142,7 @@ fn sent(id: u32, pixels: &image::RgbaImage) -> String {
     sent
 }
 
-/// The mark a placeholder carries the row and the column of its cell in, and the one it names the
-/// image by: a cell past the table's end is read as the first.
+/// An index past the table's end is read as its first mark.
 fn mark(index: u16) -> char {
     MARKS.chars().nth(usize::from(index)).unwrap_or('\u{305}')
 }

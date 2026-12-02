@@ -11,16 +11,15 @@ pub const EXIT_CODE: u8 = 3;
 
 const PROBE: &str = "true";
 
-/// The checks `scripts/sandbox-probe.sh` distinguishes, in its order, and after them the network
-/// one a boundary that isolates adds, so a person reading either one reads the same names.
+/// The checks `scripts/sandbox-probe.sh` distinguishes, in its order, then the network one an
+/// isolating boundary adds: both lists must name them alike.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Check {
     Installed,
     Runs,
     /// Unprivileged user namespaces, which some kernels forbid and no retry can supply.
     Namespaces,
-    /// The network namespace, which a machine can refuse on its own: it makes a sandbox and
-    /// still hands commands the machine's network.
+    /// The network namespace, which a machine can refuse while still making a sandbox.
     Network,
 }
 
@@ -176,8 +175,6 @@ pub fn prove_with(bwrap: &Path, boundary: &Boundary, session_temp: &Path) -> Res
     Ok(Proof { checks })
 }
 
-/// No stdin, because a check has nothing to type at it, and both streams piped, because a
-/// refusal's words are the card's.
 fn ask(program: &Path, args: &[String]) -> std::io::Result<Output> {
     Command::new(program)
         .args(args)

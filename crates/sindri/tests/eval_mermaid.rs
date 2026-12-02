@@ -1,6 +1,5 @@
-//! Every fence in the corpus is drawn here and measured, and held to that and not to a
-//! golden: the renderer measures each label against the machine's fonts and offers no way to
-//! supply one, so a golden of it would be a golden of the box that blessed it.
+//! Every fence is drawn and measured, never snapshotted: the renderer measures each label
+//! against the machine's fonts and offers no way to supply one.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};

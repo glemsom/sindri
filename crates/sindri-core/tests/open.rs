@@ -1,6 +1,5 @@
-//! Proves the `open` tool decides inside the call: what may be handed to the host's browser, what
-//! is refused, and that every refusal names the allowlist. A symlink to `/` is why every path is
-//! judged twice — as written and as it resolves — since the string alone sits in the set.
+//! A symlink to `/` is why every path is judged twice, as written and as it resolves: the string
+//! alone sits in the set.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};

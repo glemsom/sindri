@@ -24,8 +24,7 @@ pub struct Facts {
     splash: bool,
 }
 
-/// Whether the terminal reports this window as the one being read: a terminal that never reports is
-/// being read.
+/// Whether the terminal reports this window as the one being read; one that never reports is read.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Focus {
     #[default]

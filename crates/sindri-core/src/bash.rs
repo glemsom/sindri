@@ -121,8 +121,8 @@ pub fn invocation(
     let temp = session_temp.display().to_string();
     let mut args: Vec<String> = Vec::new();
 
-    // `--die-with-parent` is what lets a timeout kill the whole sandbox, and `--new-session`
-    // is what keeps it off the terminal.
+    // `--die-with-parent` lets a timeout kill the whole sandbox; `--new-session` keeps it off
+    // the terminal.
     args.push(String::from("--unshare-all"));
     if boundary.network() == Network::Shared {
         args.push(String::from("--share-net"));
@@ -144,8 +144,7 @@ pub fn invocation(
         ]);
     }
 
-    // The session temp is mapped and never created here: `session` makes it, adopts it and
-    // clears it away.
+    // The session temp is mapped, never created here: `session` makes it and clears it away.
     args.extend([
         String::from("--bind"),
         temp.clone(),
@@ -208,8 +207,8 @@ pub fn run_with_handoff(
     }
     let program = invocation.program().to_owned();
 
-    // No stdin: a command that reads one would hang the run. It leads a process group of its
-    // own, so one kill takes everything it started.
+    // No stdin: a command that reads one would hang the run. A process group of its own means
+    // one kill takes everything it started.
     let parent = std::process::id();
     let mut command = Command::new(&program);
     unsafe {
@@ -270,7 +269,7 @@ pub fn run_with_handoff(
                         break;
                     }
                 }
-                // Adoption after each reap exposes the next generation, regardless of thread ownership.
+                // A reap exposes the next generation to `/proc/thread-self/children` on this thread.
                 supervise_cleanup(199);
                 if status & 127 != 0 {
                     let terminating = status & 127;
@@ -373,7 +372,7 @@ fn stop(child: &mut Child) {
     }
 }
 
-// After fork only stack storage and async-signal-safe syscalls may be used.
+// In the forked child: stack storage and async-signal-safe syscalls only.
 unsafe fn supervise_cleanup(fd: i32) {
     unsafe {
         loop {

@@ -79,8 +79,7 @@ fn a_cancel_and_a_window_change_behind_one_readiness_are_read_apart() {
     );
 }
 
-/// `SIG_IGN` as `signal()` names it: the report is the reader's to ignore, and a launch that found it
-/// ignored has to leave it that way.
+/// `SIG_IGN` as `signal()` names it: a launch that found the report ignored leaves it that way.
 const SIG_IGN: usize = 1;
 
 fn sent_window_change() {

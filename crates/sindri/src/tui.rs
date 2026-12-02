@@ -43,8 +43,8 @@ pub fn run(cli: &Cli, first_run: sindri_core::first_run::FirstRun) -> ExitCode {
     if let Some(reason) = missing_terminal() {
         return crate::refuse(&reason, USAGE);
     }
-    // Opened before the screen is taken: a `SIGINT` that arrives between raw mode and the loop
-    // has to be a cancellation, not a process dying with the terminal left raw and the screen up.
+    // Opened before the screen is taken: a `SIGINT` between raw mode and the loop must be a
+    // cancellation, not a process dying with the terminal left raw and the screen up.
     let wake = match Wake::installed() {
         Ok(wake) => wake,
         Err(error) => {
@@ -60,9 +60,7 @@ pub fn run(cli: &Cli, first_run: sindri_core::first_run::FirstRun) -> ExitCode {
             return crate::refuse(&format!("the terminal could not be taken: {error}"), SETUP);
         }
     };
-    // The same directory `FirstRun::open` gives a run, read the same way, so a path a reader
-    // picks is one the run's own commands can read. Read before the screen is taken, so a
-    // refusal is a line on the reader's own shell.
+    // Read before the screen is taken, so a refusal is a line on the reader's own shell.
     let workspace = match std::env::current_dir() {
         Ok(workspace) => workspace,
         Err(error) => {
@@ -73,8 +71,8 @@ pub fn run(cli: &Cli, first_run: sindri_core::first_run::FirstRun) -> ExitCode {
         }
     };
     let boot = sindri::ledger::Boot::of(config, cli.enforcement(), &workspace);
-    // Asked once, before the screen is taken: the terminal that takes the window's sequences is the
-    // one asked to report its focus, and one nobody can vouch for is asked nothing at all.
+    // Asked before the screen is taken: the terminal that takes the window's sequences must be the
+    // one asked to report its focus.
     let windowed = window::speaks(
         Process.var("TERM").as_deref(),
         Process.var("TERM_PROGRAM").as_deref(),
@@ -97,8 +95,7 @@ pub fn run(cli: &Cli, first_run: sindri_core::first_run::FirstRun) -> ExitCode {
         Transcript::none(),
     )
     .recalling(Recall::load(&Process));
-    // One telling for the whole launch, so the pace a status is told at is the launch's: the
-    // screen it writes on is a second handle on the descriptor a frame is drawn on.
+    // A second handle on the descriptor a frame is drawn on, so one telling paces the whole launch.
     let telling = match terminal.screen.try_clone() {
         Ok(screen) => Window::new(screen, config.tells_status(), &workspace, windowed),
         Err(error) => {
@@ -129,8 +126,8 @@ pub fn run(cli: &Cli, first_run: sindri_core::first_run::FirstRun) -> ExitCode {
     let keys = live.keys(&typed);
     let launch = live.ending();
     drop(live);
-    // Given back before a word is said about the ending: a refusal is a line for the shell, and
-    // not a smear over a frame.
+    // Given back before a word is said about the ending: a refusal is a line for the shell, not a
+    // smear over a frame.
     drop(screen);
     if let Some(mut ending) = launch {
         ending.close();
@@ -233,8 +230,6 @@ impl<'a> Loop<'a> {
         let mut decoder = Decoder::new();
         let mut read = [0u8; 4096];
         let mut interrupted = false;
-        // Owned, not borrowed from the loop: the reader the poll waits on is held across the
-        // answer that borrows the loop mutably.
         let wake = Arc::clone(&self.wake);
 
         decoder.push(typed);
@@ -250,9 +245,8 @@ impl<'a> Loop<'a> {
                 PollFd::new(&self.terminal.keys, PollFlags::IN),
                 PollFd::new(&waiting, PollFlags::IN),
             ];
-            // A run in flight is the only clock this loop has: its marker steps once per 80 ms, so
-            // that is how long the wait times out while one is live, and no timer runs while none
-            // is — a window change's byte ends the wait either way.
+            // A run in flight is the only clock here: the wait times out at the marker's own step,
+            // and no timer runs while none is live.
             let step = self
                 .running
                 .is_some()
@@ -277,9 +271,8 @@ impl<'a> Loop<'a> {
                 self.view.handed(facts);
             }
 
-            // Drained before the causes are read and not after: a cause can be raised while the loop
-            // is painting, and a cancel whose byte this drain took away would otherwise wait for a
-            // key that is never coming.
+            // Drained before the causes are read: a cancel raised while the loop was painting would
+            // otherwise wait for a key that is never coming.
             wake.drain();
             let causes = wake.causes();
 
@@ -297,8 +290,7 @@ impl<'a> Loop<'a> {
                 }
             }
 
-            // Given back only with nothing left to stop: leaving while a run is live is a screen
-            // over a run that is not coming back.
+            // Leaving while a run is live is a screen over a run that is not coming back.
             if interrupted && self.running.is_none() {
                 return Ok(Ending::Cancelled);
             }
@@ -324,8 +316,7 @@ impl<'a> Loop<'a> {
 
     fn answer(&mut self, event: Event) -> io::Result<Option<Ending>> {
         let outcome = match event {
-            // A paste is one edit and never a key, so nothing inside one can send: the composer
-            // is handed the whole text with its line breaks in it.
+            // A paste is one edit and never a key: nothing inside one can send.
             Event::Paste(text) => {
                 self.view.paste(&text);
                 self.paint()?;
@@ -346,8 +337,7 @@ impl<'a> Loop<'a> {
                 self.paint()?;
                 Ok(None)
             }
-            // The flag an outside `SIGINT` sets too: the keyboard and the signal are one path,
-            // and the run cannot tell them apart.
+            // The flag an outside `SIGINT` sets too: the run cannot tell the keyboard from the signal.
             Outcome::Cancel => {
                 if let Some(flight) = &self.running {
                     flight.cancel();
@@ -385,9 +375,8 @@ impl<'a> Loop<'a> {
                 self.paint()?;
                 Ok(None)
             }
-            // Written through the settings card's own save — atomic, 0600, patching only the `model`
-            // key — and the config resolved again. A file that will not take it refuses
-            // the launch: a name silently not written is a silence this front end must not keep.
+            // Persisted through the settings card's save — atomic, 0600, patching only the `model`
+            // key — and the config resolved again; a file that will not take it refuses the launch.
             Outcome::Model(name) => {
                 let mut touched = Touched::new();
                 touched.set(MODEL, name);

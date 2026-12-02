@@ -17,12 +17,11 @@ fn made(picture: &Kept) -> image::RgbaImage {
     )
 }
 
-/// The bytes as the sequence a terminal reads them as: every byte of the format is ASCII.
+/// Every byte of the format is ASCII, so the sequence is printable.
 fn written(bytes: &[u8]) -> String {
     String::from_utf8(bytes.to_vec()).expect("a sequence is printable")
 }
 
-/// One pass of a frame that stands these pictures on these cells.
 fn stood(held: &mut Held, frame: &[(Kept, Rect)]) -> Vec<u8> {
     for (picture, cells) in frame {
         held.hold(picture, |_| Some(Told::Pixels(made(picture))));

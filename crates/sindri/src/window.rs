@@ -9,9 +9,8 @@ use sindri::link;
 
 use crate::osc;
 
-/// Whether a terminal takes the sequences a window is written with: the ones that name themselves,
-/// and none that do not, because a title a terminal mangles is worse than the shell's own. A VTE
-/// names only its version, and no version is known to have learned the mark.
+/// Only terminals that name themselves take these sequences; a VTE names its version alone, and no
+/// version of it is known to have learned the mark.
 pub fn speaks(term: Option<&str>, program: Option<&str>) -> bool {
     link::named(term, program, link::HYPERLINKS)
 }
@@ -41,8 +40,8 @@ impl<W: Write> Window<W> {
         }
     }
 
-    /// A `status` key turned off mid-launch stops the telling at the next report — and gives up the
-    /// mark it had already set, because a telling that has gone quiet can never say the stop.
+    /// Turning the telling off gives up the mark already set: a telling that has gone quiet cannot
+    /// say the stop.
     pub fn switch(&mut self, on: bool) -> io::Result<()> {
         self.on = on;
         let Some(window) = self.window.as_mut() else {
@@ -83,8 +82,7 @@ impl<W: Write> Window<W> {
         }
     }
 
-    /// Flushed, because a terminal waiting for the rest of a sequence reads the frame as a
-    /// smear.
+    /// Flushed: a terminal waiting for the rest of a sequence reads the frame as a smear.
     fn write(&mut self, report: &Status) -> io::Result<()> {
         self.stream.write_all(&osc::status(report))?;
         let window = self.window_sequences(report);

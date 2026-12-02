@@ -8,8 +8,7 @@ use serde_json::Value;
 use crate::policy::Boundary;
 use crate::turn::Exit;
 
-/// `file:` is absent on purpose: it would hand the host's browser a local path no
-/// judgement ever looked at.
+/// No `file:`: it would hand the host's browser a local path no judgement ever looked at.
 pub const SCHEMES: [&str; 2] = ["http", "https"];
 
 pub const AUTHORITY: &str = "localhost";

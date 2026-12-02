@@ -174,8 +174,8 @@ fn write_line(line: &str) -> io::Result<()> {
     stdout.flush()
 }
 
-/// Only where stderr is a terminal: a sequence written into a file or a pipe is bytes a
-/// script did not ask for.
+/// Only where stderr is a terminal: a sequence written into a file or a pipe is bytes a script did
+/// not ask for.
 fn tells(config: &Config) -> bool {
     config.tells_status() && io::stderr().is_terminal()
 }

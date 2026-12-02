@@ -160,9 +160,8 @@ struct Pty {
 }
 
 impl Pty {
-    /// A fresh pseudo-terminal, nobody's controlling terminal, told its size: crossterm opens `/dev/tty`, and
-    /// where there is none — a CI runner — it falls back to the descriptor, which reports the nought by nought
-    /// a fresh pty holds, so a caret assertion would pass only on a developer's machine.
+    /// A fresh pty, nobody's controlling terminal, told its size: a caret read through the nought
+    /// by nought a fresh pty reports would pass only on a developer's machine.
     fn open() -> Pty {
         let master = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY).expect("a pseudoterminal");
         grantpt(&master).expect("the slave is granted");
@@ -294,8 +293,8 @@ impl Session {
     }
 
     fn spawn(command: &mut Command) -> Session {
-        // A child sharing this session would ask a controlling terminal for a size and paint a
-        // frame the pty never heard of.
+        // Its own session, or the child asks a controlling terminal for a size and paints a frame
+        // the pty never heard of.
         unsafe {
             command.pre_exec(|| {
                 rustix::process::setsid().map_err(std::io::Error::from)?;
@@ -352,9 +351,8 @@ fn titles(stream: &str) -> Vec<&str> {
         .collect()
 }
 
-/// Types `prompt` into the frame and sends it: the caret is read where the band's two-column gutter
-/// puts it, so the bytes have reached the composer before the carriage return does — one arriving with
-/// more of its burst is a paste's line break and sends nothing.
+/// Types `prompt` into the frame and sends it once the caret has reached the composer: a line
+/// break arriving with more of its burst is a paste's, and sends nothing.
 fn send_prompt(pty: &mut Pty, drawn: &Drawn, prompt: &str) {
     let column =
         u16::try_from(prompt.chars().count() + 2).expect("a prompt narrower than the frame");
@@ -504,7 +502,7 @@ fn a_batch_run_tells_the_terminal_it_is_on_how_the_run_is_going() {
 
 #[test]
 fn a_status_is_written_unqueried_and_a_terminal_that_answers_nothing_still_reads_it() {
-    // No detection query, ever: a pseudo-terminal's slave never answers on its own, so a launch that waited
+    // No detection query, ever: a pty's slave never answers on its own, so a launch that waited
     // for a yes would hang.
     let ground = Ground::new();
     let wire = Wire::answering();

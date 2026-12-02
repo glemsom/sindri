@@ -41,8 +41,7 @@ impl Ink {
         Ink::ALL.into_iter().find(|ink| ink.name() == name)
     }
 
-    /// The style one cell of this ink is drawn in. It names a foreground and a modifier and
-    /// never a background, so an ink painted onto a band keeps the surface under it.
+    /// Names no background, so a cell drawn in this ink keeps the band under it.
     pub fn style(self, palette: &Palette) -> Style {
         let (foreground, modifier) = palette.ink(self);
         Style::default().fg(foreground).add_modifier(modifier)

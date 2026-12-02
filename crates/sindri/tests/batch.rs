@@ -296,9 +296,8 @@ fn sandbox_refusal() -> Option<&'static str> {
         .as_deref()
 }
 
-/// The checks `scripts/sandbox-probe.sh` makes, in its order, keeping the network in the argv as boot's own
-/// invocation does: a runner that refuses a network namespace alone is not a machine that refuses the sandbox
-/// a run would be made in.
+/// The checks `scripts/sandbox-probe.sh` makes, in its order, with the network in the argv as
+/// boot's own invocation has it.
 fn probe() -> Option<String> {
     let version = match Command::new(BWRAP).arg("--version").output() {
         Ok(version) => version,
@@ -346,8 +345,8 @@ fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
-/// The words a script pipes in, written to a child that may have refused them already: both callers
-/// feed a launch that quits before it reads, so a closed pipe is the refusal and not a failure.
+/// The words a script pipes in, to a child that may have refused them already: a closed pipe is
+/// the refusal, not a failure.
 fn pipe_words(child: &mut Child, words: &[u8]) {
     let mut taken = child.stdin.take().expect("a piped stdin");
     if let Err(error) = taken.write_all(words) {

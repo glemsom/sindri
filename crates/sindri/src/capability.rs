@@ -205,8 +205,8 @@ impl Capabilities {
     }
 }
 
-/// The cell size a terminal's answer carries, beside the bytes that were not that answer — a key
-/// typed while the launch waited is a key, not a reply.
+/// The cell size a terminal's answer carries, and the bytes that were not that answer: a key typed
+/// while the launch waited is a key, not a reply.
 fn cell_reply(bytes: &[u8]) -> (Option<CellSize>, Vec<u8>) {
     let mut cell = None;
     let mut typed = Vec::with_capacity(bytes.len());

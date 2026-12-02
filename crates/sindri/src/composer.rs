@@ -23,8 +23,8 @@ pub enum State {
     Running,
 }
 
-/// A key decoded from the bytes a terminal sends, so `Ctrl-J` and `Shift+Enter` are one key
-/// here, and a glyph is one press however many bytes it took.
+/// A key decoded from the wire: `Ctrl-J` and `Shift+Enter` are one key here, and a glyph is one
+/// press however many bytes it took.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
     Char(char),
@@ -277,9 +277,8 @@ impl Composer {
             .is_none_or(char::is_whitespace)
     }
 
-    /// A pasted prompt in one edit: a terminal puts `\r\n` or a bare `\r` on the wire for the
-    /// break a clipboard calls `\n`, so both become the `\n` the draft is measured in — and
-    /// neither of them is the `Enter` that sends.
+    /// A terminal puts `\r\n` or a bare `\r` on the wire for a clipboard's `\n`: both become the
+    /// `\n` the draft is measured in, and neither is the `Enter` that sends.
     pub fn paste(&mut self, text: &str) {
         let kept = text.replace("\r\n", "\n").replace('\r', "\n");
         self.insert(&kept);
@@ -309,8 +308,7 @@ impl Composer {
             Key::Down => Composer::edited(self.down()),
             Key::Home => Composer::edited(self.home()),
             Key::End => Composer::edited(self.end()),
-            // The mark's three keys and the transcript's three are the frame's: a draft has no mark
-            // to change and no rows to move.
+            // The frame's own keys: a draft has no mark to change and no rows to move.
             Key::ShiftUp
             | Key::ShiftDown
             | Key::ShiftLeft
@@ -322,8 +320,8 @@ impl Composer {
             | Key::Forward => Outcome::Unchanged,
             Key::Quit => Outcome::Quit,
             Key::Cancel => self.cancel(),
-            // `Ctrl-X` is the queue's, `Ctrl-U` the transcript's, and `Tab` and `Shift+Tab` the
-            // settings screen's: the frame answers them before the draft ever sees them.
+            // `Ctrl-X` is the queue's, `Ctrl-U` the transcript's, `Tab` the settings': the frame
+            // answers them first.
             Key::Drop | Key::Escape | Key::Clear | Key::Tab | Key::BackTab => Outcome::Unchanged,
         }
     }
@@ -366,7 +364,6 @@ impl Composer {
         self.follow();
     }
 
-    /// A draft recalled where its caret stood last: the whole text in, the caret set among it.
     pub fn restored(&mut self, text: &str, caret: usize) {
         self.rewrite(text);
         self.cursor = caret.min(self.text.len());

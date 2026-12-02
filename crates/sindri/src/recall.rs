@@ -1,6 +1,5 @@
 use sindri_core::recall::Recall;
 
-/// The draft a walk hands back: its words, and the place the caret stands among them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Draft {
     pub text: String,
@@ -16,9 +15,8 @@ impl Draft {
     }
 }
 
-/// The recall a reader is walking, and the draft that walk interrupted. The position is counted
-/// from the newest prompt, so an edit to a recalled prompt changes neither it nor the held draft,
-/// and the next `Up` takes the prompt before the one on screen.
+/// The recall a reader is walking, and the draft that walk interrupted. The position counts from
+/// the newest prompt, so an edit to a recalled prompt changes neither it nor the held draft.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Walk {
     recall: Recall,
@@ -67,7 +65,6 @@ impl Walk {
         }
     }
 
-    /// Keeps a prompt as it is sent, and ends the walk with it.
     pub fn sent(&mut self, prompt: &str) {
         self.recall.send(prompt);
         self.end();

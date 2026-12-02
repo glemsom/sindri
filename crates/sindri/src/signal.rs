@@ -1,6 +1,6 @@
-//! A terminal in raw mode sends `^C` as the byte `0x03` and no signal at all, so a key and a
-//! `kill -INT` land on one cause, and a window manager's report on a second. A handler sets its cause
-//! and writes one byte, and nothing else: allocating, locking or reading a table there is undefined.
+//! A terminal in raw mode sends `^C` as the byte `0x03` and no signal, so a key and a `kill -INT`
+//! land on one cause, a window manager's report on a second. A handler sets its cause and writes
+//! one byte, nothing else: allocating, locking or reading a table there is undefined.
 
 use std::io;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
@@ -11,18 +11,18 @@ use rustix::io::write as tell_fd;
 
 const SIGINT: i32 = 2;
 
-/// The window manager's report of a new size: `28` on the x86_64 Linux this builds for, and
-/// `rustix`'s own name for it is behind a feature this binary does not enable.
+/// The window manager's report of a new size: `28` on the x86_64 Linux this builds for. `rustix`'s
+/// own name for it is behind a feature this binary does not enable.
 const SIGWINCH: i32 = 28;
 
 const PING: &[u8] = b"!";
 
-/// What a signal was before this launch took it. `usize::MAX` is no disposition at all — and is also
+/// What a signal was before this launch took it. `usize::MAX` is no disposition at all, and is also
 /// what a `signal()` that failed hands back, so a failure is never given back as one.
 const NOT_TAKEN: usize = usize::MAX;
 
 /// The wake a handler pings, because a handler may not take a lock: null until one is installed,
-/// and leaked there, because a signal reads it for as long as the process runs.
+/// and leaked there, since a signal reads it for as long as the process runs.
 static HANDLER: AtomicPtr<Wake> = AtomicPtr::new(std::ptr::null_mut());
 
 static CAUGHT: [Caught; 2] = [
@@ -97,9 +97,9 @@ impl Wake {
         })
     }
 
-    /// The handlers are this process's own from here on, both of them: the default — the process
-    /// dying with the terminal in raw mode and the alternate screen up — is the outcome avoided here.
-    /// Once to a process: a second install keeps the first's handler as the one to give back.
+    /// Both handlers are this process's own from here on: the default — the process dying with the
+    /// terminal in raw mode and the alternate screen up — is the outcome avoided. Once to a process;
+    /// a second install keeps the first's handler as the one to give back.
     pub fn installed() -> io::Result<Arc<Wake>> {
         let wake = Arc::new(Wake::open()?);
         // Leaked, because the pointer is never cleared: a cause freed under a signal is one no
@@ -122,8 +122,8 @@ impl Wake {
         ping(self.writer.as_fd());
     }
 
-    /// The cause first and the byte after, so a loop woken by that byte reads the cause it was
-    /// raised with.
+    /// The cause first and the byte after, so a loop woken by that byte reads the cause raised
+    /// with it.
     pub fn raise(&self, cause: Causes) {
         self.raised.fetch_or(cause.0, Ordering::SeqCst);
         ping(self.writer.as_fd());
@@ -149,7 +149,6 @@ extern "C" fn window_changed(_signal: i32) {
 
 /// One atomic store and one `write` of one byte: anything else here is undefined behaviour.
 fn raised(cause: Causes) {
-    // The wake a handler points at is leaked, so it answers for as long as the process runs.
     if let Some(wake) = unsafe { HANDLER.load(Ordering::SeqCst).as_ref() } {
         wake.raise(cause);
     }

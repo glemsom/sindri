@@ -312,8 +312,8 @@ fn a_save_whose_rename_cannot_land_discards_what_it_staged() {
     let home = bare_home();
     let directory = home.path().join("sindri");
     std::fs::create_dir_all(&directory).expect("the sindri directory");
-    // A rename cannot land on a directory that already holds something, which is the one failure a
-    // test can force *after* the new bytes are staged.
+    // A rename cannot land on a directory that already holds something: the one failure a test
+    // can force after the new bytes are staged.
     let path = directory.join("config.toml");
     std::fs::create_dir(&path).expect("a directory where the file would be");
     std::fs::write(path.join("mine.toml"), HAND_WRITTEN).expect("the config that was there");

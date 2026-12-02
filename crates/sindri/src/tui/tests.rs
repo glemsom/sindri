@@ -106,8 +106,7 @@ struct Stage {
     terminal: Terminal,
     cli: Cli,
     /// What the terminal has been handed so far, read off the master by a thread of this stage's
-    /// own: a frame of a terminal that places pictures carries one, and the few kilobytes a
-    /// terminal nobody reads will hold stop the paint that writes it.
+    /// own: a pty nobody reads holds a few kilobytes and stops the paint that outgrows them.
     drawn: Arc<Mutex<Vec<u8>>>,
 }
 

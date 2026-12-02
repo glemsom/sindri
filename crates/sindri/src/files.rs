@@ -59,8 +59,8 @@ fn walked(root: &Path) -> Vec<String> {
         }
         files.push(relative.to_owned());
     }
-    // The walk hands siblings back in whatever order the filesystem keeps them, and the rank keeps
-    // the order it is handed, so the files are sorted here and nowhere else.
+    // The walk hands siblings back in filesystem order and the rank keeps the order it is handed:
+    // the files are sorted here and nowhere else.
     files.sort_unstable();
     files
 }

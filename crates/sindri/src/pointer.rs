@@ -1,9 +1,8 @@
 use crate::link;
 use crate::mark::Cell;
 
-/// Whether a terminal reports a pointer, read off the names it gives itself: the ones that place a
-/// hyperlink are the ones a pointer is asked of, because no terminal that draws a link fails to
-/// report a press. A terminal that says nothing reports none.
+/// Whether a terminal reports a pointer, read off the names it gives itself: the terminals that
+/// place a hyperlink are the ones asked, and the one that says nothing reports none.
 pub fn speaks(term: Option<&str>, program: Option<&str>, vte: Option<&str>) -> bool {
     link::speaks(term, program, vte)
 }

@@ -12,12 +12,8 @@ const APPLICATION: &str = "sindri";
 
 const FILE: &str = "recall.jsonl";
 
-/// How many prompts a recall carries: past this the oldest goes, and a launch that finds more
-/// rewrites the file.
 pub const KEPT: usize = 200;
 
-/// The longest prompt a recall keeps, in bytes. A pasted log is not a stroke an arrow key should
-/// have to walk past, so one is never stored at all.
 pub const LONGEST: usize = 4_000;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -36,8 +32,6 @@ impl Entry {
     }
 }
 
-/// The reader's own prompts across launches, in the order they were sent. Not a `Run`'s history
-/// and not a session's record: those are what a run did, and this is what the reader wrote.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Recall {
     file: Option<PathBuf>,
@@ -45,8 +39,6 @@ pub struct Recall {
 }
 
 impl Recall {
-    /// A recall of the file the state directory holds, empty and never a refusal when there is
-    /// no state home, no file, or a line the reader broke by hand.
     pub fn load(environment: &impl Environment) -> Recall {
         let Some(file) = file_of(environment) else {
             return Recall::default();
@@ -71,7 +63,6 @@ impl Recall {
         &self.entries
     }
 
-    /// The prompt `back` prompts before the newest, `0` being the newest itself.
     pub fn older(&self, back: usize) -> Option<&str> {
         self.entries
             .iter()
@@ -84,8 +75,7 @@ impl Recall {
         self.file.as_deref()
     }
 
-    /// Keeps one prompt, appended to the file as it is sent. Nothing about a store that cannot
-    /// write is a refusal: the prompt is still the launch's to hand back.
+    /// A store that cannot write is never a refusal: the prompt is still the launch's to hand back.
     pub fn send(&mut self, prompt: &str) {
         if prompt.is_empty() || prompt.len() > LONGEST {
             return;

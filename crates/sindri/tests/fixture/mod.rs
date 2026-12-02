@@ -30,13 +30,11 @@ use sindri_core::wire::Wire;
 
 pub const GUID: &str = "9f2c7a41-6a1e-4b3d-8f5c-0d2e7a4b9c61";
 
-/// The recorded files a fixture's view is built from: the picture corpus under `pictures`.
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
 
 const LOADED_SKILLS: [&str; 2] = ["bash", "records"];
 
-/// The workspace the record names: a name and no directory of this machine, because the frame
-/// draws the whole of it and a golden may not be a picture of the box that blessed it.
+/// A name and no directory of this machine: a golden may not be a picture of the box that blessed it.
 const WORKSPACE: &str = "/home/glemsom/Documents/git/sindri/.worktrees/46-rail";
 
 const CONTEXT_WINDOW: u64 = 200_000;
@@ -63,14 +61,13 @@ pub fn assert_frame(name: &str, cols: u16, rows: u16) {
     let frame = crate::frame::painted(&mut view, cols, rows);
     let drawn = frame.text(name);
 
-    // `make frame F=…` only changes what is printed, never what is compared, so a
-    // stray variable in a shell cannot make a test report a picture it did not check.
+    // `make frame F=…` changes only what is printed, never what is compared: a stray variable
+    // in a shell cannot make a test report a picture it did not check.
     if std::env::var("SINDRI_FRAME").as_deref() == Ok(fixture.as_str()) {
         println!("{drawn}");
     }
 
-    // The cell before the line: `insta`'s diff of a frame says which rows moved and never
-    // which cell is wrong.
+    // The cell before the line: `insta`'s diff says which rows moved and never which cell is wrong.
     if let Some(picture) = crate::frame::accepted(&fixture)
         && let Some(differed) = crate::frame::first_difference(&picture, &drawn)
     {
@@ -81,8 +78,7 @@ pub fn assert_frame(name: &str, cols: u16, rows: u16) {
     frame.snapshot(name, &fixture);
     frame.assert_caret(&fixture);
 
-    // The line `make check` ends on, written on a line of its own: libtest has left the
-    // test's name unterminated on the terminal while this test ran.
+    // On a line of its own: libtest has left the test's name unterminated on the terminal.
     println!("\ncheck: frame {fixture} ... ok");
 }
 
@@ -636,7 +632,7 @@ fn narrow() -> &'static str {
 fn picking(capabilities: Capabilities, query: &str) -> View {
     let root = tempfile::tempdir().expect("a temp workspace");
     // `no_hardcoded_models` reads two numbered paths in one bracket as a hand-written model list,
-    // so each record is named here and offered by name.
+    // so each record is named and offered by name.
     let first = "docs/adr/0020-the-artefact-is-one-static-musl-binary.md";
     let second = "docs/adr/0021-a-key-is-answered-by-the-loop-that-owns-it.md";
     for file in [

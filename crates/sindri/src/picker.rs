@@ -99,9 +99,9 @@ fn count(files: &[String], query: &str) -> usize {
     leaves(files.iter().map(|path| (path.as_str(), ())), query).len()
 }
 
-/// The one spelling a single-quoted word cannot swallow is `'\''`, so every quote inside it
-/// is written that way. A path whose first glyph is `-` is spelled `./-v.rs`, because a word
-/// a shell reads as a flag is a word that is not a file.
+/// The one spelling a single-quoted word cannot swallow is `'\''`, so every quote inside it is
+/// written that way. A path whose first glyph is `-` is spelled `./-v.rs`: a word a shell reads as
+/// a flag is not a file.
 pub fn shell_word(path: &str) -> String {
     let path = match path.starts_with('-') {
         true => format!("./{path}"),

@@ -16,9 +16,6 @@ const SPELLED: [(&str, Palette); 2] = [("ansi", Palette::ANSI), ("truecolor", Pa
 
 const COLUMNS: u16 = 80;
 
-/// How far two pixels either side of a fall may be apart: the channel the ordered dither adds,
-/// which says an amount of light in one pixel where the floor would have quantised it away, and
-/// the one the steepest lamp falls over a pixel.
 const DITHER_STEP: i32 = 2;
 
 const CELL: CellSize = CellSize::NOMINAL;
@@ -40,8 +37,6 @@ fn luminance(colour: Color) -> f64 {
     0.2126 * red + 0.7152 * green + 0.0722 * blue
 }
 
-/// One pass of a frame that stands these placements: the terminal's account of the pictures it
-/// keeps, and the bytes it is written for them.
 fn pass(held: &mut Held, placements: &[Placement]) -> Vec<u8> {
     for at in placements {
         at.stand(held);
@@ -84,13 +79,11 @@ fn faced(
     .expect("a band to shade")
 }
 
-/// The light a pixel of a band's plane carries over the rung of the row it falls in.
 fn light_over(placement: &Placement, picture: &image::RgbaImage, x: u32, y: u32) -> i32 {
     lit_over(placement, picture, CELL, x, y)
 }
 
-/// The same light, on a plane drawn at any size of cell: read on the channel the shadow has not
-/// drained to the floor, which is the one the light is whole in.
+/// The light read on the channel the shadow has not drained to the floor.
 fn lit_over(
     placement: &Placement,
     picture: &image::RgbaImage,
@@ -106,7 +99,6 @@ fn lit_over(
         .expect("three channels")
 }
 
-/// The pixels a seam's own cell spans along the axis that parts the two bands.
 fn seam_extent(axis: Axis, cell: CellSize) -> u32 {
     match axis {
         Axis::Down => cell.width(),
@@ -114,7 +106,6 @@ fn seam_extent(axis: Axis, cell: CellSize) -> u32 {
     }
 }
 
-/// Whether a pixel of a plane falls in the seam's own cell.
 fn in_seam(axis: Axis, cell: CellSize, x: u32, y: u32) -> bool {
     match axis {
         Axis::Down => x < cell.width(),
@@ -122,7 +113,6 @@ fn in_seam(axis: Axis, cell: CellSize, x: u32, y: u32) -> bool {
     }
 }
 
-/// The pixel of a plane `along` pixels from the joint, on the line the seam's cell opens on.
 fn along_seam(axis: Axis, along: u32) -> (u32, u32) {
     match axis {
         Axis::Down => (along, 0),
@@ -130,8 +120,6 @@ fn along_seam(axis: Axis, along: u32) -> (u32, u32) {
     }
 }
 
-/// The rail's band and the composer's band, each parted from the band beside it on its own axis and
-/// drawn at `cell`.
 fn parted_bands(palette: &Palette, cell: CellSize) -> [(Axis, Placement); 2] {
     [
         (
@@ -152,7 +140,6 @@ fn parted_bands(palette: &Palette, cell: CellSize) -> [(Axis, Placement); 2] {
     ]
 }
 
-/// The channels a seam takes from its band's rung at the joint.
 fn weight_of(palette: &Palette) -> i32 {
     i32::from(palette.seam())
 }
@@ -161,7 +148,6 @@ fn drawn(placement: Placement) -> image::RgbaImage {
     placement.pixels().expect("a band a plane is drawn under")
 }
 
-/// The fall a seam draws, which stands in the seam's own cell whatever the band beside it is.
 fn keeps_its_fall(placement: Placement, palette: &Palette, cell: CellSize, what: &str) {
     let plane = drawn(placement);
     let (width, height) = plane.dimensions();
@@ -331,7 +317,6 @@ fn caret_light(band: Rect, caret: u16, palette: &Palette) -> Placement {
     Placement::caret(band, Some(CELL), caret, palette).expect("the light the caret casts")
 }
 
-/// Where the light is centred, in the pixels of the image it is drawn as.
 fn light_centre() -> u32 {
     u32::from(LIGHT_COLS / 2) * CELL.width() + CELL.width() / 2
 }

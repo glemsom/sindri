@@ -125,8 +125,8 @@ impl Measure {
         self.preamble.iter().chain(self.tools.iter())
     }
 
-    /// A tokenizer that merged two rows into one token would make the message cheaper than this
-    /// sum, never dearer, so the budget is never quietly generous.
+    /// Summed per row, never below the whole message's: a tokenizer that merged two rows would make
+    /// the message cheaper than this sum, never dearer.
     fn budgeted_total(&self) -> usize {
         self.rows()
             .filter(|row| row.counted.counts())

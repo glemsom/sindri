@@ -1,5 +1,5 @@
-//! A paste and a pipe are the same bytes: a reader that is not a terminal — a pipe, a
-//! file, `/dev/null` — has no echo to turn off and is read exactly as it is.
+//! A paste and a pipe are the same bytes: a reader that is not a terminal — a pipe, a file,
+//! `/dev/null` — has no echo to turn off and is read exactly as it is.
 
 use std::io::{self, BufRead, IsTerminal, Write};
 
@@ -25,8 +25,8 @@ pub fn ask() -> io::Result<String> {
     Ok(line.trim().to_owned())
 }
 
-/// The terminal's echo, off for as long as this guard lives and back on when it is
-/// dropped — on a panic too, a terminal left silent being a bug nobody can see.
+/// The terminal's echo, off while this guard lives and back on when it drops — on a panic too, a
+/// terminal left silent being a bug nobody can see.
 struct Echo {
     restore: Option<Termios>,
 }

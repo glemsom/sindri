@@ -704,8 +704,8 @@ impl Room {
         };
         let info = info(&tag);
         let code = Code::of(info.language);
-        // No syntax definition in this build names mermaid: a surface that can draw is what tells
-        // its words apart, so its tag keeps the accent the frame gives a fence it understands.
+        // No syntax definition in this build names mermaid: a surface that can draw tells its
+        // words apart, so its tag keeps the accent the frame gives a fence it understands.
         let told_apart = code.told_apart() || info.language == "mermaid" && self.surface.draws();
         let look = match told_apart {
             true => FAINT_ACCENT,
@@ -792,8 +792,8 @@ impl Room {
         self.fence = None;
         self.flush_if_written();
         self.code = None;
-        // The picture pads its rows from the fence's tag row down, so a fold over it would cut
-        // away the rows the diagram is drawn on.
+        // The picture pads its rows from the fence's tag row down: a fold over it would cut away
+        // the rows the diagram is drawn on.
         let (drew, reason) = self.settle_mermaid();
         if !drew {
             self.fold_code();
@@ -1112,9 +1112,8 @@ impl Room {
         self.rows.push(row);
     }
 
-    /// The columns a word of the block in hand has: at least one, because a row that could hold
-    /// nothing would break every word into nothing forever. A glyph drawn at more than one cell
-    /// spends that many of them, so a large block has the band's columns divided by its scale.
+    /// The columns a word of the block in hand has: at least one, since a row holding nothing would
+    /// break every word into nothing forever, and a glyph at more than one cell spends that many.
     fn room(&self) -> usize {
         (self.room_cells() / usize::from(self.scale)).max(1)
     }
@@ -1215,9 +1214,8 @@ struct Foldable {
     closed: bool,
 }
 
-/// Whether the closing line of a fenced block has arrived, read off the span the parser
-/// handed over: the parse closes the block at the end of whatever text it was given, so a
-/// fence still streaming and one that closed arrive as the same two events.
+/// Whether the closing line of a fenced block has arrived: the parse closes the block at the end of
+/// the text it was given, so a streaming fence and a closed one arrive as the same two events.
 fn closed(span: &str) -> bool {
     let Some(open) = span.lines().next() else {
         return false;
@@ -1234,8 +1232,8 @@ fn closed(span: &str) -> bool {
     }
 }
 
-/// The line with the quote markers and the indent a block's container puts before it taken away:
-/// a fence's closing line arrives carrying them and its opening line never does.
+/// Strips the quote markers and container indent a block's last line carries and its opener never
+/// does.
 fn bare(line: &str) -> &str {
     let mut rest = line.trim_start_matches(' ');
     while let Some(after) = rest.strip_prefix('>') {
@@ -1244,9 +1242,8 @@ fn bare(line: &str) -> &str {
     rest
 }
 
-/// Whether the blank line that ends a definition's block has arrived, read off the span the parser
-/// handed over: the parse closes the block at the end of whatever text it was given, so a
-/// definition still streaming arrives as the same two events as one that ended.
+/// Whether the blank line that ends a definition's block has arrived: the parse closes the block at
+/// the end of the text it was given, so a streaming definition arrives as the same two events.
 fn ended(span: &str) -> bool {
     span.lines()
         .next_back()
@@ -1328,8 +1325,7 @@ impl Code {
         let mut lines = Vec::new();
         let mut rest = text.split('\n').peekable();
         while let Some(line) = rest.next() {
-            // The newline that ended the last line is not a line of its own: a block whose
-            // text ends in one has no blank row after it.
+            // The newline that ended the last line is not a line of its own.
             if rest.peek().is_none() && line.is_empty() {
                 break;
             }
@@ -1362,8 +1358,7 @@ impl Code {
                 runs.push((String::from(&line[at..offset]), look_of(scopes)));
                 at = offset;
             }
-            // A scope operation this build cannot apply leaves the stack as it was, so the
-            // line keeps the ink of the scopes that did apply.
+            // A scope operation this build cannot apply leaves the stack as it was.
             let _ = scopes.apply(&op);
         }
         if at < line.len() {
@@ -1373,9 +1368,9 @@ impl Code {
     }
 }
 
-/// The one ink a row of a `diff` fence wears for what it holds, read off the row itself so no state
-/// is carried across rows: a file header is its marker and the space and name after it, so `+++`
-/// and `---` are never an addition and a removal, and a row that is neither is the parse's to draw.
+/// The one ink a row of a `diff` fence wears, read off the row itself so no state crosses rows: a
+/// file header is its marker and the space and name after it, so `+++` and `---` are never an
+/// addition and a removal.
 fn ink_of(line: &str) -> Option<Ink> {
     if line.starts_with("@@") {
         return Some(Ink::Dim);

@@ -1659,8 +1659,6 @@ fn a_known_kind_ignores_fields_this_build_has_never_heard_of() {
     assert_eq!(transcript.skipped(), 0);
 }
 
-/// One git command in `directory`, with no home, no global config and no identity of the machine's
-/// own to read or write.
 fn git(directory: &Path, args: &[&str]) -> String {
     let output = Command::new("git")
         .arg("-C")
@@ -1854,8 +1852,7 @@ fn a_killed_run_still_reads() {
         .spawn()
         .expect("the child runs");
 
-    // The child's own lines, marked, because the test harness prints lines of its own on the same
-    // stream.
+    // The child marks its own lines: the test harness prints lines on the same stream.
     let said = BufReader::new(child.stdout.take().expect("the child's stdout"));
     let (mut guid, mut directory, mut last) = (String::new(), PathBuf::new(), 0);
     for line in said.lines() {

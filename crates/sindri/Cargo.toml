@@ -9,38 +9,28 @@ rust-version.workspace = true
 clap = { version = "4.6.7", features = ["derive"] }
 ignore = "0.4.34"
 base64 = "0.22"
-# A mermaid fence becomes an SVG in this process, with no browser to ask for a fact about a
-# glyph. `cli` and `png` stay off: this binary draws nothing itself.
+# `cli` and `png` are off: this binary draws a fence in-process and runs no CLI.
 mermaid-rs-renderer = { version = "0.3.1", default-features = false }
-# `system-fonts` off on purpose: the font travels in the binary, so a build that cannot read
-# the machine's fonts is a claim a reader can check.
+# `system-fonts` is default-on; off, the font travels in the binary and nothing reads the machine's.
 usvg = { version = "0.47", default-features = false, features = ["text"] }
 resvg = "0.47"
 tiny-skia = "0.12"
-# The two formats a workspace picture is written in, named here: a decoder the build does not
-# carry turns a file into a refusal.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 pulldown-cmark = { version = "0.12", default-features = false }
-# The same code a fixture renders through ratatui's headless backend, so a golden frame and
-# a reader's screen are one picture.
 ratatui = "0.29"
 rustix = { version = "1.1.6", features = ["event", "fs", "termios"] }
-# A call's arguments arrive as JSON, and the frame reads the fact out of them to draw it.
 serde_json = "1.0"
 sindri-core = { path = "../sindri-core" }
-# A glyph can be two cells wide, so a row's columns are measured and never counted.
+# A glyph can be two cells wide.
 unicode-width = "0.2"
 unicode-segmentation = "1.12"
 syntect = { version = "5.3", default-features = false, features = ["default-fancy"] }
 
 [dev-dependencies]
-# A real screen parser for the end-to-end tests: the cells a launch drew are read
-# as a terminal holds them.
 avt = "0.21"
-# `insta` hard-codes the `.snap` extension, which is why a frame's fixture carries one.
+# `insta` hard-codes the `.snap` extension, so a frame's fixture carries one.
 insta = "1.49"
-# rustix already binds this crate's terminal: a second binding to the same termios would be
-# two ways to talk to one tty.
+# Dev-only features on the rustix already in the tree: a second termios binding would be two ways to talk to one tty.
 rustix = { version = "1.1.6", features = ["process", "pty"] }
 serde_json = "1.0"
 tempfile = "3"

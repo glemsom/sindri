@@ -12,12 +12,8 @@ use crate::pen;
 
 const EDGE_RULE: char = '│';
 
-/// The cells the caret's light spans, centred on the caret's own: the fall is spent a dozen
-/// cells out, so the box the light is drawn in leaves no step of its own.
 pub const LIGHT_COLS: u16 = 25;
 
-/// The cells either side of the caret the light it casts is spent over: the fall is gone by the
-/// box it is drawn in, so the box leaves no step of its own.
 const LIGHT_REACH: u16 = 12;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,14 +34,11 @@ pub enum PlaneId {
     Prompt(u32),
 }
 
-/// What a band sits on: the facts its plane is drawn from and no word about where it stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Shade {
     kind: Kind,
 }
 
-/// The cells a plane's image spans: a band's size is a fact its pixels are drawn from, where the
-/// cells it stands on are the placement's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Size {
     cols: u16,
@@ -97,9 +90,8 @@ enum Kind {
         rail: Color,
         seam: Option<Seam>,
     },
-    /// The row a gauge's share is carried by: the pixels at every hundredth of a block `size.cols`
-    /// cells wide, the ink the fact is stated in beside the ink it turns to as the share moved —
-    /// which band is shown is the placement's, so a gauge that turned sends no pixel.
+    /// One picture carries both bands; which one is shown is the placement's, so a gauge that
+    /// turned sends no new pixel.
     Gauge {
         size: Size,
         cell: CellSize,
@@ -109,8 +101,6 @@ enum Kind {
         tick: Color,
         peak: u8,
     },
-    /// The row a figure's share is carried by: the pixels at every hundredth of a block `size.cols`
-    /// cells wide.
     Bar {
         size: Size,
         cell: CellSize,
@@ -119,16 +109,13 @@ enum Kind {
         ink: Color,
         peak: u8,
     },
-    /// The bezel's own pixels, its top and left edges taken `weight` channels into shadow and its
-    /// bottom and right edges lifted by them.
     Bezel {
         size: Size,
         cell: CellSize,
         tone: Color,
         weight: u8,
     },
-    /// The light the caret casts, drawn as an image of its own: the one plane whose placement moves
-    /// while the pixels it stands from do not.
+    /// The one plane whose placement moves while the pixels it stands from do not.
     Caret {
         size: Size,
         cell: CellSize,
@@ -175,8 +162,6 @@ impl Shade {
         }
     }
 
-    /// A band a palette spells no colour for is drawn in cells alone, so its shade has no cell and
-    /// no plane stands under it.
     fn places(&self) -> bool {
         self.cell().is_some()
     }
@@ -194,7 +179,6 @@ impl Shade {
         }
     }
 
-    /// The joint the plane is drawn parted on, and nothing where this shade parts nothing.
     fn seam(&self) -> Option<Seam> {
         match self.kind {
             Kind::Rail { seam, .. } | Kind::Composer { seam, .. } => seam,
@@ -224,7 +208,6 @@ impl Shade {
         channels(self.row(row)).unwrap_or([0; 3])
     }
 
-    /// The light this shade's pixels stand in, at the plane's own pixel origin.
     fn light(&self) -> Light {
         let Some(cell) = self.cell() else {
             return Light::NONE;
@@ -254,7 +237,6 @@ impl Shade {
         }
     }
 
-    /// The pixels this shade is drawn as, and none where the band is drawn in cells alone.
     fn pixels(&self) -> Option<image::RgbaImage> {
         let cell = self.cell()?;
         let size = self.size();
@@ -351,8 +333,6 @@ pub enum Axis {
     Across,
 }
 
-/// The joint a band is parted from: the axis the seam runs on, and the channels its shadow takes
-/// from the band's rung at the joint and its hairline lifts back over it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Seam {
     axis: Axis,
@@ -367,7 +347,6 @@ impl Seam {
         }
     }
 
-    /// The point `along` pixels from the joint, in the pixels of the image a shade is drawn as.
     fn at(self, along: f64) -> At {
         match self.axis {
             Axis::Down => At { x: along, y: 0.0 },
@@ -375,8 +354,7 @@ impl Seam {
         }
     }
 
-    /// A reach of `reach` pixels on the seam's own axis, and no bound on the other: the fall
-    /// crosses the seam and never runs along it.
+    /// No bound on the axis the seam does not run on: the fall crosses the seam, never along it.
     fn reach(self, reach: f64) -> At {
         match self.axis {
             Axis::Down => At {
@@ -391,14 +369,13 @@ impl Seam {
     }
 }
 
-/// The depths an instrument's image is drawn at: one for every hundredth of the block's width, one
-/// pixel deep, which the terminal stretches down the row the image is placed on.
+/// One depth per hundredth of the block's width, a pixel deep: the terminal stretches it down the
+/// row.
 const HUNDREDTHS: u32 = 101;
 
-/// A pixel an instrument leaves to the band it is drawn over.
+/// Transparent: the band an instrument is drawn over shows through.
 const NOTHING: [u8; 4] = [0, 0, 0, 0];
 
-/// The hundredth of the block an image drawn at `depth` stands for.
 fn hundredth(depth: u32) -> instrument::Share {
     instrument::Share::of(u8::try_from(depth).unwrap_or(100))
 }
@@ -457,8 +434,6 @@ fn bezel_pixels(size: Size, cell: CellSize, tone: [u8; 3], weight: u8) -> image:
     })
 }
 
-/// The light a gauge's fill spends at the pixel `x` of a fill `fill` pixels deep: three quarters of
-/// the rail's peak, and all of it on the trace that ends the fill.
 fn spend_of_edge(peak: u8, x: u32, fill: u32) -> u8 {
     match x + 1 == fill {
         true => peak,
@@ -466,9 +441,8 @@ fn spend_of_edge(peak: u8, x: u32, fill: u32) -> u8 {
     }
 }
 
-/// The rail's `tone` with `spend` channels of light added in the hue of the `ink` the fact is stated
-/// in, and never the ink itself: the palette proves the most a rung takes under every ink it spells,
-/// so the words over an instrument keep their floor.
+/// `tone` lifted by `spend` channels in `ink`'s hue, never reaching the ink: the palette proves
+/// the most a rung takes under every ink, so words over an instrument keep their floor.
 fn lit(tone: [u8; 3], ink: [u8; 3], spend: u8) -> [u8; 4] {
     let hue = u16::from(ink.into_iter().max().unwrap_or(1).max(1));
     let lit: [u8; 3] = std::array::from_fn(|channel| {
@@ -490,12 +464,8 @@ fn darkened(ink: [u8; 3], weight: u8) -> [u8; 4] {
     opaque(ink.map(|channel| channel.saturating_sub(weight)))
 }
 
-/// How far into its reach a lamp has fallen when it is spent: under half a channel of any peak
-/// the palette hands a band, so what the dither rounds up at the rim is a pixel and no step.
 const SPENT: f64 = 4.0;
 
-/// The thresholds a pixel's light is quantised through, eight by eight and a sixty-fourth apart:
-/// a fall of a few levels over a band is dithered, and no band of its own shows.
 const THRESHOLDS: [[u8; 8]; 8] = [
     [0, 32, 8, 40, 2, 34, 10, 42],
     [48, 16, 56, 24, 50, 18, 58, 26],
@@ -507,14 +477,12 @@ const THRESHOLDS: [[u8; 8]; 8] = [
     [63, 31, 55, 23, 61, 29, 53, 21],
 ];
 
-/// A point in the pixels of the image a light is drawn as.
 #[derive(Clone, Copy, Debug)]
 struct At {
     x: f64,
     y: f64,
 }
 
-/// The light a band carries: the lamp its own light stands on, and the joint it is parted from.
 #[derive(Clone, Copy, Debug)]
 struct Light {
     lamp: Lamp,
@@ -522,8 +490,6 @@ struct Light {
     hairline: Lamp,
 }
 
-/// One lamp: the light it stands at, negative where it takes light away, the point it is centred on
-/// and the reach it is spent over on each axis.
 #[derive(Clone, Copy, Debug)]
 struct Lamp {
     light: f64,
@@ -532,7 +498,6 @@ struct Lamp {
 }
 
 impl Lamp {
-    /// A lamp that stands nowhere, which a pixel reads as no light at all.
     const NONE: Lamp = Lamp {
         light: 0.0,
         centre: At { x: 0.0, y: 0.0 },
@@ -547,7 +512,7 @@ impl Lamp {
         }
     }
 
-    /// The light at a pixel: all of it at the lamp's centre, and nothing at all past the reach.
+    /// Exactly nothing past the reach, where `away` leaves the unit circle.
     fn at(self, x: f64, y: f64) -> f64 {
         let across = (x - self.centre.x) / self.reach.x;
         let down = (y - self.centre.y) / self.reach.y;
@@ -560,15 +525,13 @@ impl Lamp {
 }
 
 impl Light {
-    /// A band with nothing standing on it: no lamp, and no joint to be parted from.
     const NONE: Light = Light {
         lamp: Lamp::NONE,
         shadow: Lamp::NONE,
         hairline: Lamp::NONE,
     };
 
-    /// A lamp at `centre`, spent over `reach` on each axis: a reach of no bound is an axis the
-    /// light does not fall on, and one past the reach is where it is exactly nothing.
+    /// A reach of no bound is an axis the light does not fall on.
     fn lamp(peak: u8, centre: At, reach: At) -> Light {
         Light {
             lamp: Lamp::new(f64::from(peak), centre, reach),
@@ -576,8 +539,7 @@ impl Light {
         }
     }
 
-    /// This light with its band parted from the one beside it: the shadow the seam's cell falls
-    /// into at the joint, spent by its middle, and the hairline its last pixel lifts over the band.
+    /// The shadow the seam's cell falls into at the joint, and the hairline its last pixel lifts.
     fn parted(self, seam: Seam, cell: CellSize) -> Light {
         let extent = f64::from(match seam.axis {
             Axis::Down => cell.width(),
@@ -591,15 +553,11 @@ impl Light {
         }
     }
 
-    /// The light at a pixel: what each of the lamps this band carries stands there.
     fn at(self, x: f64, y: f64) -> f64 {
         self.lamp.at(x, y) + self.shadow.at(x, y) + self.hairline.at(x, y)
     }
 }
 
-/// The light a pixel carries in the channels it is drawn in: the ordered matrix's threshold is
-/// added to its magnitude before the floor, so a light that is no whole channel is dithered into a
-/// pixel of its own and no rung beside it is blended, and a shadow is dithered as a light is.
 fn dithered(light: f64, (x, y): (u32, u32)) -> i32 {
     let down = usize::try_from(y % 8).unwrap_or(0);
     let across = usize::try_from(x % 8).unwrap_or(0);
@@ -611,7 +569,6 @@ fn dithered(light: f64, (x, y): (u32, u32)) -> i32 {
     }
 }
 
-/// A shade and the cells it stands on: the unit a terminal is told about in one push.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Placement {
     shade: Shade,
@@ -666,7 +623,6 @@ impl Placement {
         })
     }
 
-    /// The transcript band: the well its prose is read on, at every row and every pixel.
     pub fn transcript(area: Rect, cell: Option<CellSize>, palette: &Palette) -> Option<Placement> {
         if !covers(area) {
             return None;
@@ -684,7 +640,6 @@ impl Placement {
         ))
     }
 
-    /// The composer's band: the draft's rows on the prompt's tone, closed on the rail's own.
     pub fn composer(area: Rect, cell: Option<CellSize>, palette: &Palette) -> Option<Placement> {
         if !covers(area) {
             return None;
@@ -729,8 +684,7 @@ impl Placement {
         ))
     }
 
-    /// An instrument stands over the cells of a fact's row and claims none of them: its pixels
-    /// are the only surface it adds, and the row's own shade has claimed the rest.
+    /// Claims none of the cells under it: the row's own shade has filled them.
     pub fn gauge(
         area: Rect,
         cell: Option<CellSize>,
@@ -818,8 +772,7 @@ impl Placement {
         let cell = cell.filter(|_| covers(area))?;
         let tone = palette.band(Band::Rail);
         channels(tone)?;
-        // The groove is light taken from the rung and given back to it, and the most a plane under
-        // a word may take is the most the palette proves: the seam's own weight where it fits.
+        // A plane under a word may take no more light than the palette proves its rung takes.
         let weight = palette.seam().min(palette.peak(Band::Rail));
         Some(Placement::whole(
             area,
@@ -834,7 +787,6 @@ impl Placement {
         ))
     }
 
-    /// The light the caret casts, on the cells of the band it lights that it falls over.
     pub fn caret(
         band: Rect,
         cell: Option<CellSize>,
@@ -842,8 +794,7 @@ impl Placement {
         palette: &Palette,
     ) -> Option<Placement> {
         let cell = cell?;
-        // The row a band is headed by is a seam, and the light the caret casts falls on the band
-        // under it.
+        // The band's head row is a seam: the light falls on the rows under it.
         let band = Rect {
             y: band.y.saturating_add(1),
             height: band.height.saturating_sub(1),
@@ -888,7 +839,6 @@ impl Placement {
         })
     }
 
-    /// The whole of a shade's picture, on the cells of the band it is drawn for.
     fn whole(cells: Rect, shade: Shade) -> Placement {
         Placement {
             shade,
@@ -913,7 +863,6 @@ impl Placement {
         self.cells
     }
 
-    /// The seam's own cell, within the cells the placement claims.
     pub fn seam(&self) -> Option<(Axis, Rect)> {
         let axis = self.shade.seam()?.axis;
         Some((
@@ -985,7 +934,7 @@ impl Placement {
                 },
                 ground,
             );
-            // The count the composer's head row carries is read over the plane's pixels.
+            // Text is read over the composer head row's seam cell, so it keeps its ground.
             match (axis, places) {
                 (Axis::Across, true) => pen::claim(buffer, taken, ground),
                 _ => seam_cell(buffer, taken, axis, palette),
@@ -993,13 +942,10 @@ impl Placement {
         }
     }
 
-    /// The rect of the shade's picture these cells show, and none where no picture is placed.
     pub fn shows(&self) -> Option<image::math::Rect> {
         self.shows
     }
 
-    /// The picture's own pixel at the middle of the image cell the frame's cell lands on: the two
-    /// spaces are counted apart, so nothing outside asks which of them a number is in.
     pub fn pixel(&self, x: u16, y: u16) -> Option<(u32, u32)> {
         let shows = self.shows?;
         if !self.cells.contains((x, y).into()) {
@@ -1019,13 +965,10 @@ impl Placement {
         self.shade.places()
     }
 
-    /// The picture this placement is drawn as, and none where the band is drawn in cells alone.
     pub fn pixels(&self) -> Option<image::RgbaImage> {
         self.shade.pixels()
     }
 
-    /// Holds the picture this placement stands and puts it on the cells it claims, through the
-    /// terminal's own account of what it keeps.
     pub fn stand(&self, held: &mut Held) {
         let Some(cell) = self.shade.cell() else {
             return;
@@ -1037,8 +980,6 @@ impl Placement {
     }
 }
 
-/// The joint a rail of this shape is parted by: a ledger takes the frame's own column and is parted
-/// down it, and a strip lies under the band and parts nothing.
 fn seam_of(shape: Rail, palette: &Palette) -> Option<Seam> {
     match shape {
         Rail::Ledger => Some(Seam {
@@ -1049,7 +990,6 @@ fn seam_of(shape: Rail, palette: &Palette) -> Option<Seam> {
     }
 }
 
-/// Whether a row of a band is the one the band closes on, drawn in the tone of the band it meets.
 fn closes(row: u16, rows: u16) -> bool {
     row.saturating_add(1) >= rows
 }

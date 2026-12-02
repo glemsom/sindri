@@ -21,9 +21,8 @@ for machine in blind mute runon honest loud hang; do
   mkdir -p "$scratch/machine-$machine"
 done
 
-# The box's own shell exports `out` (devbox's init hook sets it to the profile it built), so
-# the probe's assignment to that name is exported too: a stage's output past 128 KiB then
-# makes every exec it tries answer E2BIG. Said here so the hazard is live on any box.
+# The box's own shell exports `out`, so a stage's output past MAX_ARG_STRLEN (128 KiB) makes
+# every exec answer E2BIG; this line keeps that hazard live here.
 export out="$scratch/out"
 
 cat >"$scratch/machine-blind/make" <<'SH'
@@ -99,19 +98,19 @@ run_make() {
   CODE=$?
 }
 
-assert_code() { # want desc
+assert_code() {
   if [[ $CODE == "$1" ]]; then ok "$2: exit $CODE"; else
     bad "$2: exit $CODE, want $1"; printf '  output:\n%s\n' "$OUT"; fi
 }
-assert_line() { # exact-line desc
+assert_line() {
   if grep -qxF -- "$1" <<<"$OUT"; then ok "$2: '$1'"; else
     bad "$2: missing line '$1'"; printf '  output:\n%s\n' "$OUT"; fi
 }
-assert_has() { # substring desc
+assert_has() {
   if [[ $OUT == *"$1"* ]]; then ok "$2: names $1"; else
     bad "$2: never names $1"; printf '  output:\n%s\n' "$OUT"; fi
 }
-refute() { # substring desc -- no line may carry it
+refute() {
   if grep -qF -- "$1" <<<"$OUT"; then
     bad "$2: output carries '$1'"; printf '  output:\n%s\n' "$OUT"; else
     ok "$2: never says '$1'"; fi

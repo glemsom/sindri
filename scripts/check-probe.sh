@@ -13,8 +13,8 @@ cd "$repo" || exit 2
 checks=0
 status=0
 out=''
-# devbox's init hook exports `out`, so this shell's assignment to it would ride into every
-# child's environment, and one string past 128 KiB (MAX_ARG_STRLEN) is E2BIG for each exec.
+# devbox's init hook exports `out`, so this assignment would ride into every child's
+# environment, and one string past MAX_ARG_STRLEN (128 KiB) is E2BIG for each exec.
 export -n out
 code=0
 ok()   { printf 'ok   gate: %s\n' "$*"; checks=$((checks + 1)); }
@@ -44,7 +44,7 @@ withdraw() {
 trap withdraw EXIT
 trap 'printf "gate: FAIL (interrupted)\n"; exit 1' INT TERM HUP
 
-write_defect() { # NAME -- the bytes arrive on stdin
+write_defect() {
   cat >"$tests_dir/$tmp_name" && mv -f "$tests_dir/$tmp_name" "$tests_dir/$1"
 }
 

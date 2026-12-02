@@ -26,8 +26,8 @@ use crate::term::pty::Pty;
 
 use super::*;
 
-/// The guard a taken screen is held in is one for the whole process, so the tests that take one
-/// hold this too: two screens at once is one of them given back down the other's terminal.
+/// One taken screen per process, so a test that takes one holds this too: two at once is one given
+/// back down the other's terminal.
 pub(crate) static ONE_SCREEN: Mutex<()> = Mutex::new(());
 
 #[test]
@@ -124,8 +124,8 @@ fn the_two_answers_to_a_question_arrive_whole() {
     pty.resize(80, 24, 0, 0);
     let terminal = Terminal::pair(pty.slave.as_fd(), pty.slave.as_fd()).expect("a terminal to ask");
     let _screen = Screen::take(&terminal, false, false).expect("the screen is taken");
-    // Ghostty answers a launch's question with an error twice over, and both answers are longer
-    // than one read: half an answer is a half nobody can use.
+    // Ghostty answers a launch's question with an error twice over, both longer than one read: half
+    // an answer is a half nobody can use.
     let answer: &[u8] = b"\x1b_Gi=337;EINVAL: dimensions required\x1b\\";
     let said = [answer, answer].concat();
     std::io::Write::write_all(&mut &pty.master, &said).expect("the terminal answers");
@@ -248,8 +248,8 @@ fn words(drawn: &str) -> String {
         .collect()
 }
 
-/// One escape sequence and the bytes after it: an OSC runs to its `ST`, a CSI to the byte that
-/// ends it, and anything else is the two bytes it was written as.
+/// One escape sequence and the bytes after it: an OSC runs to its `ST`, a CSI to the byte that ends
+/// it.
 fn escaped(bytes: &str) -> (&str, &str) {
     let end = match bytes.as_bytes().get(1) {
         Some(b']') => bytes.find("\x1b\\").map_or(bytes.len(), |at| at + 2),
@@ -676,8 +676,7 @@ fn a_panic_gives_the_terminal_back_before_the_guard_can() {
              only by the guard: {drawn:?}"
     );
 
-    // The guard is dropped after the panic has already been cleaned up after, and a terminal
-    // handed back twice is a shell with its state overwritten.
+    // The guard is dropped only after the panic hook has given the terminal back.
     drop(screen);
     assert_eq!(
         pty.attrs().input_modes.bits(),
@@ -825,8 +824,8 @@ fn canvas_over(writes: &Writes, area: Rect) -> CanvasOver<Writes> {
     .expect("a canvas over the wire")
 }
 
-/// The writes as the words they carry: a glyph split between two of them reads as no sequence, and
-/// every sequence a frame is written with is ASCII.
+/// The writes as the words they carry, one write at a time: every sequence a frame is written with
+/// is ASCII and never split between two.
 fn carried(writes: &[Vec<u8>]) -> Vec<String> {
     writes
         .iter()
@@ -834,8 +833,6 @@ fn carried(writes: &[Vec<u8>]) -> Vec<String> {
         .collect()
 }
 
-/// What the frame's last write ends on: the caret shown and placed, and the bracket closed
-/// after them.
 fn then_closed(placement: &str) -> String {
     format!(
         "{placement}{}",
@@ -1008,7 +1005,7 @@ fn the_launchs_first_frame_and_the_frame_a_resize_paints_give_the_caret_up_acros
 }
 
 /// The bytes a terminal takes in while a frame is written to it, read off a thread of this test's
-/// own: the few kilobytes a terminal nobody reads will hold stop a spill that outgrows them.
+/// own: a pty nobody reads holds a few kilobytes and stops a spill that outgrows them.
 fn taken(pty: Pty, draw: impl FnOnce(&File)) -> String {
     let mut master = pty
         .master
@@ -1141,8 +1138,6 @@ fn transcript_placement() -> Placement {
     .expect("a band to shade")
 }
 
-/// The face the frame asks for, made the way the frame makes one: the picture the binary carries,
-/// measured into a footprint, over the cells of that footprint.
 fn a_face() -> Face {
     let cell = CellSize::NOMINAL;
     let picture =
@@ -1153,7 +1148,6 @@ fn a_face() -> Face {
     Face::new(picture, area, cell)
 }
 
-/// The identity each face's picture is held under, read off the heads the terminal was sent them by.
 fn identities(drawn: &str) -> Vec<u32> {
     drawn
         .match_indices("_Ga=T,f=100,i=")

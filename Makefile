@@ -1,10 +1,7 @@
-# Run it inside `devbox shell`: cargo, rustfmt, clippy and the musl target come from
-# devbox's init hook, so nothing here names a toolchain path and a check that cannot run
-# fails and does not report success.
+# Run inside `devbox shell`: cargo, rustfmt, clippy and the musl target come from devbox's
+# init hook.
 
-# 77 is automake's skip status, and the reason is printed on the line above the verdict: a
-# skip keeps exit 0 where a stage that ran and failed stops the run, and `make -j` changes
-# nothing, the stages being a loop and not prerequisites.
+# 77 is automake's skip status: the stage prints SKIPPED and keeps exit 0.
 
 SHELL := /usr/bin/nice
 .SHELLFLAGS := -n 15 /bin/bash -eu -o pipefail -c
@@ -44,19 +41,18 @@ audit:
 test:
 	$(call stage,test,cargo test --workspace)
 
-# One thread, so two runs' fixture lines read in the same order, and `--nocapture` so each
-# fixture's own `check: frame ... ok` line comes out beneath this stage's verdict.
+# One thread keeps two runs' fixture lines in one order; `--nocapture` lets each fixture's own
+# `check: frame ... ok` line through.
 frames:
 	$(call stage,frames,cargo test -p sindri --test frames -- --nocapture --test-threads=1)
 
-# `SINDRI_FRAME` names the frame to print and never changes what is compared, so a stray
-# variable cannot make a test report a picture it did not check. Each frame test is named
-# after its fixture with the dashes underscored, so the filter names exactly one frame.
+# `SINDRI_FRAME` picks the frame to print, never what is compared. A frame test is named after
+# its fixture with the dashes underscored.
 frame:
 	$(if $(F),,$(error make frame needs F=<frame>-<cols>x<rows>, e.g. F=boot-120x40))
 	@SINDRI_FRAME=$(F) cargo test -q -p sindri --test frames -- --nocapture $(subst -,_,$(F))
 
-# `INSTA_UPDATE=force` is insta's own blessing switch: `cargo insta` is not installed here.
+# `INSTA_UPDATE=force` is insta's bless switch; `cargo insta` is not installed here.
 frame-update:
 	$(if $(F),,$(error make frame-update needs F=<frame>-<cols>x<rows>, e.g. F=boot-120x40))
 	INSTA_UPDATE=force cargo test -q -p sindri --test frames -- $(subst -,_,$(F))
@@ -64,8 +60,6 @@ frame-update:
 bench:
 	$(call stage,bench,cargo test -p sindri-core --test wording_bench -- --nocapture)
 
-# `gate` runs the probe's contract test first and `gate-tier` is the probe alone, as the
-# other tiers are split, because a test that rang the gate would ring itself.
 gate:
 	$(call stage,gate-test,bash scripts/check-probe-test.sh)
 	$(call skippable,gate,bash scripts/check-probe.sh)
@@ -87,12 +81,10 @@ sandbox:
 sandbox-tier:
 	$(call skippable,sandbox,bash scripts/sandbox-probe.sh)
 
-# Every eval test is `#[ignore]`d, so `make test` compiles the evals and judges none of
-# them, and a drift is reported by the stage that owns it. One `cargo test` per family,
-# with `&&` so the first family that fails stops the rest.
+# Every eval test is `#[ignore]`d: `make test` compiles them and judges none, so the stage
+# below owns them.
 
-# The mermaid corpus has no golden: the renderer measures labels against the fonts the
-# machine has, so a golden would be a golden of the box that blessed it.
+# No golden for the mermaid corpus: labels are measured against the fonts the machine has.
 EVALS := cargo test -p sindri-core --test eval_wire -- --ignored --nocapture && \
          cargo test -p sindri-core --test eval_redaction -- --ignored --nocapture && \
          cargo test -p sindri --test eval_doctor -- --ignored --nocapture && \
@@ -104,9 +96,8 @@ evals:
 no-relink:
 	$(call stage,no-relink,bash scripts/no-relink-proof.sh)
 
-# `skippable` for bwrap alone, when the kernel forbids unprivileged user namespaces:
-# everything else is pinned by `devbox.json`, so a musl link that fails is a FAIL — the
-# same `undefined reference` is what a broken toolchain and a broken tree print.
+# Only bwrap is skippable, when the kernel forbids unprivileged user namespaces; a musl link
+# that fails stays a FAIL.
 release:
 	$(call stage,release-test,bash scripts/release-probe-test.sh)
 	$(call skippable,release,bash scripts/release-probe.sh)

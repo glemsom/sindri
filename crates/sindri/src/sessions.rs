@@ -230,9 +230,8 @@ fn status_line(status: &Status) -> String {
     )
 }
 
-/// The files' own bytes, never decoded into this build's types and written back: a field
-/// this build does not know is still the file's to state. A half line from a run killed
-/// mid-write is left out, because half a line would leave the object unreadable.
+/// The files' own bytes, passed through: a field this build does not know is still the file's to
+/// state, and a half line from a run killed mid-write is left out, since it would not read back.
 fn own_shape(recorded: &Recorded) -> Result<String, String> {
     let directory = recorded.directory();
     let document = written(&document_path(directory))?;

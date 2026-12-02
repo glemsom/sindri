@@ -297,8 +297,8 @@ fn a_machine_that_can_make_a_sandbox_proves_it_before_the_first_turn() {
             err.contains("sandbox proved (3 checks)"),
             "boot proved the sandbox the run then used: {err}"
         ),
-        // The proof ran and the kernel refused it: a host without unprivileged user namespaces is a card
-        // that says so, never a run that pretends.
+        // The proof ran and the kernel refused it: a host without unprivileged user namespaces is a
+        // card that says so, never a run that pretends.
         Some(3) => assert!(
             err.contains("cannot create the sandbox: bubblewrap creates an unprivileged sandbox"),
             "a machine that forbids the sandbox is named as the one that did: {err}"

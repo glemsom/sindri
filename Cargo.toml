@@ -7,8 +7,6 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.100"
 
-# The renderer is measured by an eval and shipped in release, so the test profile draws it at
-# the speed it ships at: unoptimized it is nine times slower, which no budget here was chosen
-# against.
+# The renderer draws nine times slower unoptimized, and eval budgets measure the shipped speed.
 [profile.dev.package.mermaid-rs-renderer]
 opt-level = 3

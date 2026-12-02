@@ -21,11 +21,9 @@ struct Inks {
     mark: (Color, Modifier),
 }
 
-/// The floor every ink is proved against on the rung it is read on.
+/// Contrast ratio every ink must clear on the rung it is read on.
 pub const LEGIBLE: f64 = 4.2;
 
-/// The channels a seam's shadow takes past the step it has to clear, so a joint reads as a fold
-/// and not as the rung beside it.
 const JOINT: u8 = 2;
 
 impl Palette {
@@ -148,8 +146,6 @@ impl Palette {
         self.ink(ink).0
     }
 
-    /// The most light a band's rung can take: the last channel of light this palette's every ink
-    /// still clears its floor on, on the lit pixel.
     pub fn lift(&self, band: Band) -> u8 {
         let Some(rung) = channels(self.band(band)) else {
             return 0;
@@ -171,15 +167,10 @@ impl Palette {
         held
     }
 
-    /// The light a band spends: the share it names of the most its rung can take, and never a
-    /// channel over that most.
     pub fn peak(&self, band: Band) -> u8 {
         (f64::from(self.lift(band)) * band.share()).round() as u8
     }
 
-    /// The channels a seam takes from the rung it is drawn in at the joint: the step from the
-    /// brightest rung a seam is drawn in down to the well, and the margin over it, so every joint
-    /// sits under both bands it parts.
     pub fn seam(&self) -> u8 {
         let Some(well) = channels(self.band(Band::Well)) else {
             return 0;
@@ -232,8 +223,6 @@ pub enum Band {
 impl Band {
     pub const ALL: [Band; 3] = [Band::Well, Band::Rail, Band::Prompt];
 
-    /// The share of its proved ceiling a band spends: the rail's is 85 %, and a band that
-    /// spends all of it keeps its brightness.
     pub fn share(self) -> f64 {
         match self {
             Band::Rail => 0.85,
@@ -310,8 +299,6 @@ pub fn channels(colour: Color) -> Option<[u8; 3]> {
     }
 }
 
-/// Whether the terminal says it draws twenty-four-bit colour: `COLORTERM` is the one variable
-/// that says so outright, and a few terminals name it in `TERM` instead.
 fn tells_truecolor(term: Option<&str>, colorterm: Option<&str>) -> bool {
     let named = |value: Option<&str>| {
         value.is_some_and(|value| {

@@ -426,8 +426,6 @@ impl Row {
         Cow::Owned(spans)
     }
 
-    /// The glyphs a paint leaves to be copied: the words drawn, with the band's margin, the
-    /// fence's gutter and the guide a fence's indentation is drawn as taken back out.
     fn line(&self, spans: &[(String, Look)], clip: u16) -> mark::Line {
         let gutter = self.fence.map_or(MARGIN, Fence::gutter);
         let indentation = self.source.as_deref().map_or(0, |source| {

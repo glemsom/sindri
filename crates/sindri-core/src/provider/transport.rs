@@ -249,8 +249,7 @@ impl HttpClientExt for Replay {
         async move { reply }
     }
 
-    // Not an `async fn`: the trait demands a `'static` future, and an `async fn`
-    // borrowing `self` cannot give one.
+    // Not an `async fn`: the trait demands a `'static` future, which an `async fn` borrowing `self` cannot give.
     #[allow(clippy::manual_async_fn)]
     fn send_multipart<U>(
         &self,

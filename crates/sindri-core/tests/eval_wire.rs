@@ -92,9 +92,8 @@ fn cases() -> Vec<(&'static str, Ask, &'static str)> {
     ]
 }
 
-/// The request `ask` sends, as the artefact a golden holds: method, endpoint, headers with the
-/// credential scrubbed, and the body parsed. `x-request-id` is left out, because the library mints
-/// one per request and a golden that held it would fail on every run.
+/// The request as a golden holds it: `x-request-id` is left out, because the library mints one per
+/// request and a golden that held it would fail on every run.
 fn artefact(ask: &Ask, reply: &'static str, secrets: &SecretSet) -> Value {
     let replay = Replay::new([Canned::stream(reply)]);
     let client = Client::over(replay.clone(), secrets.clone());

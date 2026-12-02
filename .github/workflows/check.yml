@@ -1,13 +1,5 @@
-# CI runs the same `make check` a developer runs, in a devbox shell: one command, one set
-# of stages, and no second, weaker definition of what "done" means.
-
-# This runner refuses confinement: Ubuntu 24.04 ships AppArmor's
-# `kernel.apparmor_restrict_unprivileged_userns=1`, so `bwrap --unshare-all` is refused and
-# the sandbox stage prints `... SKIPPED` over a job that stays green.
-
-# Where a sandbox cannot be made, the suites that are not about sandboxing still prove the
-# batch contract with every child handed `--yolo-unsafe`, printing `skip batch:` to name
-# the tier that run left uncovered.
+# Ubuntu 24.04 ships `kernel.apparmor_restrict_unprivileged_userns=1`, so `bwrap --unshare-all`
+# is refused here and the sandbox stage prints SKIPPED over a job that stays green.
 
 name: check
 
@@ -25,9 +17,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # One version, two names: since 0.19 the tarball is a launcher that runs whatever GitHub
-  # calls "latest" unless DEVBOX_USE_VERSION says otherwise, so the launcher's pin, not the
-  # tarball's name, is the one the gate is measured by.
+  # The tarball is a launcher: it runs whatever GitHub calls "latest" unless DEVBOX_USE_VERSION
+  # says otherwise.
   DEVBOX_VERSION: 0.21.0
   DEVBOX_USE_VERSION: 0.21.0
 
@@ -40,12 +31,9 @@ jobs:
       - name: Check out the tree
         uses: actions/checkout@v7
 
-      # devbox needs Nix underneath it, with the `nix-command` and `flakes` features the
-      # action turns on. Pinned to a commit and not a tag, so the code CI runs cannot change.
       - name: Install Nix
         uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b # v31.11.3
 
-      # The release tarball, not the interactive installer: CI has no one to answer it.
       - name: Install devbox ${{ env.DEVBOX_VERSION }}
         shell: bash
         run: |

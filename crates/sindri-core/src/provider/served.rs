@@ -39,8 +39,7 @@ enum Outcome {
 }
 
 impl Listing {
-    /// An empty catalogue is an answer and reads as `Some`, which is how a wire that
-    /// genuinely serves nothing is told apart from one that could not be asked.
+    /// An empty catalogue reads as `Some`: a wire serving nothing is not one that could not be asked.
     pub fn names(&self) -> Option<&[Served]> {
         match &self.outcome {
             Outcome::Listed(names) => Some(names),
@@ -61,9 +60,8 @@ impl Listing {
 }
 
 impl Client {
-    /// The answer is kept beside the endpoint it was asked of, and dropped when `current`
-    /// names another endpoint by the time it lands: names read from one endpoint are not
-    /// evidence about another.
+    /// Names read from one endpoint are not evidence about another: an answer that lands
+    /// after `current` has moved is dropped.
     pub fn served(&self, at: &Endpoint, credential: &Credential, current: &dyn Current) -> Listing {
         let mut secrets = self.secrets.clone();
         let read = match self.credential(credential, &mut secrets) {

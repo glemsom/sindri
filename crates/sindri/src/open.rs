@@ -1,6 +1,5 @@
-//! The opener is this host's, because the sandbox has no display: the core has
-//! already judged the target, and it arrives as one argv word and never through a
-//! shell. The call settles on what the opener did, and a browser outliving it is still reaped.
+//! The host's opener: the target arrives as one argv word and never through a shell, and the call
+//! settles on what the opener did, a browser outliving it reaped, not killed.
 
 #[cfg(test)]
 use std::ffi::OsStr;
@@ -105,8 +104,7 @@ impl Opener for HostOpener {
     }
 }
 
-/// The child is the browser's now: a thread waits for it, so a process outliving the call is
-/// neither killed nor left a zombie.
+/// A browser outliving the call is neither killed nor left a zombie: a thread waits for it.
 fn reap(mut child: Child) {
     thread::spawn(move || {
         let _ = child.wait();

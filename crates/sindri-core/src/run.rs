@@ -25,9 +25,8 @@ pub const DEFAULT_MAX_TURNS: u32 = 250;
 
 const SIGINT: i32 = 2;
 
-/// The flag `^C` sets, written by the handler and read by every run that hears
-/// it. Only an atomic store may happen there: anything that allocates or takes a
-/// lock is undefined behaviour inside a signal handler.
+/// The flag `^C` sets, written by the handler and read by every run that hears it. Only an
+/// atomic store may happen in the handler: allocating or locking there is undefined behaviour.
 static INTERRUPTED: AtomicBool = AtomicBool::new(false);
 
 extern "C" fn interrupted(_signal: i32) {
@@ -51,9 +50,8 @@ impl Cancel {
 
     pub fn on_sigint() -> Cancel {
         INTERRUPTED.store(false, Ordering::SeqCst);
-        // Installed process-wide and never restored: a process has one `^C`
-        // policy. A function pointer is cast to the integer `signal(2)` takes,
-        // which is the cast that is defined.
+        // Installed process-wide and never restored: a process has one `^C` policy. The
+        // function pointer is cast to the integer `signal(2)` takes, the defined cast.
         let handler: extern "C" fn(i32) = interrupted;
         unsafe { signal(SIGINT, handler as usize) };
         Cancel {
@@ -128,8 +126,7 @@ impl Stop {
     pub fn sentence(&self) -> Option<String> {
         match self {
             Stop::Final => None,
-            // A record keeps a stop's own word and never the cap it reached, so a stop read back
-            // from one holds no cap: the sentence says the cap was reached and never sizes it.
+            // A stop read back from a record holds no cap: the sentence names the cap, never its size.
             Stop::MaxTurns(None) => Some(String::from("the run reached its cap")),
             Stop::MaxTurns(Some(cap)) => Some(format!("the run reached its cap of {cap} turns")),
             Stop::Budget(budget) => Some(format!("the run spent its {budget} budget")),
@@ -752,7 +749,7 @@ impl<R: Responder, A: Executor> Run<R, A> {
         } else {
             self.history.clone()
         };
-        // A retained prompt marks its run boundary; later turns replay under that same prompt.
+        // The first retained prompt marks the run boundary; later turns replay under it.
         for turn in retained.iter_mut().skip(1) {
             turn.prompt.clear();
         }

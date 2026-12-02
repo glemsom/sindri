@@ -58,8 +58,8 @@ impl Links {
     }
 }
 
-/// The destination a judged file is a way to: the terminal's own `file` URL, spelled as a URI so
-/// a path with a space in it is one word to the terminal that opens it.
+/// A `file://` URI for a judged file, percent-encoded so a path with a space is one word to the
+/// terminal that opens it.
 fn destination(path: &Path) -> String {
     let mut url = String::from("file://");
     for glyph in path.display().to_string().chars() {
@@ -100,7 +100,7 @@ impl Way {
     }
 }
 
-/// The terminals that speak `OSC 8`, which are the ones a window and a mark are written to as well.
+/// The terminals that speak `OSC 8`; a window and a mark need the same list.
 pub const HYPERLINKS: &[&str] = &[
     "kitty",
     "ghostty",
@@ -113,9 +113,8 @@ pub const HYPERLINKS: &[&str] = &[
     "rio",
 ];
 
-/// Whether a terminal places a hyperlink, read off the names it gives itself: the ones that speak
-/// `OSC 8`, and no guess at a terminal that may not, because a destination is never drawn. A VTE
-/// terminal says which version it is, and the version that learned `OSC 8` is the oldest that does.
+/// Whether a terminal places a hyperlink, read off the names it gives itself: the `OSC 8` terminals,
+/// or a VTE that reports a version at least `OLDEST_VTE`. A terminal that may not is no guess.
 pub fn speaks(term: Option<&str>, program: Option<&str>, vte: Option<&str>) -> bool {
     named(term, program, HYPERLINKS)
         || vte.is_some_and(|version| {

@@ -287,8 +287,8 @@ fn checkout(workspace: &Path) -> Checkout {
     }
 }
 
-/// The branch `workspace` stands on, for a launch that has no session yet, and `None` where a
-/// checkout stands on none: no repository, a detached head that names itself `HEAD`, or no git.
+/// The branch `workspace` stands on; `None` where a checkout stands on none — no repository, no
+/// git, or a detached head, which names itself `HEAD`.
 pub fn branch(workspace: &Path) -> Option<String> {
     git(workspace, &["rev-parse", "--abbrev-ref", "HEAD"]).filter(|name| name != "HEAD")
 }

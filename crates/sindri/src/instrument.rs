@@ -4,8 +4,8 @@ use sindri_core::records::Usage;
 
 use crate::ledger::{self, Kind, Row};
 
-/// The hundredth of a block's width a shape covers: one of the hundred an instrument's image is
-/// drawn at, so a share that moved is a placement of an image the terminal already holds.
+/// The hundredth of a block's width a shape covers: an instrument's image is drawn at a hundred, so
+/// a share that moved is a placement of an image the terminal already holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Share(u8);
 
@@ -23,8 +23,8 @@ impl Share {
     }
 }
 
-/// The context window's fill: the share of its block the run has filled, and whether it is near the
-/// ceiling the frame's own meter turns its ink at.
+/// The context window's fill, and whether it is near the ceiling the frame's own meter turns its
+/// ink at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Gauge {
     pub share: Share,
@@ -41,8 +41,7 @@ impl Gauge {
     }
 }
 
-/// The foot's two figures, each drawn as its share of the larger, so the run's spend is read as a
-/// shape and the two bars are read on one scale.
+/// The foot's two figures, each drawn as its share of the larger, so both bars read on one scale.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Spend {
     pub input: Option<Share>,
@@ -69,8 +68,8 @@ fn share(figure: u64, whole: u64) -> Share {
 
 const FOOT: [Kind; 3] = [Kind::Input, Kind::Output, Kind::Total];
 
-/// The rows a rail leaves quiet above its foot: none where the rail states no foot and none where
-/// it states no fact above it.
+/// The rows a rail leaves quiet above its foot: none where the rail states no foot, and none where
+/// it states no fact above one.
 pub(crate) fn bezel(rows: &[Row]) -> Option<Range<u16>> {
     let bottom = rows
         .iter()

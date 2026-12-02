@@ -37,9 +37,8 @@ pub struct Diagram {
     picture: Svg,
 }
 
-/// The renderer's own start-up, drawn once before any fence is put on a clock: on a loaded
-/// machine initialisation alone outlasts [`BOUND`], which would refuse a fence a warm renderer
-/// draws in milliseconds.
+/// Renderer start-up, run once before any fence is put on a clock: a cold start alone outlasts
+/// [`BOUND`] on a loaded machine and would refuse a fence a warm renderer draws in milliseconds.
 fn warmed() {
     static WARM: OnceLock<()> = OnceLock::new();
     WARM.get_or_init(|| {
@@ -115,9 +114,8 @@ impl std::fmt::Display for Refusal {
     }
 }
 
-/// `work` on its own thread, waited on for `bound` and no longer. A thread is the only way to
-/// bound a call this crate cannot interrupt, and it is left detached when the bound passes: it
-/// finishes, its answer goes nowhere, and the transcript has already moved on.
+/// `work` on its own thread, waited on for `bound` and no longer; when the bound passes the thread
+/// is left detached and its answer goes nowhere.
 pub fn within<T: Send + 'static>(
     bound: Duration,
     work: impl FnOnce() -> T + Send + 'static,

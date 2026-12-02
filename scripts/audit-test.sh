@@ -11,19 +11,19 @@ failed=0
 ok() { printf 'ok   %s\n' "$*"; passed=$((passed + 1)); }
 bad() { printf 'FAIL %s\n' "$*"; failed=$((failed + 1)); }
 
-plant() { # root path line...
+plant() {
   local root=$1 path=$2
   shift 2
   if [[ $path == */* ]]; then mkdir -p "$root/${path%/*}"; fi
   printf '%s\n' "$@" >"$root/$path"
 }
-write_comment_block() { # root path marker count
+write_comment_block() {
   local root=$1 path=$2 marker=$3 count=$4 i
   local -a lines=()
   for ((i = 1; i <= count; i++)); do lines+=("$marker block line $i"); done
   plant "$root" "$path" "${lines[@]}"
 }
-write_citation() { # root path marker text
+write_citation() {
   plant "$1" "$2" "$3 $4"
 }
 
@@ -53,19 +53,19 @@ run() {
   OUT=$(bash "$audit" "$1" 2>&1)
   CODE=$?
 }
-assert_code() { # want desc
+assert_code() {
   if [[ $CODE == "$1" ]]; then ok "$2: exit $CODE"; else
     bad "$2: exit $CODE, want $1"; printf '  output:\n%s\n' "$OUT"; fi
 }
-assert_line() { # exact-line desc
+assert_line() {
   if grep -qxF -- "$1" <<<"$OUT"; then ok "$2: '$1'"; else
     bad "$2: missing line '$1'"; printf '  output:\n%s\n' "$OUT"; fi
 }
-assert_has() { # substring desc
+assert_has() {
   if [[ $OUT == *"$1"* ]]; then ok "$2: names $1"; else
     bad "$2: never names $1"; printf '  output:\n%s\n' "$OUT"; fi
 }
-assert_rules() { # desc rule...
+assert_rules() {
   local desc=$1 got
   shift
   got=$(sed -n 's/^audit: \(.*\) \.\.\. .*/\1/p' <<<"$OUT" | tr '\n' ' ')

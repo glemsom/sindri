@@ -299,8 +299,8 @@ fn waited_for(path: &Path) -> bool {
     false
 }
 
-/// Waits until nothing is left of `pid`: a killed process stays listed in `/proc` until it is
-/// reaped, and the parent that would reap this one was killed with it.
+/// Waits until nothing is left of `pid`: a killed process stays listed in `/proc` until reaped,
+/// and the parent that would reap this one was killed with it.
 fn gone(pid: &str) -> bool {
     let deadline = Instant::now() + Duration::from_secs(10);
     while Instant::now() < deadline {
@@ -322,9 +322,8 @@ fn a_cancel_kills_the_command_in_flight_and_the_child_it_started() {
     let cancel = Cancel::new();
     let interrupted = cancel.clone();
 
-    // A `sleep` left in the background is what proves the *group* was killed: a shell that `exec`s
-    // one command is one pid, and killing one pid would pass a test that a `Ctrl-C` on a run of two
-    // commands would not.
+    // The background `sleep` is what proves the *group* was killed: a shell that `exec`s one
+    // command is one pid, and killing one pid would pass a test a `Ctrl-C` must fail.
     let command = format!("sleep 30 & echo $! > {}; wait", quoted(&pidfile));
     let started = Instant::now();
     let calling = {

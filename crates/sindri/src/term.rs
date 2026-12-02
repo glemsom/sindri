@@ -23,18 +23,17 @@ use sindri::view::{Painted, View};
 
 use crate::osc;
 
-/// Takes the alternate screen with the cursor hidden, so the first frame is not drawn around a
-/// caret the last shell left, asks for bracketed paste so a paste is one edit, and pushes the key
-/// protocol's disambiguation so `Shift+Enter` is told from `Enter`, on the terminal's own stack.
+/// The alternate screen with the cursor hidden, so the first frame is not drawn around the last
+/// shell's caret; bracketed paste, so a paste is one edit; the key protocol, so `Shift+Enter` is
+/// told from `Enter`.
 const TAKE_SCREEN: &[u8] = b"\x1b[?1049h\x1b[?25l\x1b[?2004h\x1b[>1u";
 
-/// `CSI ? 1004 h`: the terminal reports which of its windows is the one being read, which is the
-/// only way a frame knows its accent edge has nobody looking at it. Asked of a terminal that takes
-/// the window's sequences, and of no other.
+/// `CSI ? 1004 h`: the terminal reports which of its windows is the one being read, the only way a
+/// frame knows its accent edge has nobody looking at it.
 const ASK_FOCUS: &[u8] = b"\x1b[?1004h";
 
-/// Gives the screen back: the key protocol popped first, then bracketed paste off, then the
-/// cursor, so a shell gets the terminal it had.
+/// Gives the screen back, each stack popped in the order it was pushed: the key protocol, bracketed
+/// paste, then the cursor and the screen.
 const GIVE_BACK_SCREEN: &[u8] = b"\x1b[<u\x1b[?2004l\x1b[?25h\x1b[?1049l";
 
 /// `CSI ? 1004 l`: the report is given up, or a shell is left sending one.
@@ -70,13 +69,11 @@ impl Screen {
         let saved = tcgetattr(&terminal.keys)?;
         let mut raw = saved.clone();
         raw.make_raw();
-        // `make_raw` clears flow control too, and this stays because the day raw mode is spelled
-        // differently is the day `Ctrl-Q` stops arriving.
+        // `make_raw` clears flow control too; this stays so `Ctrl-Q` keeps arriving if that changes.
         raw.input_modes.remove(InputModes::IXON);
         tcsetattr(&terminal.keys, OptionalActions::Now, &raw)?;
 
-        // Handed to the panic hook as well, so the screen is given back even when the unwinding
-        // that follows runs no guard.
+        // Reachable from the panic hook: the unwinding that follows runs no guard of this module's.
         let restore = Restore {
             keys: terminal.keys.try_clone()?,
             screen: terminal.screen.try_clone()?,
@@ -112,13 +109,12 @@ pub(crate) type CanvasOver<W> = ratatui::Terminal<Backend<W>>;
 
 const FRAME_HELD: usize = 8 * 1024;
 
-/// `CSI ? 25 l`: the caret is given up for as long as a frame too big to be held whole is written,
-/// because a terminal repaints between its writes and would show the caret in a cell that frame has
-/// not placed it in.
+/// `CSI ? 25 l`: the caret is given up while a frame too big to be held whole is written, since a
+/// terminal repaints between its writes and would show it in a cell the frame has not placed it in.
 const GIVE_UP_CARET: &[u8] = b"\x1b[?25l";
 
-/// `CSI ? 2026 h` and `CSI ? 2026 l`: one frame's cells, grounds and placements are written
-/// between them, so a Reader is shown the frame whole or not at all.
+/// `CSI ? 2026 h` and `CSI ? 2026 l`: one frame's cells, grounds and placements go between them, so
+/// a Reader is shown the frame whole or not at all.
 const OPEN_FRAME: &[u8] = b"\x1b[?2026h";
 const CLOSE_FRAME: &[u8] = b"\x1b[?2026l";
 
@@ -225,8 +221,6 @@ impl<W: Write> Backend<W> {
         self.sizes.clone_from(sizes);
     }
 
-    /// Opens the frame: no cell, ground or placement of it reaches the terminal outside the
-    /// bracket its own close ends.
     fn open_frame(&mut self) -> io::Result<()> {
         self.framed = true;
         holding(&mut self.screen, &mut self.writing).write_all(OPEN_FRAME)
@@ -340,9 +334,8 @@ impl<W: Write> RatatuiBackend for Backend<W> {
         painting(&mut self.screen, &mut self.writing).hide_cursor()
     }
 
-    /// The cells leave before the show, so the show and the placement that follows it are the
-    /// frame's last write: a frame given up across its writes shows the caret in the cell it places
-    /// and in no other.
+    /// The cells leave before the show, so the show and the placement after it are the frame's last
+    /// write: a frame given up across its writes shows the caret in the cell it places and no other.
     fn show_cursor(&mut self) -> io::Result<()> {
         if self.writing.given_up {
             holding(&mut self.screen, &mut self.writing).spill()?;
@@ -399,9 +392,9 @@ pub(crate) fn canvas(terminal: &Terminal, places: bool) -> io::Result<Canvas<'_>
     ratatui::Terminal::new(Backend::new(&terminal.screen, places))
 }
 
-/// The same canvas at a size already known, so nothing is asked of the operating system:
-/// crossterm answers a size question by opening `/dev/tty` and, with none to open, by running
-/// `tput`, whose `fork` a suite's threads can have refused. A test's canvas places no hyperlink.
+/// The same canvas at a size already known, so nothing is asked of the operating system: crossterm
+/// answers a size question by opening `/dev/tty` and, with none to open, by running `tput`, whose
+/// `fork` a suite's threads can have refused.
 #[cfg(test)]
 pub(crate) fn canvas_at(
     terminal: &Terminal,
@@ -434,9 +427,8 @@ pub(crate) fn paint<W: Write>(canvas: &mut CanvasOver<W>, view: &mut View) -> io
     Ok(painted)
 }
 
-/// What the terminal is to be given back as: the state raw mode replaced and the two fds it is
-/// put back through, held where a panic hook can reach them, because an unwinding path runs no
-/// guard this module owns.
+/// The state raw mode replaced and the two fds it is put back through, held where a panic hook can
+/// reach them: an unwinding path runs no guard this module owns.
 static GIVE_BACK: Mutex<Option<Restore>> = Mutex::new(None);
 
 struct Restore {
@@ -448,19 +440,18 @@ struct Restore {
 }
 
 impl Restore {
-    /// Puts the terminal back: a frame that was interrupted closes its bracket first, then the key
-    /// protocol is popped and the screen left, so nothing that follows — a panic message included —
-    /// is drawn on a screen about to be somebody else's, and then raw mode and the signals return.
+    /// Closes an open frame's bracket first, then pops the key protocol and leaves the screen, so a
+    /// panic message is not drawn on a screen about to be somebody else's; raw mode and signals last.
     fn put_back(self) {
         let mut giving = CLOSE_FRAME.to_vec();
-        // The account the frames keep is the backend's, which a panic hook cannot reach: a way out
-        // gives back every picture any terminal holds, whatever the launch sent.
+        // The frame account is the backend's, which a panic hook cannot reach: give back every
+        // picture any terminal holds, whatever the launch sent.
         giving.extend(held::give_back());
         giving.extend_from_slice(GIVE_BACK_SCREEN);
         if self.window {
             giving.extend_from_slice(GIVE_UP_FOCUS);
-            // A mark outlives the process that set it, so the run it named is over whichever way
-            // this launch ends: a panic that unwinds past the guard still takes it away.
+            // A progress mark outlives the process that set it: whichever way this launch ends,
+            // even unwinding past the guard, it is taken away.
             giving.extend(osc::progress(false));
         }
         if self.pointer {
@@ -472,9 +463,8 @@ impl Restore {
     }
 }
 
-/// Gives the terminal back, exactly once, whichever of the guard and the panic hook asks first:
-/// the state is taken out of the static, so the second ask finds nothing and a shell is never
-/// handed a half-restored terminal twice.
+/// Gives the terminal back exactly once, whichever of the guard and the panic hook asks first: the
+/// state is taken out of the static, so the second ask finds nothing.
 fn give_back() {
     let taken = lock(&GIVE_BACK).take();
     if let Some(restore) = taken {
@@ -508,16 +498,14 @@ pub(crate) fn tell(out: &File, sequence: &[u8]) -> io::Result<()> {
 pub(crate) const REPLY_WAIT: Duration = Duration::from_millis(120);
 
 /// The silence that ends an answer. A terminal that keeps no feature query refuses both features
-/// the picture query names, and two 38-byte refusals are more than one read holds: an answer cut
-/// where a read ended is its tail typed into the composer.
+/// the picture query names, in two 38-byte answers — more than one read holds, and an answer cut at
+/// a read's end is its tail typed into the composer.
 const REPLY_GAP: Duration = Duration::from_millis(5);
 
-/// The most an answer can be, so a terminal that never falls quiet cannot hold the launch.
 const REPLY_MOST: usize = 64 * 1024;
 
-/// Writes `ask` and reads whatever the terminal says back: the whole of it, however many reads it
-/// arrives in, until it falls quiet after `REPLY_GAP` or says nothing at all within `REPLY_WAIT`.
-/// The bytes are the terminal's, and a key typed while it thought is among them.
+/// Writes `ask` and reads the whole of what comes back, however many reads it arrives in, until it
+/// falls quiet after `REPLY_GAP`; a key typed while the terminal thought is among the bytes.
 pub(crate) fn reply(terminal: &Terminal, ask: &[u8]) -> Option<Vec<u8>> {
     if tell(&terminal.screen, ask).is_err() {
         return None;
@@ -534,8 +522,6 @@ pub(crate) fn reply(terminal: &Terminal, ask: &[u8]) -> Option<Vec<u8>> {
     (!said.is_empty()).then_some(said)
 }
 
-/// What the terminal has said within `wait`, or nothing when it says nothing in it and nothing
-/// more when it has hung up.
 fn heard(terminal: &Terminal, wait: Duration) -> Option<Vec<u8>> {
     let wait = Timespec::try_from(wait).ok()?;
     let mut fds = [PollFd::new(&terminal.keys, PollFlags::IN)];
@@ -548,8 +534,7 @@ fn heard(terminal: &Terminal, wait: Duration) -> Option<Vec<u8>> {
     (count > 0).then(|| read[..count].to_vec())
 }
 
-/// A lock held for the length of one statement: a panic hook that blocked on a poisoned lock
-/// would nest the panic it was called to clean up after.
+/// A panic hook that blocked on a poisoned lock would nest the panic it was called to clean up.
 pub(crate) fn lock<T>(held: &Mutex<T>) -> MutexGuard<'_, T> {
     held.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
@@ -630,9 +615,9 @@ pub(crate) mod pty {
             }
         }
 
-        /// Every byte the terminal has been handed and nothing it says next: one read is as much as
-        /// had arrived and a frame is several writes, so the reads go on until the terminal is
-        /// silent — and never wait for a word it does not owe.
+        /// Every byte the terminal has been handed and nothing it says next: a frame is several
+        /// writes, so the reads go on until the terminal is silent, never waiting for a word it does
+        /// not owe.
         pub(crate) fn drawn(&self) -> String {
             let mut drawn = Vec::new();
             while !self.silent() {
@@ -660,8 +645,6 @@ pub(crate) mod pty {
             .expect("the terminal takes its size");
         }
 
-        /// Whether the terminal has been written nothing at all: a master with no byte waiting
-        /// is a terminal nobody spoke to, and asking must not block the way a read would.
         pub(crate) fn silent(&self) -> bool {
             let mut fds = [PollFd::new(&self.master, PollFlags::IN)];
             let wait = Timespec::try_from(Duration::from_millis(20)).expect("a span");

@@ -74,19 +74,19 @@ run_target() {
 
 run_stage() { run_target toolchain-tier "$@"; }
 
-assert_code() { # want desc
+assert_code() {
   if [[ $CODE == "$1" ]]; then ok "$2: exit $CODE"; else
     bad "$2: exit $CODE, want $1"; printf '  output:\n%s\n' "$OUT"; fi
 }
-assert_line() { # exact-line desc
+assert_line() {
   if grep -qxF -- "$1" <<<"$OUT"; then ok "$2: '$1'"; else
     bad "$2: missing line '$1'"; printf '  output:\n%s\n' "$OUT"; fi
 }
-assert_has() { # substring desc
+assert_has() {
   if [[ $OUT == *"$1"* ]]; then ok "$2: names $1"; else
     bad "$2: never names $1"; printf '  output:\n%s\n' "$OUT"; fi
 }
-refute() { # substring desc -- no line may carry it
+refute() {
   if grep -qF -- "$1" <<<"$OUT"; then
     bad "$2: output carries '$1'"; printf '  output:\n%s\n' "$OUT"; else
     ok "$2: never says '$1'"; fi

@@ -427,8 +427,6 @@ impl View {
         view
     }
 
-    /// The prompts this frame walks back through. A frame handed none draws and answers every
-    /// key as one with no recall does.
     pub fn recalling(mut self, recall: Recall) -> View {
         self.walk = Walk::of(recall);
         self
@@ -1490,9 +1488,8 @@ impl View {
                 head: piece.skip == 0,
             });
         }
-        // Written once every row of the band is painted: a placement covers its rows by writing a
-        // sequence into the first cell of each, and a row painted after it would leave the words
-        // where that sequence belongs. A refused picture places nothing and leaves the row's own.
+        // Written once every row of the band is painted: a placement writes a sequence into the
+        // first cell of each of its rows, which a later paint would overwrite.
         let cell = self.capabilities.cell();
         for (entry, at, y) in placed {
             if let Some(row) = self.rows.rows(entry).get(at) {
@@ -1859,9 +1856,8 @@ pub struct Layout {
     pub rail: Option<(Rail, RailBand)>,
 }
 
-/// Places the picture `row` stands on over the block of cells the transcript reserved, down to the
-/// last row the band holds. A block whose head the band has scrolled past is left as the words it
-/// was written as, because the protocol sends a picture with the first row of its block.
+/// A block whose head the band has scrolled past keeps its words: the protocol sends a picture with
+/// the first row of its block.
 fn place(
     pictures: &mut Pictures,
     cell: CellSize,

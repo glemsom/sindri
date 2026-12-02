@@ -4,9 +4,6 @@ use std::path::{Path, PathBuf};
 use crate::graphics::{self, CellSize, Footprint, Room, Svg};
 use crate::link;
 
-/// The ground a picture is drawn over and the room it may take: the workspace a target is read
-/// against, the cell it is measured in, the rows its band gives it and the columns its line gives
-/// it, and whether the terminal places pictures and sizes text at all.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Surface {
     workspace: Option<PathBuf>,
@@ -107,7 +104,6 @@ pub enum Drawn {
 }
 
 impl Drawn {
-    /// The size the material states before a pixel of it is made.
     fn size(&self) -> Result<(u32, u32), Refusal> {
         match self {
             Drawn::Drawing(svg) => Ok(svg.size()),
@@ -178,9 +174,8 @@ impl std::fmt::Display for Refusal {
     }
 }
 
-/// Whether this terminal speaks the Kitty graphics protocol, read off `TERM` and
-/// `TERM_PROGRAM`: asking it costs a round trip this launch has spent on the cell size, and a
-/// terminal naming neither is taken to place no picture, so the words stay whole.
+/// Read off `TERM` and `TERM_PROGRAM`: asking the terminal costs a round trip this launch has
+/// already spent on the cell size, so a terminal naming neither is taken to place no picture.
 pub fn speaks_kitty(term: Option<&str>, program: Option<&str>) -> bool {
     link::named(term, program, &["kitty", "ghostty", "wezterm"])
 }
@@ -208,7 +203,6 @@ fn resolve(source: &str, workspace: Option<&Path>) -> Result<PathBuf, Refusal> {
     }
 }
 
-/// The material a file gives: an SVG parsed once here, or the file whose header states its size.
 fn material(path: PathBuf) -> Result<Drawn, Refusal> {
     if !is_svg(&path) {
         return Ok(Drawn::File(path));
@@ -256,9 +250,7 @@ fn raster(
     pixels
 }
 
-/// Every pixel's colour spent on the alpha it is drawn with, because a sample mixes colours and not
-/// alphas: a field the picture was laid on carries none, and a colour that was half field is a
-/// lighter share of the light beside the head than the head was drawn with.
+/// Premultiply for the resize: a sample mixes colours and not alphas.
 fn inked(mut pixels: image::RgbaImage) -> image::RgbaImage {
     for pixel in pixels.pixels_mut() {
         let alpha = u32::from(pixel[3]);
@@ -269,9 +261,8 @@ fn inked(mut pixels: image::RgbaImage) -> image::RgbaImage {
     pixels
 }
 
-/// The colour poured back out of the alpha the sample spent, so the terminal is handed the picture
-/// as it is written and not as it was held: a sample's ringing is held to the `light` the picture
-/// reaches first, or a pixel brighter than its own alpha pours out as light it never carried.
+/// Pours the colour back out of the alpha it spent, held to the `light` the picture reaches first,
+/// so no pixel pours out brighter than its alpha.
 fn straight(mut pixels: image::RgbaImage, light: u8) -> image::RgbaImage {
     for pixel in pixels.pixels_mut() {
         let alpha = u32::from(pixel[3]);

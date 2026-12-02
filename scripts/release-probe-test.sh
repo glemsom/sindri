@@ -155,27 +155,27 @@ run_stage() {
   CODE=$?
 }
 
-assert_code() { # want desc
+assert_code() {
   if [[ $CODE == "$1" ]]; then ok "$2: exit $CODE"; else
     bad "$2: exit $CODE, want $1"; printf '  output:\n%s\n' "$OUT"; fi
 }
-assert_line() { # exact-line desc
+assert_line() {
   if grep -qxF -- "$1" <<<"$OUT"; then ok "$2: '$1'"; else
     bad "$2: missing line '$1'"; printf '  output:\n%s\n' "$OUT"; fi
 }
-assert_has() { # substring desc
+assert_has() {
   if [[ $OUT == *"$1"* ]]; then ok "$2: names $1"; else
     bad "$2: never names $1"; printf '  output:\n%s\n' "$OUT"; fi
 }
-assert_not_failed() { # desc -- the verdicts a stage that failed never prints
+assert_not_failed() {
   if [[ $CODE == 0 || $CODE == 77 ]]; then ok "$1: exit $CODE"; else
     bad "$1: exit $CODE, want 0 or 77"; printf '  output:\n%s\n' "$OUT"; fi
 }
-assert_arg() { # want -- the argv the stage recorded names it
+assert_arg() {
   if [[ " ${argv:-} " == *" $1 "* ]]; then ok "the build: asks for $1"; else
     bad "the build: never asks for $1 (argv: ${argv:-none})"; fi
 }
-refute() { # substring desc -- no line may carry it
+refute() {
   if grep -qF -- "$1" <<<"$OUT"; then
     bad "$2: output carries '$1'"; printf '  output:\n%s\n' "$OUT"; else
     ok "$2: never says '$1'"; fi

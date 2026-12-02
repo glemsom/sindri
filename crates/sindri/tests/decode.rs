@@ -75,8 +75,8 @@ fn a_reported_enter_without_a_modifier_still_sends() {
 
 #[test]
 fn a_reported_key_is_the_key_the_byte_beside_it_would_be() {
-    // A terminal asked for the protocol reports the keys that name no glyph as `CSI code;mods u`,
-    // so every key the frame answers has to be answered in that spelling too.
+    // A terminal asked for the protocol reports glyph-less keys as `CSI code;mods u`, so every
+    // key the frame answers needs that spelling too.
     for (bytes, named) in [
         (&b"\x1b[99;5u"[..], Key::Cancel),
         (&b"\x1b[113;5u"[..], Key::Quit),

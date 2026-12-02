@@ -2,8 +2,7 @@ use crate::composer::Key;
 
 pub const CAP: usize = 8;
 
-/// How a query sits in a spelling, strongest first: the order of the variants is the order the rows
-/// come in.
+/// How a query sits in a spelling, strongest first; the variants' order is the rows' order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Rank {
     NameStarts,

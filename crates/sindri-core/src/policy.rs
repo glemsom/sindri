@@ -47,7 +47,6 @@ impl fmt::Display for Enforcement {
     }
 }
 
-/// Whether a command may reach the machine's network.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Network {
@@ -77,8 +76,6 @@ pub struct WritableSet {
 }
 
 impl WritableSet {
-    /// Canonical is read against the filesystem and not as string tidying: a path is resolved
-    /// through its symlinks and its `..`, so two spellings of one directory are one directory.
     pub fn new<I, P>(paths: I) -> Result<WritableSet, BoundaryError>
     where
         I: IntoIterator<Item = P>,
@@ -103,8 +100,8 @@ impl WritableSet {
             resolved.push(canonical);
         }
 
-        // Both checks below read adjacent pairs only because of this sort: a duplicate lands
-        // beside its twin, and a path's ancestor always sorts before it.
+        // The adjacent-pair checks below depend on this sort: duplicates land side by
+        // side, and an ancestor always sorts before its descendants.
         resolved.sort();
 
         for pair in resolved.windows(2) {
@@ -184,15 +181,13 @@ impl Boundary {
         })
     }
 
-    /// The one file outside the declared set a forwarded agent writes: `known_hosts`, and
-    /// never the directory it sits in.
+    /// The one file outside the declared set a forwarded agent writes, never the directory it sits in.
     pub fn with_known_hosts(mut self, known_hosts: Option<PathBuf>) -> Self {
         self.known_hosts = known_hosts;
         self
     }
 
-    /// The staged drop-ins the sandbox mounts over `SYSTEM_SSH_CONFIG_D`, read-only and read by
-    /// ssh in place of the host's.
+    /// The staged drop-ins the sandbox mounts over `SYSTEM_SSH_CONFIG_D`, read-only, in place of the host's.
     pub fn with_ssh_config(mut self, ssh_config: Option<PathBuf>) -> Self {
         self.ssh_config = ssh_config;
         self
@@ -202,8 +197,6 @@ impl Boundary {
         self.ssh_config.as_deref()
     }
 
-    /// Every path a command may write: the declared set, and the agent's record of hosts when
-    /// the launch forwards one.
     pub fn granted(&self) -> Vec<&Path> {
         let mut granted: Vec<&Path> = self.writable.paths().iter().map(PathBuf::as_path).collect();
         granted.extend(self.known_hosts.as_deref());
@@ -249,8 +242,8 @@ impl Boundary {
         self.network
     }
 
-    /// The same boundary with the machine's own network: the proof asks for it first, so a
-    /// machine that can make no sandbox at all is still named as that and not as this.
+    /// The same boundary on the machine's own network, asked for first: a machine that can
+    /// make no sandbox must be named as that, not as a network refusal.
     pub(crate) fn sharing_network(&self) -> Boundary {
         let mut boundary = self.clone();
         boundary.network = Network::Shared;
@@ -330,9 +323,9 @@ pub struct PolicyRecord {
     pub description: String,
 }
 
-/// The `known_hosts` a forwarded agent appends to, when the launch asked for an agent and the file
-/// already exists: a run records a host it meets and creates nothing. ssh expands `~` from the
-/// passwd entry, so a `HOME` naming another directory names a file ssh will not write.
+/// The `known_hosts` a forwarded agent appends to, and only where that file already exists: a run
+/// records a host it meets and creates nothing. ssh expands `~` from the passwd entry, so a `HOME`
+/// naming another directory names a file ssh will not write.
 pub fn agent_known_hosts(config: &Config, environment: &impl Environment) -> Option<PathBuf> {
     if config.ssh_agent != Some(true) {
         return None;
@@ -346,9 +339,9 @@ pub fn agent_known_hosts(config: &Config, environment: &impl Environment) -> Opt
     known_hosts.is_file().then_some(known_hosts)
 }
 
-/// The host's ssh config drop-ins copied where ssh will accept them, when the launch asked for
-/// an agent. ssh refuses a config file reached through `Include` unless root or the invoking
-/// user owns it, and inside the sandbox's single-mapping user namespace root reads as `nobody`.
+/// The host's ssh config drop-ins copied where ssh will accept them: ssh refuses a config file
+/// reached through `Include` unless root or the invoking user owns it, and root reads as `nobody`
+/// inside the sandbox's single-mapping user namespace.
 pub fn agent_ssh_config(config: &Config, drop_ins: &Path, temp: &Path) -> Option<PathBuf> {
     if config.ssh_agent != Some(true) {
         return None;
@@ -363,7 +356,7 @@ pub fn agent_ssh_config(config: &Config, drop_ins: &Path, temp: &Path) -> Option
     for path in &drop_ins {
         let copy = staged.join(path.file_name()?);
         std::fs::copy(path, &copy).ok()?;
-        // A drop-in the host made group-writable would fail the same check on the far side.
+        // A group-writable drop-in would fail the same ownership check inside the sandbox.
         std::fs::set_permissions(&copy, std::fs::Permissions::from_mode(0o644)).ok()?;
     }
     (!drop_ins.is_empty()).then_some(staged)

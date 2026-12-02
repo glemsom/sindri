@@ -197,7 +197,7 @@ impl Ask {
         let Some(window) = self.capacity else {
             return Ok(());
         };
-        // Serialized bytes deliberately overcount tokenized text and include protocol overhead.
+        // Serialized bytes deliberately overcount tokens and include protocol overhead.
         let bytes = self.capacity_bytes()?;
         let required = bytes
             .saturating_add(self.output_headroom)
@@ -889,8 +889,7 @@ fn credential_source(wire: Wire) -> String {
 pub struct Failure {
     pub verdict: Verdict,
     pub retryable: bool,
-    /// Whether text or reasoning had already streamed when this failed: such a reply
-    /// is never retried, however retryable its verdict.
+    /// Text or reasoning had already streamed: such a reply is never retried, however retryable its verdict.
     pub streamed: bool,
     pub message: Redacted,
 }
@@ -935,8 +934,8 @@ impl fmt::Display for Failure {
 }
 
 fn verdict_of(error: &ProviderError) -> Verdict {
-    // A reply cut short mid-stream is the transport's failure and not the dialect's: rig
-    // calls it a response failure, and calls a reply that stalled a timeout.
+    // A reply cut short mid-stream is the transport's failure, not the dialect's,
+    // though rig reports it as a response failure.
     match error {
         ProviderError::Truncated => return Verdict::Transport,
         ProviderError::Stalled(_) => return Verdict::Timeout,
@@ -1032,8 +1031,7 @@ impl Client {
                 items.3.is_some() && items.1.as_ref() == Some(&ask.replay_target())
             })
         }) && ask.endpoint.wire() == Wire::Anthropic;
-        // A session resolved here joins the set this ask is scrubbed with, so a wire
-        // that echoes it back is echoed back masked.
+        // A session resolved here joins the secrets this ask is scrubbed with, so an echoed key is masked.
         let mut secrets = self.secrets.clone();
         let credential = self.credential(&ask.credential, &mut secrets)?;
         let Some(key) = credential else {

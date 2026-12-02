@@ -8,9 +8,8 @@ use super::*;
 use crate::config::Config;
 use std::time::{Duration, Instant};
 
-/// `ETXTBSY` is what the kernel answers when a file is open for writing anywhere at the
-/// moment it is executed, and every stand-in here is a file this process wrote a moment
-/// earlier: so a busy one is asked again, and one that is really broken still fails.
+/// `ETXTBSY` is what the kernel answers when the file it executes is open for writing anywhere at
+/// that moment; every stand-in here was written a moment earlier, so a busy one is asked again.
 fn proved(bwrap: &Path, boundary: &Boundary, session_temp: &Path) -> Result<Proof, Card> {
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {

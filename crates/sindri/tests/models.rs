@@ -66,8 +66,7 @@ fn catalogue(names: Vec<String>) -> Listing {
             .collect::<Vec<String>>()
             .join(",")
     );
-    // Leaked so it is the `'static` text a canned answer needs: this catalogue is one a test wrote, and
-    // nothing reads it afterwards.
+    // Leaked to the `'static` a canned answer needs: a catalogue the test wrote, read once.
     let replay = Replay::new([Canned::reply(200, Box::leak(catalogue.into_boxed_str()))]);
     let at = Endpoint::own(sindri_core::wire::Wire::Anthropic);
     Client::over(replay, SecretSet::default())

@@ -13,8 +13,7 @@ use crate::policy::Boundary;
 
 pub const VARIABLE: &str = "SINDRI_LAUNCH";
 
-/// The variable an agent's socket is named by. The socket is already visible through the
-/// read-only bind of `/`, so naming it is all a confined command needs.
+/// The variable an agent's socket is named by; the read-only bind of `/` already makes it visible.
 const AGENT: &str = "SSH_AUTH_SOCK";
 
 #[derive(Deserialize, Serialize)]

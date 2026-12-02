@@ -125,9 +125,8 @@ impl Tree {
 }
 
 impl HostOpener {
-    /// Spawns the fake opener, retrying while the script it was handed is
-    /// still open for writing elsewhere in this process: tests run on forked
-    /// threads, so a fixture written a moment ago can be `ETXTBSY`.
+    /// Retries while the script is still open for writing elsewhere in this process: a fixture
+    /// written a moment ago can be `ETXTBSY`.
     fn open_patiently(&self, opening: &Opening) -> Handover {
         let deadline = Instant::now() + PATIENCE;
         loop {

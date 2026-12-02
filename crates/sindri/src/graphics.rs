@@ -6,13 +6,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 /// one face a diagram's labels are set in, whatever the machine has installed.
 const LABEL_FONT: &[u8] = include_bytes!("../fonts/LiberationSans-Regular.ttf");
 
-/// The family the bundled font is filed under. A drawing naming a family nothing here
-/// carries falls back to the sans-serif face, so this is that face too.
+/// A drawing naming a family the database lacks falls back to sans-serif, so this is that face
+/// too.
 const LABEL_FAMILY: &str = "Liberation Sans";
 
-/// The most cells one picture may take, on either axis: no terminal is two hundred columns of
-/// a single picture, and no transcript a hundred rows. The ceiling is also what stands between
-/// a hostile SVG's declared size and an allocation of gigabytes, before a pixel is asked for.
+/// The most cells one picture may take on either axis: also what stands between a hostile SVG's
+/// declared size and an allocation of gigabytes, before a pixel is asked for.
 const MAX_COLS: u16 = 200;
 const MAX_ROWS: u16 = 100;
 
@@ -50,8 +49,6 @@ impl Default for CellSize {
     }
 }
 
-/// The cells a picture may be fitted into: no picture of a frame's own takes more, and a band or a
-/// line gives it less.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Room {
     cols: u16,
@@ -105,8 +102,6 @@ impl Footprint {
         }
     }
 
-    /// These cells shrunk into `room`: one scale on both axes, so the picture keeps its shape, and
-    /// never grown. The room is the one place a shape is given up.
     pub(crate) fn fitted(self, room: Room) -> Footprint {
         let room = Room {
             cols: room.cols.clamp(1, MAX_COLS),
@@ -184,8 +179,8 @@ impl Svg {
         let mut pixmap = tiny_skia::Pixmap::new(width, height).ok_or(Refusal::Unrenderable)?;
 
         let size = self.tree.size();
-        // One scale for both axes: the footprint rounds each axis up to a whole cell, and
-        // scaling them apart would tilt every diagram. The translate splits what is left over.
+        // One scale on both axes, or the footprint's per-axis rounding tilts every diagram; the
+        // translate splits what is left over.
         let scale = (width as f32 / size.width()).min(height as f32 / size.height());
         let transform = tiny_skia::Transform::from_scale(scale, scale).post_translate(
             (width as f32 - size.width() * scale) / 2.0,
@@ -208,8 +203,7 @@ pub enum Refusal {
     Unreadable {
         reason: String,
     },
-    /// Unreachable today — `usvg` refuses a zero size and falls back for a viewBox it cannot
-    /// use — and kept as the guard between the fit's scale and a division by zero.
+    /// Unreachable today, and kept as the guard between the fit's scale and a division by zero.
     Sizeless,
     TooLarge {
         cols: u16,
@@ -241,9 +235,8 @@ impl std::fmt::Display for Refusal {
     }
 }
 
-/// The options every parse is done with, made once so a hundred pictures load the font once.
-/// A font database with nothing in it does not fail: `usvg` converts a label to no paths and it
-/// vanishes. So one bundled font is loaded, and this crate's `usvg` cannot read the machine's.
+/// Made once so every picture shares one font load. An empty database does not fail: `usvg` turns
+/// a label into no paths and it vanishes, and this crate's `usvg` cannot read the machine's fonts.
 fn options() -> &'static usvg::Options<'static> {
     static OPTIONS: OnceLock<usvg::Options<'static>> = OnceLock::new();
     OPTIONS.get_or_init(|| {

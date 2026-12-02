@@ -12,7 +12,7 @@ pub enum Clip {
     Edge,
 }
 
-/// The columns `text` takes on a row: a wide glyph two cells, a combining mark none.
+/// Columns `text` takes on a row: a wide glyph two cells, a combining mark none.
 pub fn cells(text: &str) -> u16 {
     u16::try_from(text.width()).unwrap_or(u16::MAX)
 }
@@ -43,8 +43,6 @@ pub fn pad(text: &str, columns: u16) -> String {
     padded
 }
 
-/// Answers the columns it clipped the row to, so what a copy of that row holds stops where its glyphs
-/// stop.
 pub fn write<S: AsRef<str>, D: Copy + Into<Look>>(
     buffer: &mut Buffer,
     row: Rect,
@@ -61,9 +59,8 @@ pub fn write<S: AsRef<str>, D: Copy + Into<Look>>(
         let room = usize::from(row.right().saturating_sub(x));
         let ground = buffer.cell((x, row.y)).map(|cell| cell.style());
         let (next, _) = buffer.set_stringn(x, row.y, text.as_ref(), room, look.style(palette));
-        // `set_stringn` resets the cell a wide glyph hides, ground and all, which would read the band
-        // the row sits on through the hole it leaves: the run is claimed in the look it was written
-        // in, over the ground the cell had before it.
+        // `set_stringn` resets the cell a wide glyph hides, ground and all, so the band under the
+        // row would show through: the run is re-claimed over the ground the cell held.
         if wide(text.as_ref()) {
             claim(
                 buffer,

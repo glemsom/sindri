@@ -22,13 +22,13 @@ const SHIFT: u32 = 1;
 
 const CTRL: u32 = 4;
 
-/// Alt, super, hyper and meta: no act of this frame's is held with one of them.
+/// Alt, super, hyper and meta report bits: no act of this frame is held with one of them.
 const UNANSWERED: u32 = 2 | 8 | 16 | 32;
 
 /// Caps lock and num lock, which a report carries beside the keys held and name no key.
 const LOCKS: u32 = 64 | 128;
 
-/// The bits a modifier mask holds, counted from one: shift, then alt, ctrl and super.
+/// The shift, alt and ctrl bits of a pointer report's button field.
 const MODIFIERS: u32 = 4 | 8 | 16;
 
 /// The bit a pointer report sets when the pointer moved and no button was pressed.
@@ -37,18 +37,17 @@ const MOTION: u32 = 32;
 /// `ESC [ 2 0 1 ~`: the sequence that ends a bracketed paste, so all before it is one paste.
 const PASTE_END: &[u8] = b"\x1b[201~";
 
-/// The string terminator, `ESC \`. Ghostty reads the picture query's `a=q` as an image to load,
-/// finds no size in it, and answers `EINVAL: dimensions required` on the APC string once per
-/// feature asked: words the terminal says, and no keys of the reader's.
+/// The string terminator, `ESC \`: Ghostty reads the picture query's `a=q` as an image to load and
+/// answers `EINVAL: dimensions required` on an APC string once per feature asked.
 const ANSWER_END: &[u8] = b"\x1b\\";
 
-/// The bytes a key arrives as, kept until the sequence they start is complete: a terminal is
-/// free to send one key in as many reads as it likes.
+/// The bytes a key arrives as, kept until the sequence they start is complete: a terminal may send
+/// one key in as many reads as it likes.
 pub struct Decoder {
     pending: Vec<u8>,
-    /// Whether the newest read was one byte, which is the only thing that tells the `Enter` key
-    /// from a paste's line break, and a bare `ESC` from the first byte of a sequence: no keyboard
-    /// puts two keys in one read.
+    /// Whether the newest read was one byte: nothing else tells the `Enter` key from a paste's
+    /// line break, or a bare `ESC` from the first byte of a sequence. No keyboard puts two keys in
+    /// one read.
     alone: bool,
     pasting: bool,
 }
@@ -86,9 +85,8 @@ impl Decoder {
         let Some(&byte) = self.pending.first() else {
             return Step::Waiting;
         };
-        // An `ESC` that arrived alone is the Esc key: a sequence that opens with it brings the
-        // bytes saying which, and waiting for one a keyboard may never send is a screen nobody can
-        // close.
+        // An `ESC` that arrived alone is the Esc key: waiting for a sequence a keyboard may never
+        // send is a screen nobody can close.
         if byte == ESCAPE && self.pending.len() == 1 && self.alone {
             self.take(1);
             return Step::Event(Event::Key(Key::Escape));
@@ -107,9 +105,8 @@ impl Decoder {
             };
         }
         self.take(1);
-        // A carriage return that came with more of its burst, before or after it, is a paste's line
-        // break: a clipboard's newline reaches a terminal as the byte its Enter key would send, and
-        // no line break in a paste may send.
+        // A carriage return that came with more of its burst is a paste's line break: a clipboard's
+        // newline reaches a terminal as the byte its Enter key would send.
         let key = match byte {
             b'\r' if self.alone => Key::Enter,
             b'\r' => Key::Newline,
@@ -127,8 +124,6 @@ impl Decoder {
             Some(b'[') => self.control(),
             Some(b'_') => self.answer(),
             Some(b'O') => {
-                // The older single-shift arrows: `ESC O A` is the up arrow under a terminal that
-                // does not speak the protocol.
                 let Some(&last) = self.pending.get(2) else {
                     return Step::Waiting;
                 };
@@ -138,8 +133,7 @@ impl Decoder {
                     None => Step::Taken,
                 }
             }
-            // An `ESC` with no case here loses its `ESC`, and the bytes after it are typed as the
-            // reader's own: every sequence a terminal can answer a query with is handled above.
+            // An `ESC` with no case here loses its `ESC`; the bytes after it type as the reader's own.
             Some(_) => {
                 self.take(1);
                 Step::Taken
@@ -147,8 +141,8 @@ impl Decoder {
         }
     }
 
-    /// The APC string a terminal answers with: everything up to the terminator is the terminal's
-    /// own, and a string still on its way is waited for, so no word of it is typed.
+    /// The APC string a terminal answers with: everything up to the terminator is the terminal's,
+    /// and a string still on its way is waited for so no word of it is typed.
     fn answer(&mut self) -> Step {
         let Some(end) = self
             .pending
@@ -174,16 +168,15 @@ impl Decoder {
         self.take(last_at + 1);
         match (last, params.as_str()) {
             // A modified arrow says so between the bracket and its final byte: the one spelling
-            // terminals use for `Shift+↑` and `Shift+↓`.
+            // terminals use for `Shift+↑`.
             (b'A', _) if shifted(&params) => Step::Event(Event::Key(Key::ShiftUp)),
             (b'B', _) if shifted(&params) => Step::Event(Event::Key(Key::ShiftDown)),
             (b'C', _) if shifted(&params) => Step::Event(Event::Key(Key::ShiftRight)),
             (b'D', _) if shifted(&params) => Step::Event(Event::Key(Key::ShiftLeft)),
-            // `Shift+Tab` is `CSI Z` on every terminal, and `CSI 1;2Z` under one that says which
-            // modifier it held.
+            // `Shift+Tab` is `CSI Z` on every terminal, and `CSI 1;2Z` on one that names the modifier.
             (b'Z', _) => Step::Event(Event::Key(Key::BackTab)),
-            // `CSI I` and `CSI O`, the reports a terminal sends when its window becomes the one
-            // being read and when it stops: neither names a glyph, so neither is a key.
+            // `CSI I` and `CSI O` report a window becoming the one read and stopping: neither names
+            // a glyph, so neither is a key.
             (b'I', _) => Step::Event(Event::Focus(true)),
             (b'O', _) => Step::Event(Event::Focus(false)),
             (b'H', _) | (b'~', "1") | (b'~', "7") => Step::Event(Event::Key(Key::Home)),
@@ -209,9 +202,8 @@ impl Decoder {
         }
     }
 
-    /// The bracketed paste that is arriving: everything up to the sequence that ends it, as one
-    /// edit. Until that sequence lands there is no event at all, which is what makes a line break
-    /// inside a paste unable to send it.
+    /// The bracketed paste that is arriving, as one edit. Until the sequence that ends it lands
+    /// there is no event at all, which is what keeps a line break inside a paste from sending it.
     fn pasted(&mut self) -> Step {
         let Some(end) = self
             .pending
@@ -227,8 +219,7 @@ impl Decoder {
     }
 
     /// One glyph off the front of the bytes, or nothing while its last bytes are still on their
-    /// way: a paste in a language this keyboard is not in arrives a read at a time, and half a
-    /// glyph is not a glyph.
+    /// way: a paste in a language this keyboard is not in arrives a read at a time.
     fn glyph(&mut self) -> Option<char> {
         let width = match self.pending.first() {
             Some(0xc0..=0xdf) => 2,
@@ -257,8 +248,8 @@ impl Default for Decoder {
     }
 }
 
-/// The mask a modifier field holds, one more than shift, alt, ctrl and super: nothing when the
-/// field is not a number, which is a terminal saying no modifier was held.
+/// The mask a modifier field holds, one more than the bits: nothing when the field is not a number,
+/// which is a terminal saying no modifier was held.
 fn held(field: &str) -> Option<u32> {
     let field = field.split(':').next().unwrap_or_default();
     field.parse::<u32>().ok().map(|held| held.saturating_sub(1))
@@ -269,8 +260,7 @@ fn shifted(params: &str) -> bool {
     held(modifiers).is_some_and(|held| held & SHIFT != 0)
 }
 
-/// The key an arrow's final byte names, in either spelling: `ESC O A` and `CSI A` are the up
-/// arrow.
+/// The key an arrow's final byte names, in either spelling: `ESC O A` and `CSI A` are both up.
 fn arrow(last: u8) -> Option<Key> {
     match last {
         b'A' => Some(Key::Up),
@@ -292,7 +282,7 @@ fn control(byte: u8) -> Option<Key> {
         0x0f => Some(Key::Fold),
         0x7f | 0x08 => Some(Key::Backspace),
         // `Ctrl-J` is the plain newline every terminal sends: it breaks a line and does not send
-        // one, and `Enter` is the carriage return `Ctrl-M` is.
+        // one. `Enter` is the carriage return, `Ctrl-M`.
         b'\n' => Some(Key::Newline),
         b'\r' => Some(Key::Enter),
         ESCAPE => Some(Key::Escape),
@@ -321,8 +311,8 @@ fn pointer(last: u8, params: &str) -> Option<Pointer> {
 }
 
 fn reported(params: &str) -> Option<Key> {
-    // A report says which glyph a layout's shift makes of the key after a colon, and the key
-    // before it is the one the frame answers.
+    // A report says which glyph the layout's shift makes of the key after a colon; the key before
+    // it is the one the frame answers.
     let (code, modifiers) = params.split_once(';').unwrap_or((params, "1"));
     let code: u32 = code.split(':').next()?.parse().ok()?;
     let modifiers = held(modifiers)? & !LOCKS;
@@ -336,13 +326,12 @@ fn reported(params: &str) -> Option<Key> {
         13 if shift || ctrl => Some(Key::Newline),
         9 if modifiers == 0 => Some(Key::Tab),
         9 if shift => Some(Key::BackTab),
-        // A key that prints nothing is the key its byte would have been, shift or no shift: a
-        // reader correcting a typo deletes as surely with shift down as without it.
+        // A key that prints nothing answers as its byte, shift or no shift.
         27 => Some(Key::Escape),
         127 => Some(Key::Backspace),
         _ if ctrl => control(control_byte(code)?),
-        // Space is the one key a terminal reports and never types, having no legacy spelling to
-        // send as text. Its report names the key and not the glyph, so no other code reads as one.
+        // Space is reported and never typed: it has no legacy spelling to send as text, so its
+        // report is the only thing that names it.
         32 => Some(Key::Char(' ')),
         _ => None,
     }

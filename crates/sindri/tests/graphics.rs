@@ -34,9 +34,8 @@ fn inked(image: &image::RgbaImage) -> usize {
     image.pixels().filter(|pixel| pixel.0[3] > 0).count()
 }
 
-/// `usvg` turns a `<text>` into paths while it parses, so a font database with nothing in it drops the
-/// label silently, with no error. This draws the same label through a parser with no font, to prove
-/// the bundled one is what puts the words in the picture.
+/// `usvg` turns a `<text>` into paths while it parses, so a font database with nothing in it
+/// drops the label silently and with no error; this draws it through a parser with no font.
 #[test]
 fn a_label_is_drawn_in_the_bundled_font_so_a_machine_with_no_fonts_still_shows_it() {
     let label = format!(

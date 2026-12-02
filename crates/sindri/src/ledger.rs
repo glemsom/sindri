@@ -129,8 +129,6 @@ impl Fill {
         self.percent
     }
 
-    /// Whether the run is near the ceiling it is drawn in the accent past: the one turn the meter's
-    /// own cells make, which the gauge under it makes too.
     pub(crate) fn turned(&self) -> bool {
         self.percent >= FULL
     }
@@ -366,8 +364,8 @@ impl Value {
         self
     }
 
-    // A value states the word it ends in, opening past the cells drawn in front of it: a word it
-    // merely holds states nothing, so no big glyph lands over the label beside it.
+    // Only a word the value ends in is stated big, opening past the cells drawn in front of it; a
+    // word it merely holds would land a big glyph over the label beside it.
     pub(crate) fn stating(mut self, word: &str) -> Value {
         if let Some(front) = self.text.strip_suffix(word) {
             self.big.push(Span {
@@ -462,8 +460,7 @@ pub(crate) struct Spelling {
 
 impl Spelling {
     fn of(figure: String, unit: &str) -> Spelling {
-        // `at` counts the row's drawn columns, so the unit opens past the cells the figure is
-        // drawn on.
+        // `at` counts the row's drawn columns, so the unit opens past the SCALE cells of the figure.
         let at = pen::cells(&figure).saturating_mul(crate::size::SCALE);
         Spelling {
             text: format!("{figure}{unit}"),
@@ -660,7 +657,6 @@ impl RailBand {
         }
     }
 
-    /// The row under the face, where the frame draws the hairline that closes it.
     pub fn ruled(self) -> Option<u16> {
         let picture = self.picture?;
         let y = picture.y.saturating_add(picture.height);
@@ -842,8 +838,8 @@ fn rail_rows(facts: &Facts, rail: Rail, area: Rect, marker: Option<&Pulse>) -> V
     }
 }
 
-// A State's word stands two rows tall, so it is laid only where no word of another row stands in
-// the columns it claims: a run set over a word already written draws two in one cell.
+// A State's word stands two rows tall, so a run set over a word already written draws two in one
+// cell.
 pub(crate) fn withheld_state_word(rows: &mut [Row], ruled: Option<u16>) {
     let claimed: Vec<(usize, usize)> = {
         let laid: &[Row] = rows;
@@ -981,8 +977,6 @@ impl Span {
         }
     }
 
-    // Whether the terminal is offered a span is the row's to decide: a run is laid only where the
-    // row holds its columns, and a two-row run only where the row under it stands inside the band.
     fn laid(&self, area: Rect) -> Option<Sized> {
         let run = self.run();
         let columns = self.at.saturating_add(run.width()) <= area.width;
@@ -1051,9 +1045,8 @@ impl Part {
         u16::try_from(columns).unwrap_or(u16::MAX)
     }
 
-    // A bigger figure stands over the plain text of its value, so the whole of that text goes: a
-    // picture under a sized word shows through the glyph it covers. Only a frame that spells its
-    // runs draws this one, because a terminal that scales no text draws the value as it stands.
+    // A sized word covers the plain text of its value, and a picture under it shows through the
+    // glyph, so the whole text goes.
     pub(crate) fn draw(
         &self,
         buffer: &mut Buffer,
@@ -1330,7 +1323,6 @@ fn known(facts: &Facts, shape: Shape, marker: Option<&Pulse>) -> Vec<Fact> {
             Shape::Strip => false,
         };
         if let Some(count) = count.filter(|_| spelled) {
-            // The foot's spend figure is the only figure the rail sets big.
             stated.push(match kind {
                 Kind::Input if shape == Shape::Ledger => {
                     Fact::valued(kind, spelling(count).value())

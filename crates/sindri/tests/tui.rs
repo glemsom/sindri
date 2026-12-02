@@ -87,9 +87,8 @@ fn said(role: &str, words: &str) -> (String, String) {
     (String::from(role), String::from(words))
 }
 
-/// `CSI 16 t`, the one question a picture asks a terminal: report the size of a cell in pixels.
-/// A terminal answers `CSI 6;height;width t` and this launch is never answered, so it settles for
-/// the nominal cell — which is what makes the question visible as the bytes it is.
+/// `CSI 16 t`: asks the terminal for a cell's size in pixels. Nothing here answers it, so the
+/// launch settles for the nominal cell.
 const ASK_CELL: &[u8] = b"\x1b[16t";
 
 const ASK_KEYS: &[u8] = b"\x1b[>1u";
@@ -329,9 +328,8 @@ struct Pty {
 }
 
 impl Pty {
-    /// A fresh pseudo-terminal, nobody's controlling terminal, told its size: a pty that never says how
-    /// big it is leaves crossterm to `/dev/tty` or to a descriptor reporting nought by nought, and a
-    /// frame painted into no cells draws nothing — so a caret test passed only on a machine with a terminal.
+    /// A fresh pty, nobody's controlling terminal, told its size: a pty reporting nought by nought
+    /// leaves crossterm on `/dev/tty`, and a frame painted into no cells draws nothing.
     fn open() -> Pty {
         let master = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY).expect("a pseudoterminal");
         grantpt(&master).expect("the slave is granted");
@@ -342,9 +340,8 @@ impl Pty {
             .expect("the slave opens");
         tcsetwinsize(
             &slave,
-            // The cells are said, the pixels are not: a terminal that reports no pixel
-            // fields is the shape `the_cell_size_is_asked_of_the_terminal_once` needs, and it
-            // is the common case — most terminals fill neither field.
+            // Cells said, pixels not: most terminals fill neither pixel field, and this is the shape
+            // the cell-size test needs.
             Winsize {
                 ws_row: ROWS,
                 ws_col: COLS,
@@ -359,8 +356,8 @@ impl Pty {
         }
     }
 
-    /// The size the window now has, as a window manager sets it before it says so: the child is
-    /// nobody's controlling terminal's, so this alone delivers no `SIGWINCH` and the test sends one.
+    /// Sets the size a window manager would: the child is nobody's controlling terminal's, so
+    /// this delivers no `SIGWINCH` and the caller sends one.
     fn resized(&self, Size { cols, rows }: Size) {
         tcsetwinsize(
             &self.slave,
@@ -514,8 +511,8 @@ impl Session {
 
     fn starting(mut command: Command) -> (Session, Pty, Drawn) {
         let pty = Pty::open();
-        // A child sharing this session would ask a controlling terminal for a size and paint a
-        // frame the pty never heard of.
+        // Its own session, or the child asks a controlling terminal for a size and paints a frame
+        // the pty never heard of.
         unsafe {
             command.pre_exec(|| {
                 rustix::process::setsid().map_err(std::io::Error::from)?;
@@ -539,8 +536,8 @@ impl Session {
         self.sent("-INT")
     }
 
-    /// The report a window manager sends when the window changed size, sent the way `interrupt`
-    /// sends a cancel: the size a pty is given reaches no process that is nobody's terminal's child.
+    /// The report a window manager sends on a resize: a pty's size reaches no process that is
+    /// nobody's terminal's child.
     fn sent_window_change(&self) -> bool {
         self.sent("-WINCH")
     }
@@ -3807,7 +3804,6 @@ fn placed_at(bytes: &[u8], at: usize) -> (u16, u16) {
 /// Where a picture was sent, the cell it was placed at, and the cells it covers.
 type Sent = (usize, (u16, u16), (u16, u16));
 
-/// Every picture a frame sends, with the cells it is placed at and the cells it covers.
 fn sent_planes(bytes: &[u8]) -> Vec<Sent> {
     let mut sent = Vec::new();
     let mut from = 0;

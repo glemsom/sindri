@@ -36,8 +36,8 @@ impl SecretSet {
         set
     }
 
-    /// `secret` in the set's order, dropping an empty one: replacing it would put the mask
-    /// between every character of every string.
+    /// An empty secret is dropped: replacing it would put the mask between every character of every
+    /// string.
     pub fn add(&mut self, secret: impl Into<String>) {
         keep(Arc::make_mut(&mut self.secrets), secret.into());
     }
@@ -108,8 +108,7 @@ impl Serialize for Redacted {
 }
 
 impl<'de> Deserialize<'de> for Redacted {
-    /// Holds no secrets: the set that scrubbed it belonged to the writer, so what is read
-    /// back is already safe.
+    /// Holds no secrets: what is read back was already scrubbed by the writer's set.
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Redacted, D::Error> {
         Ok(Redacted {
             text: String::deserialize(deserializer)?,

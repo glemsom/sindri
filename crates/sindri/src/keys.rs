@@ -527,7 +527,7 @@ impl Stack {
         );
         let mut rows = Vec::new();
         for (at, mode) in modes.into_iter().enumerate() {
-            // The card is titled for the screen it opened on, so its top mode is not named twice.
+            // The card is titled for the screen it opened on: its top mode is not named twice.
             if at > 0 {
                 rows.push(list::whole(mode.name(), Look::plain(Ink::Dim)));
             }

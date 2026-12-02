@@ -1,6 +1,4 @@
-//! The `git describe` of the commit this was built at, and that commit's own date, handed
-//! to the crate as compile-time constants. Nothing here reads a clock or writes the tree it
-//! reads, so an unchanged tree builds to the same bytes and relinks nothing.
+//! Writes no file and reads no clock: an unchanged tree must build to the same bytes.
 
 use std::path::PathBuf;
 use std::process::{Command, Output};
@@ -23,8 +21,7 @@ fn main() {
     }
 }
 
-/// `git describe --tags --always`, with a `-dirty` suffix this script appends itself:
-/// asking git for `--dirty` would rewrite the index the build watches.
+/// Appends `-dirty` itself: `git describe --dirty` would rewrite the index the build watches.
 fn describe() -> Option<String> {
     let described = git(&["describe", "--tags", "--always"])?;
     if dirty() {
@@ -33,9 +30,8 @@ fn describe() -> Option<String> {
     Some(described)
 }
 
-/// `status` and not `diff-index --quiet`: only `status` refreshes the index in memory
-/// first, so a file merely `touch`ed does not read as modified while its contents are the
-/// commit's. `--no-optional-locks` keeps that refresh from writing the index this watches.
+/// `status` refreshes the index in memory, so a merely `touch`ed file is not dirty;
+/// `--no-optional-locks` keeps that refresh from writing the index this watches.
 fn dirty() -> bool {
     let asked = run(&[
         "--no-optional-locks",
@@ -57,8 +53,7 @@ fn package_version() -> String {
     std::env::var("CARGO_PKG_VERSION").unwrap_or_else(|_| String::from("0.0.0"))
 }
 
-/// `rev-parse --git-path` puts these where git really keeps them in a linked worktree,
-/// where `.git` is a file; a path that is not there is not watched.
+/// `rev-parse --git-path` finds them in a linked worktree, where `.git` is a file.
 fn watch_what_changes_the_answer() {
     let mut watched: Vec<String> = ["HEAD", "index", "packed-refs"]
         .iter()
@@ -91,8 +86,7 @@ fn git(args: &[&str]) -> Option<String> {
     (!said.is_empty()).then_some(said)
 }
 
-/// One git command; nothing only when git could not be run at all — an exit status is an
-/// answer here, not a failure.
+/// `None` only when git could not be run; an exit status is an answer, not a failure.
 fn run(args: &[&str]) -> Option<Output> {
     let manifest = std::env::var_os("CARGO_MANIFEST_DIR")?;
     Command::new("git")

@@ -17,8 +17,7 @@ pub struct Endpoint {
     route: Option<Route>,
 }
 
-/// Two endpoints are the same when they name one wire at one address: the route is how a run asks
-/// it, and cannot change which names a wire serves.
+/// `route` is left out: it changes how a run asks a wire, not which names the wire serves.
 impl PartialEq for Endpoint {
     fn eq(&self, other: &Endpoint) -> bool {
         self.wire == other.wire && self.base_url == other.base_url
@@ -58,10 +57,9 @@ impl Endpoint {
         self.base_url.as_deref()
     }
 
-    /// rig reads the route off the served name unless the run named one, and a dialect that serves
-    /// one endpoint names none.
+    /// rig reads the route off the served name unless the run named one; a dialect serving one endpoint names none.
     pub fn route_of(&self, model: &str) -> Option<Route> {
-        // The client is built with no key: routing reads the served name, never a credential.
+        // No key: routing reads the served name, never a credential.
         match self.serving("") {
             Serving::Messages(_) => None,
             Serving::OpenAi(config) => Some(Route::of(&OpenAiWire::new(config, model.to_owned()))),
@@ -107,8 +105,7 @@ impl fmt::Display for Endpoint {
     }
 }
 
-// rig's two configurations are far apart in size and one of each is built per job, so the box
-// clippy asks for is an allocation bought with nothing.
+// rig's two configurations differ hugely in size; the box clippy asks for costs an allocation per build.
 #[allow(clippy::large_enum_variant)]
 pub(super) enum Serving {
     Messages(AnthropicConfig),

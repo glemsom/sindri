@@ -22,7 +22,6 @@ pub fn over_rail(cols: u16, surface: &Surface) -> Option<Picture> {
     }
 }
 
-/// The face one frame asks the terminal for: the picture and the cells it stands on.
 #[derive(Clone, Debug)]
 pub struct Face {
     picture: Picture,
@@ -51,8 +50,6 @@ impl Face {
         self.cell
     }
 
-    /// Holds the face's picture at the size it is drawn for and puts it on the cells it stands on,
-    /// through the terminal's own account of what it keeps.
     pub fn stand(&self, held: &mut Held) {
         let cells = self.picture.cells();
         let kept = Kept::of(

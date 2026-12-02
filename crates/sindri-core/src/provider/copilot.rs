@@ -20,7 +20,7 @@ const SESSION_FIELD: &str = "token";
 
 const GITHUB_FIELD: &str = "github_token";
 
-/// A wire refuses a credential with these: a sign-in gone bad, not a wire gone quiet.
+/// A wire refuses a credential with these; not a wire gone quiet.
 const REFUSED: [u16; 2] = [401, 403];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -102,8 +102,7 @@ impl Store {
         let record = self.record();
         let secrets = secrets_of(&record);
         // Read before the resolve: rig drops a token the exchange refused, and
-        // afterwards the store cannot say whether it ever held one — the
-        // difference between a sign-in the wire will not take and none at all.
+        // the store then cannot tell a refused sign-in from none at all.
         let had_sign_in = holds_github_token(&record);
         let authenticator = self.authenticator(DeviceCodeHandler::default(), false);
         match futures::executor::block_on(authenticator.auth_context(&self.transport)) {

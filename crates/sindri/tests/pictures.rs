@@ -59,8 +59,7 @@ fn boundary_is_clear(drawn: &RgbaImage) -> bool {
 
 const HEAD: u8 = 64;
 
-/// The light the face may carry in a channel, at most and at least: a picture that pins a channel
-/// spends the head's shading on a plate, and one cut under the least is no face over the rail.
+/// The light a face's channel may carry, most and least: either end pins the channel flat.
 const CEILING: u8 = 216;
 const LIGHT: u8 = 150;
 
@@ -258,9 +257,7 @@ fn a_face_made_into_the_footprint_the_rail_gives_it_carries_its_light_in_the_hea
     );
 }
 
-/// The step between two columns of the head a drawn face keeps, as the difference in the light
-/// channels it shows: the brow, the eyes and the strands of the beard are steps this wide, and a
-/// sample that reaches wider than the light it is taken from spends them on one plate.
+/// The light step between two columns of a drawn head: brow, eyes and beard are this far apart.
 const STEPS: f64 = 1.4;
 
 #[test]
@@ -374,9 +371,7 @@ fn a_picture_loses_the_plate_it_was_made_on_and_keeps_the_light_it_carries() {
     );
 }
 
-/// The share of a picture's own colour a pixel beside its transparent field keeps: a sample that
-/// mixed the field in would hold half of it, and half of it over the rail's plane is a dimmer
-/// head than the one the picture was cut with.
+/// The share of its colour a pixel beside the transparent field keeps; mixing the field in halves it.
 const HELD: u8 = 150;
 
 #[test]
@@ -997,8 +992,6 @@ fn strip_band(cols: u16, rows: u16) -> Rect {
     }
 }
 
-/// The cells the frame asked the terminal to draw the face over, and none where it asked for none:
-/// the face carries no cell of its own, so the block it was given is the whole of it.
 fn face_area(framed: &frame::Frame) -> Option<Rect> {
     framed.told().face().map(|face| face.area())
 }
@@ -1204,8 +1197,7 @@ fn a_picture_painted_a_second_time_carries_no_transmission_header() {
     );
 }
 
-/// The ink a picture's placeholders name the image by, which is the identity the terminal reads
-/// the cells of it as one picture by.
+/// The ink a placeholder names a picture by: the terminal reads the cells of one ink as one picture.
 fn identity(symbol: &str) -> Option<&str> {
     let start = symbol.find("\x1b[38;2;")?;
     let end = start + symbol[start..].find('m')?;
@@ -2083,8 +2075,7 @@ fn no_pixel_of_the_composers_band_is_a_blend_of_the_two_tones_it_closes_through(
         for x in 0..ground.width() {
             let pixel = ground.get_pixel(x, y);
             let drawn = [pixel[0], pixel[1], pixel[2]];
-            // The seam's cell is the frame's drawn line, and the shadow at its joint is no blend:
-            // every channel is the rung with the one light of the joint on it.
+            // The seam's row is the frame's drawn line: no blend, every channel carrying the one light.
             let carried: Vec<i32> = (0..3)
                 .filter(|channel| drawn[*channel] > 0)
                 .map(|channel| i32::from(drawn[channel]) - i32::from(tone[channel]))
@@ -2624,9 +2615,6 @@ fn every_ink_a_frame_draws_keeps_its_floor_on_the_pixel_its_cell_stands_on() {
     let frame = frame::painted(&mut view, 120, 40);
     let palette = *frame.palette();
     let area = frame.area();
-    // Each plane is read through the cells it stands on and the rect of itself it shows there, so
-    // the light the caret casts and the hundredth an instrument is cropped to answer for their own
-    // pixels and not for a band's.
     let planes: Vec<(Placement, image::RgbaImage)> = frame
         .told()
         .placements()
@@ -3047,8 +3035,6 @@ fn composer_plane(drawn: &frame::Frame) -> image::RgbaImage {
     plane_of(drawn, PlaneId::Composer)
 }
 
-/// One pass of a frame: every picture it draws stood through the terminal's account of them, and
-/// the bytes it is written for them.
 fn stood(held: &mut Held, placements: &[Placement]) -> Vec<u8> {
     for at in placements {
         at.stand(held);
