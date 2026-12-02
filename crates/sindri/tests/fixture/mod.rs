@@ -244,6 +244,25 @@ fn named(name: &str, capabilities: Capabilities) -> View {
             view.open_settings(&in_force());
             view
         }
+        "settings-context" | "settings-context-editing" => {
+            let mut view = View::of(capabilities, Facts::default().asked(), Transcript::none());
+            let mut config = in_force();
+            config.context_window = None;
+            view.open_settings(&config);
+            while view
+                .settings()
+                .rows()
+                .nth(view.settings().current())
+                .map(|(key, _)| key)
+                != Some("context_window")
+            {
+                view.key(Key::Down);
+            }
+            if name == "settings-context-editing" {
+                view.key(Key::Enter);
+            }
+            view
+        }
         "settings-mono" => {
             let mut view = View::of(
                 crate::caps::uncoloured(),

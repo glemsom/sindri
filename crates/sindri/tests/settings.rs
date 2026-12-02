@@ -636,3 +636,117 @@ fn token_shorthand_typed_into_the_modal_is_written_as_bare_integers() {
         }
     }
 }
+
+#[test]
+fn the_context_card_explains_the_assumed_window_and_summarization_threshold() {
+    let home = home(HAND_WRITTEN);
+    let mut view = opened(&home);
+    walk_to(&mut view, "context_window");
+    let drawn: String = view
+        .settings()
+        .frame(120, 40)
+        .iter()
+        .flat_map(|row| row.spans.iter().map(|(words, _)| words.as_str()))
+        .collect();
+    assert!(drawn.contains("128,000 tokens · assumed"), "{drawn}");
+    assert!(
+        drawn.contains("Window assumed 128,000 · summarization at 96,000"),
+        "{drawn}"
+    );
+    assert!(drawn.contains("three quarters"), "{drawn}");
+    assert!(!drawn.contains("inactive"), "{drawn}");
+    assert!(!drawn.contains("context_window"), "{drawn}");
+}
+
+#[test]
+fn token_editors_prefill_the_window_in_force_and_typing_replaces_it() {
+    for (key, declaration, prefill) in [
+        ("context_window", "", "128,000 tokens"),
+        (
+            "context_window",
+            "context_window = 256000\n",
+            "256,000 tokens",
+        ),
+        (
+            "output_headroom",
+            "output_headroom = 4096\n",
+            "4,096 tokens",
+        ),
+        (
+            "tool_result_headroom",
+            "tool_result_headroom = 2048\n",
+            "2,048 tokens",
+        ),
+    ] {
+        let home = home(&format!("{HAND_WRITTEN}{declaration}"));
+        let mut view = opened(&home);
+        walk_to(&mut view, key);
+        view.key(Key::Enter);
+        let drawn: String = view
+            .settings()
+            .body(120)
+            .iter()
+            .flat_map(|row| row.spans.iter().map(|(words, _)| words.as_str()))
+            .collect();
+        assert!(drawn.contains(prefill), "{drawn}");
+        type_into(&mut view, "200000");
+        let drawn: String = view
+            .settings()
+            .body(120)
+            .iter()
+            .flat_map(|row| row.spans.iter().map(|(words, _)| words.as_str()))
+            .collect();
+        assert!(drawn.contains("200,000 tokens"), "{drawn}");
+        let touched = entered(&mut view);
+        let fresh = FirstRun::resolve(&environment(&home), Config::default())
+            .unwrap()
+            .persist(&environment(&home), &touched, Config::default())
+            .unwrap();
+        assert_eq!(Config::field(key).unwrap().shown(&fresh), "200000");
+    }
+}
+
+#[test]
+fn clearing_a_named_window_restores_the_default_without_persisting_it() {
+    let home = home(&format!("{HAND_WRITTEN}context_window = 200000\n"));
+    let mut view = opened(&home);
+    walk_to(&mut view, "context_window");
+    let drawn: String = view
+        .settings()
+        .body(120)
+        .iter()
+        .flat_map(|row| row.spans.iter().map(|(words, _)| words.as_str()))
+        .collect();
+    assert!(drawn.contains("200,000 tokens"), "{drawn}");
+    assert!(
+        drawn.contains("Window 200,000 · summarization at 150,000"),
+        "{drawn}"
+    );
+    assert!(!drawn.contains("assumed"), "{drawn}");
+    view.key(Key::Enter);
+    view.key(Key::Clear);
+    let touched = entered(&mut view);
+    let fresh = FirstRun::resolve(&environment(&home), Config::default())
+        .unwrap()
+        .persist(&environment(&home), &touched, Config::default())
+        .unwrap();
+    assert!(!read(&file_in(&home)).contains("context_window"));
+    assert_eq!(fresh.context_window, None);
+    assert_eq!(fresh.effective_context_window(), 128_000);
+}
+
+#[test]
+fn cancelling_a_token_editor_restores_the_named_window() {
+    let home = home(&format!("{HAND_WRITTEN}context_window = 200000\n"));
+    let mut view = opened(&home);
+    walk_to(&mut view, "context_window");
+    type_into(&mut view, "300k");
+    view.key(Key::Escape);
+    view.key(Key::Enter);
+    view.key(Key::Enter);
+    while view.settings().current() < Config::SCHEMA.len() {
+        view.key(Key::Down);
+    }
+    assert_eq!(view.key(Key::Enter), Outcome::Unchanged);
+    assert_eq!(resolved(&home).context_window, Some(200_000));
+}
