@@ -11,7 +11,7 @@ fn schema_names_semantic_kinds_and_boolean_serialized_choices() {
         ("thinking", FieldKind::Boolean),
         ("extra_writable_paths", FieldKind::Paths),
         ("extra_headers", FieldKind::Headers),
-        ("context_window", FieldKind::Integer),
+        ("context_window", FieldKind::Tokens),
         ("max_turns", FieldKind::Integer),
         ("timeout", FieldKind::DurationSeconds),
         ("command_budget_ms", FieldKind::DurationMilliseconds),

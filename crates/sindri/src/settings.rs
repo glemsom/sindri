@@ -22,6 +22,7 @@ pub struct Settings {
     editor: Option<Editor>,
     help_open: bool,
     help_offset: usize,
+    token_prefill: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -85,6 +86,7 @@ impl Settings {
             editor: None,
             help_open: false,
             help_offset: 0,
+            token_prefill: false,
         }
     }
 
@@ -169,6 +171,10 @@ impl Settings {
         if let Some(editor) = self.editor.take() {
             let value = match editor {
                 Editor::Text { before, touched } => {
+                    if self.token_prefill {
+                        self.token_prefill = false;
+                        return false;
+                    }
                     let row = self.standing();
                     let result = if row.text.trim().is_empty() {
                         Ok(Config::default())
@@ -291,6 +297,7 @@ impl Settings {
         let Some(row) = self.rows.get(self.current()) else {
             return false;
         };
+        self.token_prefill = row.key.kind == FieldKind::Tokens;
         self.editor = if matches!(row.key.kind, FieldKind::Paths | FieldKind::Headers) {
             Some(Editor::Collection {
                 before: row.text.clone(),
@@ -376,6 +383,7 @@ impl Settings {
             self.standing().touched = touched;
         }
         self.refusal = None;
+        self.token_prefill = false;
         true
     }
 
@@ -505,7 +513,9 @@ impl Settings {
                 false => Ink::Plain,
             };
             let editing = selected && matches!(self.editor, Some(Editor::Text { .. }));
-            let value = if editing && row.key.name != "api_key" {
+            let value = if editing && row.key.kind == FieldKind::Tokens {
+                self.value(row)
+            } else if editing && row.key.name != "api_key" {
                 row.text.clone()
             } else {
                 self.value(row)
@@ -577,19 +587,13 @@ impl Settings {
 
     fn value(&self, row: &Row) -> String {
         let shown = self.rendered(row);
-        if self.inert(row) {
-            return format!("{shown} · inactive");
+        if row.key.name == "context_window" && row.text.trim().is_empty() {
+            return format!(
+                "{} tokens · assumed",
+                grouped(&Config::default().effective_context_window().to_string())
+            );
         }
         shown
-    }
-
-    fn inert(&self, row: &Row) -> bool {
-        matches!(row.key.name, "output_headroom" | "tool_result_headroom")
-            && self
-                .rows
-                .iter()
-                .find(|other| other.key.name == "context_window")
-                .is_none_or(|window| window.text.trim().is_empty())
     }
 
     fn rendered(&self, row: &Row) -> String {
@@ -655,11 +659,14 @@ impl Settings {
                 return format!("{} {unit}", grouped(&(value / scale).to_string()));
             }
         }
-        let unit = match row.key.name {
-            "context_window" | "output_headroom" | "tool_result_headroom" => " tokens",
-            "timeout" => " seconds",
-            "command_budget_ms" => " ms",
-            "output_budget_bytes" => " bytes",
+        if row.key.kind == FieldKind::Tokens && row.text.ends_with(['k', 'K', 'm', 'M']) {
+            return row.text.clone();
+        }
+        let unit = match row.key.kind {
+            FieldKind::Tokens => " tokens",
+            FieldKind::DurationSeconds => " seconds",
+            FieldKind::DurationMilliseconds => " ms",
+            FieldKind::ByteSize => " bytes",
             _ => "",
         };
         let value = if !unit.is_empty() {
@@ -673,10 +680,23 @@ impl Settings {
     fn context_status(&self) -> Option<String> {
         let mut current = self.clone();
         for row in &mut current.rows {
-            row.touched = true;
+            row.touched = row.key.kind != FieldKind::Credential;
         }
         let config = current.draft(&Config::default()).ok()?;
-        let capabilities = config.context_capabilities()?;
+        let window = config.effective_context_window();
+        let assumed = if config.context_window.is_none() {
+            " assumed"
+        } else {
+            ""
+        };
+        let window_status = format!(
+            "Window{assumed} {} · summarization at {}",
+            grouped(&window.to_string()),
+            grouped(&(sindri_core::provider::summarization_threshold(window)).to_string())
+        );
+        let Some(capabilities) = config.context_capabilities() else {
+            return Some(window_status);
+        };
         let ask = sindri_core::provider::Ask::of(
             capabilities.endpoint.clone(),
             capabilities.model.clone(),
@@ -710,10 +730,7 @@ impl Settings {
         } else {
             "Full replay; client-managed summarization"
         };
-        let mut status = format!("Next run: {strategy}");
-        if config.context_window.is_none() {
-            status.push_str(" · No context window: automatic compaction inactive");
-        }
+        let mut status = format!("{window_status} · Next run: {strategy}");
         if config.native_compaction == Some(true)
             && capabilities.endpoint.wire() == Wire::Anthropic
             && config.thinking == Some(true)
@@ -919,7 +936,16 @@ impl Settings {
             return visible;
         }
         rows.truncate(rows.len() - self.footer(width).len());
-        let mut footer = self.footer_with_help(width, height.saturating_sub(8).min(3));
+        let help_room = if self
+            .rows
+            .get(self.current())
+            .is_some_and(|row| row.key.name == "context_window")
+        {
+            6
+        } else {
+            3
+        };
+        let mut footer = self.footer_with_help(width, height.saturating_sub(8).min(help_room));
         if footer.len() + 2 > height || (self.refusal().is_some() && footer.len() + 4 > height) {
             let actions = footer.split_off(footer.len().saturating_sub(3));
             let room = height.saturating_sub(4 + actions.len());
@@ -990,6 +1016,7 @@ impl Settings {
     }
 
     pub fn clear(&mut self) -> bool {
+        self.token_prefill = false;
         if let Some(Editor::Collection {
             input: Some((_, text, _)),
             ..
@@ -1101,7 +1128,17 @@ impl Settings {
     }
 
     fn write(&mut self, glyph: char) -> bool {
+        let prefill = self.token_prefill;
+        let row = self.standing();
+        let text = if prefill { "" } else { &row.text };
+        if !row.key.kind.admits(text, glyph) {
+            return false;
+        }
         self.unmask();
+        if self.token_prefill {
+            self.standing().text.clear();
+            self.token_prefill = false;
+        }
         let row = self.standing();
         row.text.push(glyph);
         row.touched = true;
@@ -1110,6 +1147,7 @@ impl Settings {
     }
 
     fn backspace(&mut self) -> bool {
+        self.token_prefill = false;
         let masked = self.unmask();
         let erased = self.standing().text.pop().is_some() || masked;
         if erased {

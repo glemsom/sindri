@@ -28,3 +28,32 @@ fn a_context_window_of_nothing_on_the_command_line_is_refused() {
         "the refusal says the smallest window that would do, and it says: {error}"
     );
 }
+
+#[test]
+fn the_context_window_flag_accepts_token_shorthand_and_explains_refusals() {
+    for (text, expected) in [
+        ("200k", 200_000),
+        ("1M", 1_000_000),
+        ("200,000", 200_000),
+        ("200_000", 200_000),
+        ("133.5k", 133_500),
+    ] {
+        let cli = Cli::try_parse_from(["sindri", "--context-window", text]).unwrap();
+        assert_eq!(cli.flags().context_window, Some(expected));
+    }
+    for text in ["0", "", "k", "128km", "1.5.5k", "9223372036854775808"] {
+        let refusal = Cli::try_parse_from(["sindri", "--context-window", text])
+            .unwrap_err()
+            .to_string();
+        assert!(
+            refusal.contains("--context-window") && refusal.contains("133.5k"),
+            "{refusal}"
+        );
+    }
+    let help = Cli::try_parse_from(["sindri", "--help"])
+        .unwrap_err()
+        .to_string();
+    for text in ["128,000", "200k", "1M", "200,000", "200_000", "133.5k"] {
+        assert!(help.contains(text), "{help}");
+    }
+}

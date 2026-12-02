@@ -82,19 +82,19 @@ pub(super) const FIELDS: [FieldView; 24] = [
         key: "context_window",
         label: "Context window",
         group: "RUN & LIMITS",
-        help: "Declare the model window in tokens (context_window).",
+        help: "Model capacity in tokens; default 128,000 until named. Try 128k, 1M, 200,000 or 133.5k; summarization begins at three quarters.",
     },
     FieldView {
         key: "output_headroom",
         label: "Output headroom",
         group: "RUN & LIMITS",
-        help: "Reply room in the window, and the request's max_tokens when a window is set.",
+        help: "Reply room in the window and the request's max_tokens. Try 4k or 4,096 tokens.",
     },
     FieldView {
         key: "tool_result_headroom",
         label: "Tool result headroom",
         group: "RUN & LIMITS",
-        help: "Room reserved for the next tool result; inert without a context window.",
+        help: "Room reserved for the next tool result. Try 4k or 4,096 tokens.",
     },
     FieldView {
         key: "max_turns",

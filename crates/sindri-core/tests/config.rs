@@ -352,15 +352,14 @@ fn a_context_window_of_nothing_is_refused_naming_the_key() {
 }
 
 #[test]
-fn an_unset_context_window_is_no_window_at_all() {
+fn an_unset_context_window_keeps_the_declaration_absent() {
     let home = config_home("");
 
     let config = resolved(home.path(), &[], Config::default()).expect("the config loads");
 
     assert_eq!(
         config.context_window, None,
-        "leaving the window unset is legal and is the default: no window, no percentage, \
-         and nothing guessed"
+        "the default belongs to the run, not the declaration"
     );
 }
 
@@ -1288,4 +1287,113 @@ fn every_key_is_parsed_shown_written_spoken_and_merged_by_its_own_row() {
         ["api_key"],
         "the table masks the one row a secret is drawn as, so no row shows a secret"
     );
+}
+
+#[test]
+fn token_rows_read_the_same_shorthand_as_their_environment_variables() {
+    for key in ["context_window", "output_headroom", "tool_result_headroom"] {
+        let field = Config::field(key).unwrap();
+        for (text, expected) in [
+            ("200k", 200_000),
+            ("1M", 1_000_000),
+            ("200,000", 200_000),
+            ("200_000", 200_000),
+            ("133.5k", 133_500),
+        ] {
+            let card = field.read(text).unwrap();
+            assert_eq!(field.shown(&card), expected.to_string());
+            let home = config_home("");
+            let config =
+                resolved(home.path(), &[(field.variable, text)], Config::default()).unwrap();
+            assert_eq!(field.shown(&config), expected.to_string());
+        }
+        for text in ["0", "", "k", "128km", "1.5.5k", "9223372036854775808"] {
+            let refusal = field.read(text).unwrap_err().to_string();
+            assert!(
+                refusal.contains(key) && refusal.contains("133.5k"),
+                "{refusal}"
+            );
+            if !text.is_empty() {
+                let mut config = Config::default();
+                let refusal = field.speak(text, &mut config).unwrap_err().to_string();
+                assert!(
+                    refusal.contains(field.variable) && refusal.contains("200k"),
+                    "{refusal}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn field_kinds_admit_only_glyphs_their_numeric_grammar_can_use() {
+    use sindri_core::config::FieldKind;
+
+    for kind in [FieldKind::Integer] {
+        for glyph in ['x', 'k', '.', ',', '_', ' ', '-', '+', '９'] {
+            assert!(!kind.admits("12", glyph), "{kind:?}: {glyph}");
+        }
+        assert!(kind.admits("12", '8'));
+    }
+    for kind in [FieldKind::DurationSeconds, FieldKind::DurationMilliseconds] {
+        for glyph in ['x', '!', ',', '_', '-', '+', '９'] {
+            assert!(!kind.admits("12", glyph), "{kind:?}: {glyph}");
+        }
+        assert!(kind.admits("12", 'm'));
+        assert!(kind.admits("1", '.'));
+        assert!(!kind.admits("1.5", '.'));
+    }
+    for (text, glyph) in [
+        ("", 'k'),
+        ("128k", 'm'),
+        ("128k", '8'),
+        ("1.5", '.'),
+        ("12", 'x'),
+        ("12", '!'),
+    ] {
+        assert!(!FieldKind::Tokens.admits(text, glyph), "{text}: {glyph}");
+    }
+    for (text, glyph) in [
+        ("", '2'),
+        ("12", ','),
+        ("12", '_'),
+        ("12", '.'),
+        ("1.5", 'K'),
+        ("12", 'M'),
+    ] {
+        assert!(FieldKind::Tokens.admits(text, glyph), "{text}: {glyph}");
+    }
+    for unit in [
+        "B", "byte", "bytes", "KB", "MB", "GB", "TB", "KiB", "MiB", "GiB", "TiB",
+    ] {
+        let mut text = String::from("12.5 ");
+        for glyph in unit.chars() {
+            assert!(FieldKind::ByteSize.admits(&text, glyph), "{text}: {glyph}");
+            text.push(glyph);
+        }
+    }
+    for (text, glyph) in [
+        ("", 'k'),
+        ("12", 'x'),
+        ("12K", 'm'),
+        ("12KiB", 'b'),
+        ("12B", '2'),
+        ("12.5", '.'),
+        ("12", '!'),
+    ] {
+        assert!(!FieldKind::ByteSize.admits(text, glyph), "{text}: {glyph}");
+    }
+    for kind in [
+        FieldKind::Text,
+        FieldKind::Url,
+        FieldKind::Credential,
+        FieldKind::Paths,
+        FieldKind::Headers,
+        FieldKind::Choice,
+        FieldKind::Boolean,
+    ] {
+        for glyph in ['x', '!', ' ', '９'] {
+            assert!(kind.admits("anything", glyph), "{kind:?}: {glyph}");
+        }
+    }
 }

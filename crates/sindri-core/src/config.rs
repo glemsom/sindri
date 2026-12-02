@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use toml_edit::{DocumentMut, Item, Value};
 pub const MODE: u32 = 0o600;
+pub const DEFAULT_CONTEXT_WINDOW: u64 = 128_000;
 #[derive(Clone, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
@@ -30,8 +31,11 @@ pub struct Config {
     pub native_compaction_verified: Option<bool>,
     pub extra_writable_paths: Option<Vec<PathBuf>>,
     pub extra_headers: Option<Vec<String>>,
+    #[serde(deserialize_with = "context_window_from_file")]
     pub context_window: Option<u64>,
+    #[serde(deserialize_with = "output_headroom_from_file")]
     pub output_headroom: Option<u64>,
+    #[serde(deserialize_with = "tool_result_headroom_from_file")]
     pub tool_result_headroom: Option<u64>,
     pub max_turns: Option<u32>,
     pub timeout: Option<u64>,
@@ -41,6 +45,43 @@ pub struct Config {
     pub face: Option<bool>,
     pub ssh_agent: Option<bool>,
     pub network_isolation: Option<bool>,
+}
+
+fn token_from_file<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+    field: &str,
+) -> Result<Option<u64>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Count {
+        Integer(u64),
+        Text(String),
+    }
+    match Option::<Count>::deserialize(deserializer)? {
+        Some(Count::Integer(value)) => Ok(Some(value)),
+        Some(Count::Text(text)) => token_count(field, &text)
+            .map(Some)
+            .map_err(serde::de::Error::custom),
+        None => Ok(None),
+    }
+}
+
+fn context_window_from_file<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<u64>, D::Error> {
+    token_from_file(deserializer, "context_window")
+}
+
+fn output_headroom_from_file<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<u64>, D::Error> {
+    token_from_file(deserializer, "output_headroom")
+}
+
+fn tool_result_headroom_from_file<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<u64>, D::Error> {
+    token_from_file(deserializer, "tool_result_headroom")
 }
 
 type Shown = fn(&Config) -> String;
@@ -53,6 +94,7 @@ pub enum FieldKind {
     Boolean,
     Text,
     Integer,
+    Tokens,
     DurationSeconds,
     DurationMilliseconds,
     ByteSize,
@@ -61,6 +103,64 @@ pub enum FieldKind {
     Paths,
     Headers,
     Choice,
+}
+
+impl FieldKind {
+    pub fn admits(self, text: &str, glyph: char) -> bool {
+        match self {
+            Self::Tokens => {
+                let suffixed = text.ends_with(['k', 'K', 'm', 'M']);
+                !suffixed
+                    && (glyph.is_ascii_digit()
+                        || (matches!(glyph, ',' | '_') && !text.contains('.'))
+                        || (glyph == '.' && !text.contains('.'))
+                        || (matches!(glyph, 'k' | 'K' | 'm' | 'M')
+                            && text.chars().any(|c| c.is_ascii_digit())))
+            }
+            Self::Integer => glyph.is_ascii_digit(),
+            Self::DurationSeconds | Self::DurationMilliseconds => {
+                if glyph.is_ascii_digit() || glyph == ' ' {
+                    return true;
+                }
+                let number_start = text
+                    .rfind(|c: char| c.is_ascii_alphabetic())
+                    .map_or(0, |at| at + 1);
+                if glyph == '.' {
+                    return text[number_start..].chars().any(|c| c.is_ascii_digit())
+                        && !text[number_start..].contains('.');
+                }
+                let unit_start = text
+                    .rfind(|c: char| !c.is_ascii_alphabetic())
+                    .map_or(0, |at| at + 1);
+                text.chars().any(|c| c.is_ascii_digit())
+                    && DURATION_UNITS.iter().any(|(suffix, _)| {
+                        suffix.starts_with(
+                            &format!("{}{glyph}", &text[unit_start..]).to_ascii_lowercase(),
+                        )
+                    })
+            }
+            Self::ByteSize => {
+                let number_end = text
+                    .find(|c: char| !c.is_ascii_digit() && c != '.')
+                    .unwrap_or(text.len());
+                let number = &text[..number_end];
+                let unit = text[number_end..].trim_start();
+                if glyph.is_ascii_digit() {
+                    number_end == text.len()
+                } else if glyph == '.' {
+                    number_end == text.len() && !number.is_empty() && !number.contains('.')
+                } else if glyph == ' ' {
+                    !number.is_empty() && unit.is_empty()
+                } else {
+                    !number.is_empty()
+                        && BYTE_UNITS.iter().any(|(suffix, _)| {
+                            suffix.starts_with(&format!("{unit}{glyph}").to_ascii_lowercase())
+                        })
+                }
+            }
+            _ => true,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -190,6 +290,10 @@ impl Field {
 }
 
 impl Config {
+    pub fn effective_context_window(&self) -> u64 {
+        self.context_window.unwrap_or(DEFAULT_CONTEXT_WINDOW)
+    }
+
     pub fn context_capabilities(&self) -> Option<crate::provider::ContextCapabilities> {
         Some(self.endpoint()?.context_capabilities(
             self.model.as_deref()?,
@@ -397,10 +501,10 @@ impl Config {
         Field::typed(
             "context_window",
             "SINDRI_CONTEXT_WINDOW",
-            FieldKind::Integer,
+            FieldKind::Tokens,
             |config| number_or_empty(config.context_window),
             |key, config, text| {
-                config.context_window = Some(nonzero_window(key, parsed(key, text)?)?);
+                config.context_window = Some(token_count(key, text)?);
                 Ok(())
             },
             |key, config, document| write_window(key, config.context_window, document),
@@ -409,10 +513,10 @@ impl Config {
         Field::typed(
             "output_headroom",
             "SINDRI_OUTPUT_HEADROOM",
-            FieldKind::Integer,
+            FieldKind::Tokens,
             |config| number_or_empty(config.output_headroom),
             |key, config, text| {
-                config.output_headroom = Some(nonzero_window(key, parsed(key, text)?)?);
+                config.output_headroom = Some(token_count(key, text)?);
                 Ok(())
             },
             |key, config, document| write_window(key, config.output_headroom, document),
@@ -421,10 +525,10 @@ impl Config {
         Field::typed(
             "tool_result_headroom",
             "SINDRI_TOOL_RESULT_HEADROOM",
-            FieldKind::Integer,
+            FieldKind::Tokens,
             |config| number_or_empty(config.tool_result_headroom),
             |key, config, text| {
-                config.tool_result_headroom = Some(nonzero_window(key, parsed(key, text)?)?);
+                config.tool_result_headroom = Some(token_count(key, text)?);
                 Ok(())
             },
             |key, config, document| write_window(key, config.tool_result_headroom, document),
@@ -1057,6 +1161,46 @@ fn bad_input(origin: &str, reason: &str) -> ConfigError {
     }
 }
 
+const BYTE_UNITS: &[(&str, u128)] = &[
+    ("b", 1),
+    ("byte", 1),
+    ("bytes", 1),
+    ("kb", 1_000),
+    ("mb", 1_000_000),
+    ("gb", 1_000_000_000),
+    ("tb", 1_000_000_000_000),
+    ("kib", 1 << 10),
+    ("mib", 1 << 20),
+    ("gib", 1 << 30),
+    ("tib", 1 << 40),
+];
+
+const DURATION_UNITS: &[(&str, u128)] = &[
+    ("ns", 1),
+    ("us", 1_000),
+    ("ms", 1_000_000),
+    ("millisecond", 1_000_000),
+    ("milliseconds", 1_000_000),
+    ("s", 1_000_000_000),
+    ("sec", 1_000_000_000),
+    ("secs", 1_000_000_000),
+    ("second", 1_000_000_000),
+    ("seconds", 1_000_000_000),
+    ("m", 60_000_000_000),
+    ("min", 60_000_000_000),
+    ("mins", 60_000_000_000),
+    ("minute", 60_000_000_000),
+    ("minutes", 60_000_000_000),
+    ("h", 3_600_000_000_000),
+    ("hr", 3_600_000_000_000),
+    ("hrs", 3_600_000_000_000),
+    ("hour", 3_600_000_000_000),
+    ("hours", 3_600_000_000_000),
+    ("d", 86_400_000_000_000),
+    ("day", 86_400_000_000_000),
+    ("days", 86_400_000_000_000),
+];
+
 fn quantity(origin: &str, text: &str, bytes: bool, divisor: u128) -> Result<u64, ConfigError> {
     let invalid = || {
         bad_input(
@@ -1099,31 +1243,11 @@ fn quantity(origin: &str, text: &str, bytes: bool, divisor: u128) -> Result<u64,
             .find(|c: char| !c.is_ascii_alphabetic())
             .unwrap_or(rest.len());
         let unit = rest[..end].to_ascii_lowercase();
-        let multiplier: u128 = if bytes {
-            match unit.as_str() {
-                "b" | "byte" | "bytes" => 1,
-                "kb" => 1_000,
-                "mb" => 1_000_000,
-                "gb" => 1_000_000_000,
-                "tb" => 1_000_000_000_000,
-                "kib" => 1 << 10,
-                "mib" => 1 << 20,
-                "gib" => 1 << 30,
-                "tib" => 1 << 40,
-                _ => return Err(invalid()),
-            }
-        } else {
-            match unit.as_str() {
-                "ns" => 1,
-                "us" => 1_000,
-                "ms" | "millisecond" | "milliseconds" => 1_000_000,
-                "s" | "sec" | "secs" | "second" | "seconds" => 1_000_000_000,
-                "m" | "min" | "mins" | "minute" | "minutes" => 60_000_000_000,
-                "h" | "hr" | "hrs" | "hour" | "hours" => 3_600_000_000_000,
-                "d" | "day" | "days" => 86_400_000_000_000,
-                _ => return Err(invalid()),
-            }
-        };
+        let units = if bytes { BYTE_UNITS } else { DURATION_UNITS };
+        let multiplier = units
+            .iter()
+            .find_map(|(name, multiplier)| (*name == unit).then_some(*multiplier))
+            .ok_or_else(invalid)?;
         let scaled = numerator.checked_mul(multiplier).ok_or_else(invalid)?;
         if scaled % scale != 0 {
             return Err(invalid());
@@ -1141,6 +1265,56 @@ fn quantity(origin: &str, text: &str, bytes: bool, divisor: u128) -> Result<u64,
     let value = u64::try_from(total / divisor).map_err(|_| invalid())?;
     integer(origin, value)?;
     Ok(value)
+}
+
+pub fn token_count(origin: &str, text: &str) -> Result<u64, ConfigError> {
+    let invalid = || {
+        bad_input(
+            origin,
+            "expected at least one token within the TOML integer range, e.g. 200k, 1M, 200,000, 200_000 or 133.5k",
+        )
+    };
+    let (number, multiplier) = match text.as_bytes().last() {
+        Some(b'k' | b'K') => (&text[..text.len() - 1], 1_000u128),
+        Some(b'm' | b'M') => (&text[..text.len() - 1], 1_000_000u128),
+        _ => (text, 1u128),
+    };
+    let (whole, fraction) = number.split_once('.').unwrap_or((number, ""));
+    if whole.is_empty()
+        || !whole
+            .bytes()
+            .all(|c| c.is_ascii_digit() || matches!(c, b',' | b'_'))
+        || !fraction.bytes().all(|c| c.is_ascii_digit())
+        || (number.contains('.') && fraction.is_empty())
+    {
+        return Err(invalid());
+    }
+    let whole: String = whole.chars().filter(|c| !matches!(c, ',' | '_')).collect();
+    let fraction = fraction.trim_end_matches('0');
+    let scale = 10u128
+        .checked_pow(fraction.len().try_into().map_err(|_| invalid())?)
+        .ok_or_else(invalid)?;
+    let numerator = whole
+        .parse::<u128>()
+        .map_err(|_| invalid())?
+        .checked_mul(scale)
+        .and_then(|n| {
+            n.checked_add(if fraction.is_empty() {
+                0
+            } else {
+                fraction.parse::<u128>().ok()?
+            })
+        })
+        .and_then(|n| n.checked_mul(multiplier))
+        .ok_or_else(invalid)?;
+    if numerator % scale != 0 {
+        return Err(invalid());
+    }
+    let value = numerator / scale;
+    if value == 0 || value > i64::MAX as u128 {
+        return Err(invalid());
+    }
+    Ok(value as u64)
 }
 
 pub const WINDOW_REFUSAL: &str = "the context window must be at least one token";
@@ -1232,5 +1406,57 @@ pub fn collection_text(items: &[String]) -> String {
         array.to_string()
     } else {
         items.join(", ")
+    }
+}
+
+#[cfg(test)]
+mod token_tests {
+    use super::*;
+
+    #[test]
+    fn token_counts_accept_grouping_and_exact_decimal_suffixes() {
+        for (text, expected) in [
+            ("200k", 200_000),
+            ("1M", 1_000_000),
+            ("200,000", 200_000),
+            ("200_000", 200_000),
+            ("133.5k", 133_500),
+            ("128K", 128_000),
+            ("1m", 1_000_000),
+            ("1", 1),
+            ("0.001k", 1),
+            ("9223372036854775807", i64::MAX as u64),
+        ] {
+            assert_eq!(
+                token_count("context_window", text).unwrap(),
+                expected,
+                "{text}"
+            );
+        }
+        for text in [
+            "0",
+            "",
+            "k",
+            "128km",
+            "1.5.5k",
+            "9223372036854775808",
+            "9223372036854776k",
+            "18446744073709551616M",
+            "-1",
+            "+1",
+            "1e3",
+            "1.5",
+            "1.0001k",
+            ".5k",
+            "1.k",
+            "1 k",
+            "1.2_3k",
+        ] {
+            let refusal = token_count("context_window", text).unwrap_err().to_string();
+            assert!(refusal.contains("context_window"), "{text}: {refusal}");
+            for example in ["200k", "1M", "200,000", "200_000", "133.5k"] {
+                assert!(refusal.contains(example), "{text}: {refusal}");
+            }
+        }
     }
 }

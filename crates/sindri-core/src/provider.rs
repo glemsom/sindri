@@ -235,7 +235,7 @@ impl Ask {
         if bytes
             .saturating_add(self.output_headroom)
             .saturating_add(self.tool_result_headroom)
-            < window.saturating_mul(3) / 4
+            < summarization_threshold(window)
         {
             return Ok(None);
         }
@@ -1226,4 +1226,8 @@ impl Client {
             Ok(Answer::from(&finished))
         })
     }
+}
+
+pub fn summarization_threshold(window: u64) -> u64 {
+    window / 4 * 3 + window % 4 * 3 / 4
 }

@@ -104,8 +104,8 @@ stand. One no frame could survive is a line on the reader's shell and the end of
 _Avoid_: Error, failure, exit, abort
 
 **Context window**:
-How many tokens the model's window holds, when a reader names it in the config. No wire reports
-one and nothing here guesses, so a run with none named has a size and no share of the window.
+How many tokens a run budgets against: 128,000 by default, overridden by the window the reader
+names. No wire reports the model's actual window, so the reader can name it when it differs.
 _Avoid_: Context limit, token budget, max context
 
 **Status**:

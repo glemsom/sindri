@@ -3480,3 +3480,80 @@ fn oversized_summary_is_charged_without_replacing_original_material() {
     );
     assert_eq!(earlier[0].text.len(), 25200);
 }
+
+#[test]
+fn launches_hand_reports_the_default_or_named_window_without_changing_config() {
+    #[derive(Default)]
+    struct Window(Option<u64>);
+    impl Turns for Window {
+        fn turn(&mut self, _: &Turn) {}
+        fn facts(&mut self, handed: Handed<'_>) {
+            self.0 = handed.window;
+        }
+    }
+    for (named, expected) in [(None, 128_000), (Some(200_000), 200_000)] {
+        let homes = Homes::new();
+        let mut config = naming_wire(String::from(UNANSWERED_ENDPOINT));
+        config.context_window = named;
+        let script = Scripted::answering([Reply::answer("Done")]);
+        let mut launch = FirstRun::resolve(&homes.environment, Config::default())
+            .unwrap()
+            .answered_by(
+                &homes.machine(),
+                &config,
+                Enforcement::Unsafe,
+                FrontEnd::Terminal,
+                None,
+                |_, _, _| script.clone(),
+            )
+            .ok()
+            .unwrap();
+        let mut reports = Window::default();
+        launch
+            .drive("Hello", &[], &mut Quiet, &mut reports, Cancel::new())
+            .unwrap_or_else(|r| panic!("{}", r.message()));
+        assert_eq!(reports.0, Some(expected));
+        assert_eq!(config.context_window, named);
+    }
+}
+
+#[test]
+fn the_default_window_refuses_an_oversized_prompt_before_the_wire() {
+    use sindri_core::asking::Asking;
+    use sindri_core::provider::Client;
+    use sindri_core::provider::transport::Replay;
+
+    let homes = Homes::new();
+    let replay = Replay::new([]);
+    let config = naming_wire(String::from(UNANSWERED_ENDPOINT));
+    let client = Client::over(replay.clone(), SecretSet::default());
+    let mut launch = FirstRun::resolve(&homes.environment, Config::default())
+        .unwrap()
+        .answered_by(
+            &homes.machine(),
+            &config,
+            Enforcement::Unsafe,
+            FrontEnd::Terminal,
+            None,
+            |_, ask, tools| Asking::new(client.clone(), ask, tools),
+        )
+        .ok()
+        .unwrap();
+    let earlier = vec![Turn::answered(
+        1,
+        "Remember exact evidence",
+        "x".repeat(30_000),
+    )];
+    let outcome = launch
+        .drive(
+            &"x".repeat(150_000),
+            &earlier,
+            &mut Quiet,
+            &mut Kept::default(),
+            Cancel::new(),
+        )
+        .unwrap_or_else(|r| panic!("{}", r.message()));
+    assert!(format!("{:?}", outcome).contains("capacity"));
+    assert!(replay.requests().is_empty());
+    assert_eq!(earlier[0].text.len(), 30_000);
+}
