@@ -31,8 +31,11 @@ pub struct Config {
     pub native_compaction_verified: Option<bool>,
     pub extra_writable_paths: Option<Vec<PathBuf>>,
     pub extra_headers: Option<Vec<String>>,
+    #[serde(deserialize_with = "context_window_from_file")]
     pub context_window: Option<u64>,
+    #[serde(deserialize_with = "output_headroom_from_file")]
     pub output_headroom: Option<u64>,
+    #[serde(deserialize_with = "tool_result_headroom_from_file")]
     pub tool_result_headroom: Option<u64>,
     pub max_turns: Option<u32>,
     pub timeout: Option<u64>,
@@ -42,6 +45,43 @@ pub struct Config {
     pub face: Option<bool>,
     pub ssh_agent: Option<bool>,
     pub network_isolation: Option<bool>,
+}
+
+fn token_from_file<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+    field: &str,
+) -> Result<Option<u64>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Count {
+        Integer(u64),
+        Text(String),
+    }
+    match Option::<Count>::deserialize(deserializer)? {
+        Some(Count::Integer(value)) => Ok(Some(value)),
+        Some(Count::Text(text)) => token_count(field, &text)
+            .map(Some)
+            .map_err(serde::de::Error::custom),
+        None => Ok(None),
+    }
+}
+
+fn context_window_from_file<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<u64>, D::Error> {
+    token_from_file(deserializer, "context_window")
+}
+
+fn output_headroom_from_file<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<u64>, D::Error> {
+    token_from_file(deserializer, "output_headroom")
+}
+
+fn tool_result_headroom_from_file<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<u64>, D::Error> {
+    token_from_file(deserializer, "tool_result_headroom")
 }
 
 type Shown = fn(&Config) -> String;
@@ -72,7 +112,7 @@ impl FieldKind {
                 let suffixed = text.ends_with(['k', 'K', 'm', 'M']);
                 !suffixed
                     && (glyph.is_ascii_digit()
-                        || matches!(glyph, ',' | '_')
+                        || (matches!(glyph, ',' | '_') && !text.contains('.'))
                         || (glyph == '.' && !text.contains('.'))
                         || (matches!(glyph, 'k' | 'K' | 'm' | 'M')
                             && text.chars().any(|c| c.is_ascii_digit())))
@@ -93,33 +133,7 @@ impl FieldKind {
                     .rfind(|c: char| !c.is_ascii_alphabetic())
                     .map_or(0, |at| at + 1);
                 text.chars().any(|c| c.is_ascii_digit())
-                    && [
-                        "ns",
-                        "us",
-                        "ms",
-                        "millisecond",
-                        "milliseconds",
-                        "s",
-                        "sec",
-                        "secs",
-                        "second",
-                        "seconds",
-                        "m",
-                        "min",
-                        "mins",
-                        "minute",
-                        "minutes",
-                        "h",
-                        "hr",
-                        "hrs",
-                        "hour",
-                        "hours",
-                        "d",
-                        "day",
-                        "days",
-                    ]
-                    .iter()
-                    .any(|suffix| {
+                    && DURATION_UNITS.iter().any(|(suffix, _)| {
                         suffix.starts_with(
                             &format!("{}{glyph}", &text[unit_start..]).to_ascii_lowercase(),
                         )
@@ -139,12 +153,7 @@ impl FieldKind {
                     !number.is_empty() && unit.is_empty()
                 } else {
                     !number.is_empty()
-                        && [
-                            "b", "byte", "bytes", "kb", "mb", "gb", "tb", "kib", "mib", "gib",
-                            "tib",
-                        ]
-                        .iter()
-                        .any(|suffix| {
+                        && BYTE_UNITS.iter().any(|(suffix, _)| {
                             suffix.starts_with(&format!("{unit}{glyph}").to_ascii_lowercase())
                         })
                 }
@@ -1152,6 +1161,46 @@ fn bad_input(origin: &str, reason: &str) -> ConfigError {
     }
 }
 
+const BYTE_UNITS: &[(&str, u128)] = &[
+    ("b", 1),
+    ("byte", 1),
+    ("bytes", 1),
+    ("kb", 1_000),
+    ("mb", 1_000_000),
+    ("gb", 1_000_000_000),
+    ("tb", 1_000_000_000_000),
+    ("kib", 1 << 10),
+    ("mib", 1 << 20),
+    ("gib", 1 << 30),
+    ("tib", 1 << 40),
+];
+
+const DURATION_UNITS: &[(&str, u128)] = &[
+    ("ns", 1),
+    ("us", 1_000),
+    ("ms", 1_000_000),
+    ("millisecond", 1_000_000),
+    ("milliseconds", 1_000_000),
+    ("s", 1_000_000_000),
+    ("sec", 1_000_000_000),
+    ("secs", 1_000_000_000),
+    ("second", 1_000_000_000),
+    ("seconds", 1_000_000_000),
+    ("m", 60_000_000_000),
+    ("min", 60_000_000_000),
+    ("mins", 60_000_000_000),
+    ("minute", 60_000_000_000),
+    ("minutes", 60_000_000_000),
+    ("h", 3_600_000_000_000),
+    ("hr", 3_600_000_000_000),
+    ("hrs", 3_600_000_000_000),
+    ("hour", 3_600_000_000_000),
+    ("hours", 3_600_000_000_000),
+    ("d", 86_400_000_000_000),
+    ("day", 86_400_000_000_000),
+    ("days", 86_400_000_000_000),
+];
+
 fn quantity(origin: &str, text: &str, bytes: bool, divisor: u128) -> Result<u64, ConfigError> {
     let invalid = || {
         bad_input(
@@ -1194,31 +1243,11 @@ fn quantity(origin: &str, text: &str, bytes: bool, divisor: u128) -> Result<u64,
             .find(|c: char| !c.is_ascii_alphabetic())
             .unwrap_or(rest.len());
         let unit = rest[..end].to_ascii_lowercase();
-        let multiplier: u128 = if bytes {
-            match unit.as_str() {
-                "b" | "byte" | "bytes" => 1,
-                "kb" => 1_000,
-                "mb" => 1_000_000,
-                "gb" => 1_000_000_000,
-                "tb" => 1_000_000_000_000,
-                "kib" => 1 << 10,
-                "mib" => 1 << 20,
-                "gib" => 1 << 30,
-                "tib" => 1 << 40,
-                _ => return Err(invalid()),
-            }
-        } else {
-            match unit.as_str() {
-                "ns" => 1,
-                "us" => 1_000,
-                "ms" | "millisecond" | "milliseconds" => 1_000_000,
-                "s" | "sec" | "secs" | "second" | "seconds" => 1_000_000_000,
-                "m" | "min" | "mins" | "minute" | "minutes" => 60_000_000_000,
-                "h" | "hr" | "hrs" | "hour" | "hours" => 3_600_000_000_000,
-                "d" | "day" | "days" => 86_400_000_000_000,
-                _ => return Err(invalid()),
-            }
-        };
+        let units = if bytes { BYTE_UNITS } else { DURATION_UNITS };
+        let multiplier = units
+            .iter()
+            .find_map(|(name, multiplier)| (*name == unit).then_some(*multiplier))
+            .ok_or_else(invalid)?;
         let scaled = numerator.checked_mul(multiplier).ok_or_else(invalid)?;
         if scaled % scale != 0 {
             return Err(invalid());

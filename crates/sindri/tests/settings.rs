@@ -608,7 +608,7 @@ fn applying_an_untouched_context_window_keeps_the_default_out_of_the_file() {
 }
 
 #[test]
-fn token_shorthand_typed_into_the_modal_is_written_as_bare_integers() {
+fn token_shorthand_typed_into_the_card_is_written_as_bare_integers() {
     for key in ["context_window", "output_headroom", "tool_result_headroom"] {
         for (text, expected) in [
             ("200k", 200_000),
@@ -753,7 +753,7 @@ fn cancelling_a_token_editor_restores_the_named_window() {
 
 #[test]
 fn glyphs_that_cannot_belong_to_a_token_count_never_land_in_the_card() {
-    for (typed, expected) in [("2x8", 28), ("k128km", 128_000)] {
+    for (typed, expected) in [("2x8", 28), ("k128km", 128_000), ("133.5,_k", 133_500)] {
         let home = home(HAND_WRITTEN);
         let mut view = opened(&home);
         walk_to(&mut view, "context_window");
@@ -849,4 +849,36 @@ fn ignored_token_glyphs_preserve_the_prefill_until_a_replacement_lands() {
             .unwrap();
         assert_eq!(resolved(&home).context_window, Some(28_000));
     }
+}
+
+#[test]
+fn backspace_on_a_prefilled_token_row_removes_only_the_last_character() {
+    let home = home(&format!("{HAND_WRITTEN}context_window = 200000\n"));
+    let mut view = opened(&home);
+    walk_to(&mut view, "context_window");
+    view.key(Key::Enter);
+    view.key(Key::Backspace);
+    let touched = entered(&mut view);
+    let fresh = FirstRun::resolve(&environment(&home), Config::default())
+        .unwrap()
+        .persist(&environment(&home), &touched, Config::default())
+        .unwrap();
+    assert_eq!(fresh.context_window, Some(20_000));
+    assert_eq!(resolved(&home).context_window, Some(20_000));
+}
+
+#[test]
+fn active_token_shorthand_is_drawn_verbatim_on_the_card() {
+    let home = home(HAND_WRITTEN);
+    let mut view = opened(&home);
+    walk_to(&mut view, "context_window");
+    type_into(&mut view, "133.5k");
+    let drawn: String = view
+        .settings()
+        .body(120)
+        .iter()
+        .flat_map(|row| row.spans.iter().map(|(words, _)| words.as_str()))
+        .collect();
+    assert!(drawn.contains("133.5k"), "{drawn}");
+    assert!(!drawn.contains("133.5k tokens"), "{drawn}");
 }
