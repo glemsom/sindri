@@ -2501,7 +2501,12 @@ fn the_stats_screen_draws_the_record_the_run_handed_its_frame() {
         assert!(
             picture(&drawn.text()).values().any(|row| {
                 let row = inside(row);
-                row.starts_with(label) && row.contains(value)
+                row.starts_with(label)
+                    && row
+                        .split_whitespace()
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                        .contains(value)
             }),
             "the screen draws `{label} {value}`, the session's own count and not the second \
              prompt's alone: {:?}",
