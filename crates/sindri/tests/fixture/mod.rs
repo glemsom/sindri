@@ -562,8 +562,8 @@ fn ways(capabilities: Capabilities) -> View {
                 "The command is `/export` [in the spec](https://example.test/spec#12), and \
                      [§16](§16) is where the gate is written down.",
             ),
-            call(2, "open", r#"{"path": "GLOSSARY.md"}"#),
-            call(3, "open", r#"{"path": "site.html"}"#),
+            call(2, "open_in_browser", r#"{"path": "GLOSSARY.md"}"#),
+            call(3, "open_in_browser", r#"{"path": "site.html"}"#),
         ]),
     )
 }
@@ -587,8 +587,8 @@ fn tools(capabilities: Capabilities) -> View {
                 412,
                 23,
             ),
-            call(1, "open", r#"{"path": "GLOSSARY.md"}"#),
-            result(1, "open", Exit::Code(0), "", 0, 4),
+            call(1, "open_in_browser", r#"{"path": "GLOSSARY.md"}"#),
+            result(1, "open_in_browser", Exit::Code(0), "", 0, 4),
             call(1, "skill", r#"{"name": "rust-review"}"#),
             result(
                 1,
@@ -600,7 +600,7 @@ fn tools(capabilities: Capabilities) -> View {
             ),
             turn(2),
             call(2, "bash", r#"{"command": "cargo test --workspace"}"#),
-            call(2, "open", r#"{"path": "docs/agents/domain.md"}"#),
+            call(2, "open_in_browser", r#"{"path": "docs/agents/domain.md"}"#),
             call(2, "skill", r#"{"name": "code-review"}"#),
         ]),
     )

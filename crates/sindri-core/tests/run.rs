@@ -1175,7 +1175,7 @@ fn the_request_names_the_tools_the_front_end_registered() {
 
     assert_eq!(
         requests(&log)[0].tools(),
-        ["bash".to_owned(), "open".to_owned()],
+        ["bash".to_owned(), "open_in_browser".to_owned()],
         "an empty catalog registers no skill tool, and the names come from the set"
     );
 }
@@ -1393,7 +1393,7 @@ impl Opener for Complained {
 }
 
 fn opening(arguments: &str) -> Call {
-    Call::new("toolu_1", "open", arguments)
+    Call::new("toolu_1", "open_in_browser", arguments)
 }
 
 #[test]
@@ -1680,7 +1680,7 @@ fn a_run_whose_open_call_is_refused_answers_on() {
             "opening it",
             [Call::new(
                 "toolu_1",
-                "open",
+                "open_in_browser",
                 r#"{"path":"/etc/handbook.html"}"#,
             )],
         ),
@@ -1742,7 +1742,7 @@ fn the_tool_list_a_refusal_writes_holds_open_only_when_the_shell_holds_an_opener
         "the tools it does answer are named: {bare}"
     );
     assert!(
-        !bare.to_string().contains("`open`"),
+        !bare.to_string().contains("`open_in_browser`"),
         "and a tool it cannot run is not named among them: {bare}"
     );
 
@@ -1752,7 +1752,7 @@ fn the_tool_list_a_refusal_writes_holds_open_only_when_the_shell_holds_an_opener
         .execute(&unknown, &loaded)
         .expect_err("a shell holding an opener still answers no `web`");
     assert!(
-        opened.to_string().contains("`open`"),
+        opened.to_string().contains("`open_in_browser`"),
         "a shell that can run an `open` call says so: {opened}"
     );
 }

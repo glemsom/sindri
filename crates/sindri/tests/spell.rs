@@ -1,5 +1,5 @@
 use sindri::spell;
-use sindri_core::tools::{BASH, OPEN, SKILL};
+use sindri_core::tools::{BASH, OPEN_IN_BROWSER, SKILL};
 
 #[test]
 fn a_bash_call_spells_its_command_line() {
@@ -30,11 +30,11 @@ fn a_skill_call_spells_its_name() {
 #[test]
 fn an_open_call_spells_its_path_and_a_url_where_it_names_no_path() {
     assert_eq!(
-        spell::of(OPEN, r#"{"path": "crates/sindri/src/rows.rs"}"#),
+        spell::of(OPEN_IN_BROWSER, r#"{"path": "crates/sindri/src/rows.rs"}"#),
         "crates/sindri/src/rows.rs"
     );
     assert_eq!(
-        spell::of(OPEN, r#"{"url": "https://example.test/a b"}"#),
+        spell::of(OPEN_IN_BROWSER, r#"{"url": "https://example.test/a b"}"#),
         "https://example.test/a b",
         "a url is one word to the model that sent it, spaces and all"
     );

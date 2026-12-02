@@ -420,7 +420,7 @@ fn a_terminal_that_places_no_hyperlink_reads_a_link_and_a_path_as_their_words() 
         &Entry::Call {
             turn: 1,
             id: None,
-            name: SecretSet::default().redact("open"),
+            name: SecretSet::default().redact("open_in_browser"),
             arguments: SecretSet::default().redact(r#"{"path": "GLOSSARY.md"}"#),
         },
         60,

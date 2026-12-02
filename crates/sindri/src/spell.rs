@@ -1,11 +1,11 @@
 use serde_json::Value;
-use sindri_core::tools::{BASH, OPEN, SKILL};
+use sindri_core::tools::{BASH, OPEN_IN_BROWSER, SKILL};
 
 fn fact_keys(name: &str) -> &'static [&'static str] {
     match name {
         BASH => &["command"],
         SKILL => &["name"],
-        OPEN => &["path", "url"],
+        OPEN_IN_BROWSER => &["path", "url"],
         _ => &[],
     }
 }
@@ -35,7 +35,7 @@ pub fn source(name: &str, arguments: &str) -> String {
 }
 
 pub fn file(name: &str, arguments: &str) -> Option<String> {
-    if name != OPEN {
+    if name != OPEN_IN_BROWSER {
         return None;
     }
     let said = serde_json::from_str::<Value>(arguments.trim()).ok()?;

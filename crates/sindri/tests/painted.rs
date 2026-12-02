@@ -2795,7 +2795,7 @@ fn a_laid_call_path_press_leaves_the_fold_to_the_heads_other_columns() {
     entries[0] = Entry::Call {
         turn: 1,
         id: None,
-        name: secrets.redact("open"),
+        name: secrets.redact("open_in_browser"),
         arguments: secrets.redact(r#"{"path":"notes.html"}"#),
     };
     let mut view = View::of(
@@ -2813,7 +2813,7 @@ fn a_laid_call_path_press_leaves_the_fold_to_the_heads_other_columns() {
     );
     let unchanged = frame::painted(&mut view, 80, 24);
     assert_eq!(unchanged.rows(), closed.rows());
-    let (y, x) = unchanged.drawn_at("open");
+    let (y, x) = unchanged.drawn_at("open_in_browser");
     view.pointer(unchanged.told(), Pointer::Press(Cell::new(y, x)));
     assert_eq!(
         view.pointer(unchanged.told(), Pointer::Release(Cell::new(y, x))),

@@ -16,7 +16,7 @@ use crate::provider::{Deltas, Failure};
 use crate::records::Told;
 use crate::redact::{Redacted, SecretSet};
 use crate::skills::Catalog;
-use crate::tools::{BASH, OPEN, SKILL, ToolSet};
+use crate::tools::{BASH, OPEN_IN_BROWSER, SKILL, ToolSet};
 use crate::turn::Usage;
 
 pub use crate::turn::{Acted, Call, Exit, Turn};
@@ -939,7 +939,7 @@ impl Shell {
 enum Arm {
     Bash,
     Skill,
-    Open,
+    OpenInBrowser,
 }
 
 impl Arm {
@@ -947,7 +947,7 @@ impl Arm {
         match name {
             BASH => Some(Arm::Bash),
             SKILL => Some(Arm::Skill),
-            OPEN => Some(Arm::Open),
+            OPEN_IN_BROWSER => Some(Arm::OpenInBrowser),
             _ => None,
         }
     }
@@ -958,12 +958,12 @@ impl Executor for Shell {
         match Arm::of(&call.name) {
             Some(Arm::Bash) => self.bash(&call.arguments),
             Some(Arm::Skill) => self.skill(&call.arguments, loaded),
-            Some(Arm::Open) => self.open(&call.arguments),
+            Some(Arm::OpenInBrowser) => self.open(&call.arguments),
             None => {
                 let other = call.name.as_str();
                 let mut named = vec![BASH, SKILL];
                 if self.opener.is_some() {
-                    named.push(OPEN);
+                    named.push(OPEN_IN_BROWSER);
                 }
                 Err(SecretSet::default().redact(format!(
                     "this run cannot run `{other}`: its tools are {}",

@@ -8,7 +8,7 @@ pub const BASH: &str = "bash";
 
 pub const SKILL: &str = "skill";
 
-pub const OPEN: &str = "open";
+pub const OPEN_IN_BROWSER: &str = "open_in_browser";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FrontEnd {
@@ -67,7 +67,7 @@ impl ToolSet {
         }
         if front_end == FrontEnd::Terminal {
             tools.push(Tool {
-                name: OPEN,
+                name: OPEN_IN_BROWSER,
                 description: open::description(boundary),
                 parameters: json!({
                     "type": "object",

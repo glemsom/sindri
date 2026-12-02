@@ -13,7 +13,7 @@ use sindri_core::provider::{Deltas, Failure, Usage};
 use sindri_core::records::{Entry, SessionDocument, Told, read_status, read_transcript};
 use sindri_core::redact::SecretSet;
 use sindri_core::run::{Call, Cancel, Reply, Request, Responder, State, Stop, Turn};
-use sindri_core::tools::{FrontEnd, OPEN, SKILL};
+use sindri_core::tools::{FrontEnd, OPEN_IN_BROWSER, SKILL};
 use sindri_core::wire::Wire;
 use tempfile::TempDir;
 
@@ -986,8 +986,11 @@ fn every_tool_a_terminal_launch_registers_is_a_tool_its_own_executor_answers() {
         .expect("a config naming a wire, a model and a key names a run");
 
     assert!(
-        launch.tools().iter().any(|tool| tool.name() == OPEN),
-        "a terminal launch registers `open`, the tool a front end has shipped without an arm"
+        launch
+            .tools()
+            .iter()
+            .any(|tool| tool.name() == OPEN_IN_BROWSER),
+        "a terminal launch registers `open_in_browser`, the tool a front end has shipped without an arm"
     );
 
     every_registered_tool_is_answered(&launch);

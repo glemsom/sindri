@@ -4,7 +4,7 @@ use sindri_core::config::Config;
 use sindri_core::open::{EXTENSIONS, SCHEMES};
 use sindri_core::policy::{Boundary, Enforcement};
 use sindri_core::skills::{Catalog, Listing};
-use sindri_core::tools::{BASH, FrontEnd, OPEN, SKILL, ToolSet};
+use sindri_core::tools::{BASH, FrontEnd, OPEN_IN_BROWSER, SKILL, ToolSet};
 use tempfile::TempDir;
 
 struct Tree {
@@ -152,7 +152,7 @@ fn a_catalog_with_no_skill_registers_bash_and_no_skill_tool() {
             .iter()
             .map(|tool| tool.name())
             .collect::<Vec<_>>(),
-        vec![BASH, OPEN],
+        vec![BASH, OPEN_IN_BROWSER],
         "a terminal registers the shell and the browser, and no skill tool at all"
     );
 }
@@ -193,13 +193,13 @@ fn a_batch_tool_set_has_no_open_and_its_schema_never_mentions_it() {
     );
 
     assert!(
-        tools.get(OPEN).is_none(),
+        tools.get(OPEN_IN_BROWSER).is_none(),
         "a batch run has nobody to look, so the tool is absent rather than refused"
     );
     for tool in tools.tools() {
         assert_ne!(
             tool.name(),
-            OPEN,
+            OPEN_IN_BROWSER,
             "no tool of that name is registered at all"
         );
         assert!(
@@ -228,7 +228,7 @@ fn a_terminal_tool_set_registers_open_after_bash_and_the_skill_tool() {
             .iter()
             .map(|tool| tool.name())
             .collect::<Vec<_>>(),
-        vec![BASH, SKILL, OPEN],
+        vec![BASH, SKILL, OPEN_IN_BROWSER],
         "three is the ceiling, and the order is the order a front end registers"
     );
 }
@@ -241,7 +241,7 @@ fn the_open_tool_names_every_extension_and_every_scheme_it_accepts() {
     let tools = ToolSet::new(&boundary, &tree.catalog(), FrontEnd::Terminal);
 
     let description = tools
-        .get(OPEN)
+        .get(OPEN_IN_BROWSER)
         .expect("a terminal registers the open tool")
         .description();
     for extension in EXTENSIONS {
@@ -319,7 +319,7 @@ fn a_catalog_of_only_user_only_skills_registers_no_skill_tool() {
             .iter()
             .map(|tool| tool.name())
             .collect::<Vec<_>>(),
-        vec![BASH, OPEN],
+        vec![BASH, OPEN_IN_BROWSER],
         "nothing the model may call means no skill tool, not one that names nothing"
     );
 }

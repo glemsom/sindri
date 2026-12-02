@@ -41,14 +41,16 @@ const RESIZED: Size = Size {
 const ANSWER: &str =
     include_str!("../../sindri-core/tests/fixtures/providers/anthropic_stream.sse");
 
-const OPEN_TOOL_USE: &str =
-    include_str!("../../sindri-core/tests/fixtures/providers/anthropic_open_tool_use.sse");
+const OPEN_TOOL_USE: &str = include_str!(
+    "../../sindri-core/tests/fixtures/providers/anthropic_open_in_browser_tool_use.sse"
+);
 
 const SKILL_TOOL_USE: &str =
     include_str!("../../sindri-core/tests/fixtures/providers/anthropic_skill_tool_use.sse");
 
-const OPEN_TOOL_USE_REFUSED: &str =
-    include_str!("../../sindri-core/tests/fixtures/providers/anthropic_open_tool_use_refused.sse");
+const OPEN_TOOL_USE_REFUSED: &str = include_str!(
+    "../../sindri-core/tests/fixtures/providers/anthropic_open_in_browser_tool_use_refused.sse"
+);
 
 const ANSWER_CACHED: &str =
     include_str!("../../sindri-core/tests/fixtures/providers/anthropic_stream_cached.sse");
@@ -4215,10 +4217,9 @@ fn a_run_that_asks_to_open_a_file_inside_the_workspace_opens_it_with_this_machin
 
     assert!(
         drawn.wait_until(|drawn| {
-            frame::read(drawn, COLS, ROWS)
-                .rows()
-                .iter()
-                .any(|row| row.contains("✓ open opened.html") && row.contains("\u{22ef}"))
+            frame::read(drawn, COLS, ROWS).rows().iter().any(|row| {
+                row.contains("✓ open_in_browser opened.html") && row.contains("\u{22ef}")
+            })
         }),
         "the band draws the call settled with the target it opened and its exit: {:?}",
         drawn.text()
@@ -4272,7 +4273,8 @@ fn an_opener_that_fails_is_drawn_under_its_call_with_its_own_exit_and_words() {
     assert!(
         drawn.wait_until(|drawn| {
             let rows = frame::read(drawn, COLS, ROWS).rows();
-            rows.iter().any(|row| row.contains("\u{2717} open exit 3"))
+            rows.iter()
+                .any(|row| row.contains("\u{2717} open_in_browser exit 3"))
                 && rows.iter().any(|row| row.contains("no handler for .html"))
         }),
         "the band draws the call settled under a cross with the opener's own exit and its own words: \
@@ -4315,7 +4317,8 @@ fn a_refused_open_call_is_drawn_under_its_call_and_the_run_answers_on() {
     assert!(
         drawn.wait_until(|drawn| {
             let rows = frame::read(drawn, COLS, ROWS).rows();
-            rows.iter().any(|row| row.contains("\u{2717} open exit 1"))
+            rows.iter()
+                .any(|row| row.contains("\u{2717} open_in_browser exit 1"))
                 && rows
                     .iter()
                     .any(|row| row.contains("refused:") && row.contains("handbook"))
@@ -4329,8 +4332,8 @@ fn a_refused_open_call_is_drawn_under_its_call_and_the_run_answers_on() {
     let rows = frame::read(&opened, COLS, ROWS).rows();
     let at = |needle: &str| rows.iter().position(|row| row.contains(needle));
     let (call, settled, refused) = (
-        at("open").expect("the call is drawn"),
-        at("\u{2717} open exit 1").expect("its verdict is drawn"),
+        at("open_in_browser").expect("the call is drawn"),
+        at("\u{2717} open_in_browser exit 1").expect("its verdict is drawn"),
         at("refused:").expect("the refusal is drawn"),
     );
     assert!(

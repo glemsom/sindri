@@ -9,7 +9,7 @@ use sindri_core::provider::Deltas;
 use sindri_core::records::{Entry, Usage};
 use sindri_core::redact::Redacted;
 use sindri_core::run::{Exit, Stop};
-use sindri_core::tools::OPEN;
+use sindri_core::tools::OPEN_IN_BROWSER;
 
 use crate::ink::{Ink, Look};
 use crate::ledger;
@@ -904,7 +904,7 @@ fn opening(
 }
 
 fn way(name: &str, arguments: &str, written: &str, ground: Option<&Ground>) -> Option<Way> {
-    if name != OPEN || written.is_empty() {
+    if name != OPEN_IN_BROWSER || written.is_empty() {
         return None;
     }
     match ground?.judge(arguments).ok()? {

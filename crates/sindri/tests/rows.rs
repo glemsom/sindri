@@ -2514,17 +2514,19 @@ fn way() -> Look {
 fn a_path_a_call_names_is_a_way_to_the_file_the_run_judged_it_openable_as() {
     let tree = tempfile::tempdir().expect("a temp workspace");
     std::fs::write(tree.path().join("notes.html"), "body").expect("the file");
-    let entry = named(1, "open", r#"{"path":"notes.html"}"#);
+    let entry = named(1, "open_in_browser", r#"{"path":"notes.html"}"#);
 
     let rows = layout_on(&entry, 40, &Surface::none(), Some(&ground(tree.path())));
 
     assert_eq!(
         said(&painted(&rows[0], 40)),
-        "… open running notes.html",
+        "… open_in_browser running notes.html",
         "the call's arguments spell the path, so the row says the path and nothing around it"
     );
+    let start =
+        u16::try_from("… open_in_browser running ".chars().count()).expect("the head is a column");
     assert!(
-        painted(&rows[0], 40)[15..25]
+        painted(&rows[0], 40)[usize::from(start)..]
             .iter()
             .all(|(_, look)| *look == way()),
         "the path's own cells wear the line a way wears: {:?}",
@@ -2535,22 +2537,22 @@ fn a_path_a_call_names_is_a_way_to_the_file_the_run_judged_it_openable_as() {
     let destination = format!("file://{}", resolved.display());
     let (_, links) = laid(&rows[0], Rect::new(0, 0, 40, 1));
     assert_eq!(
-        links.at(0, 15),
+        links.at(0, start),
         Some(destination.as_str()),
         "the path's first cell opens the file the judgement resolved it to"
     );
     assert_eq!(
-        links.at(0, 24),
+        links.at(0, start + 9),
         Some(destination.as_str()),
         "and so does its last"
     );
     assert_eq!(
-        links.at(0, 25),
+        links.at(0, start + 10),
         None,
         "and no cell past the path is a way to the file"
     );
     assert_eq!(
-        links.at(0, 14),
+        links.at(0, start - 1),
         None,
         "nor the blank the gutter sets before it"
     );
@@ -2561,7 +2563,7 @@ fn a_path_wider_than_the_body_is_one_destination_on_each_row() {
     let tree = tempfile::tempdir().expect("a temp workspace");
     let long = "a-note-on-the-ways-a-row-is-drawn-and-the-file-it-names.html";
     std::fs::write(tree.path().join(long), "body").expect("the file");
-    let entry = named(1, "open", &format!(r#"{{"path":"{long}"}}"#));
+    let entry = named(1, "open_in_browser", &format!(r#"{{"path":"{long}"}}"#));
 
     let mut cache = Rows::new();
     cache.measure(Measure::new(
@@ -2620,20 +2622,26 @@ fn a_path_wider_than_the_body_is_one_destination_on_each_row() {
 fn every_cell_of_the_path_a_call_names_is_a_way_to_the_file() {
     let tree = tempfile::tempdir().expect("a temp workspace");
     std::fs::write(tree.path().join("notes.html"), "body").expect("the file");
-    let entry = named(1, "open", r#"{"note": "notes.html", "path": "notes.html"}"#);
+    let entry = named(
+        1,
+        "open_in_browser",
+        r#"{"note": "notes.html", "path": "notes.html"}"#,
+    );
 
     let rows = layout_on(&entry, 50, &Surface::none(), Some(&ground(tree.path())));
 
     assert_eq!(
         said(&painted(&rows[0], 50)),
-        "… open running notes.html",
+        "… open_in_browser running notes.html",
         "the arguments spell the path once, so the row says it once"
     );
 
+    let start =
+        u16::try_from("… open_in_browser running ".chars().count()).expect("the head is a column");
     let resolved = std::fs::canonicalize(tree.path().join("notes.html")).expect("the file");
     let destination = format!("file://{}", resolved.display());
     let (_, links) = laid(&rows[0], Rect::new(0, 0, 50, 1));
-    for column in 15..25 {
+    for column in start..start + 10 {
         assert_eq!(
             links.at(0, column),
             Some(destination.as_str()),
@@ -2641,7 +2649,7 @@ fn every_cell_of_the_path_a_call_names_is_a_way_to_the_file() {
         );
     }
     assert_eq!(
-        links.at(0, 25),
+        links.at(0, start + 10),
         None,
         "and no cell past the path is a way anywhere"
     );
@@ -2650,14 +2658,14 @@ fn every_cell_of_the_path_a_call_names_is_a_way_to_the_file() {
 #[test]
 fn a_path_a_call_names_that_the_run_would_have_refused_is_drawn_as_it_is_today() {
     let tree = tempfile::tempdir().expect("a temp workspace");
-    let entry = named(1, "open", r#"{"path":"outside.html"}"#);
+    let entry = named(1, "open_in_browser", r#"{"path":"outside.html"}"#);
 
     let judged = layout_on(&entry, 40, &Surface::none(), Some(&ground(tree.path())));
     let plain = layout(&entry, 40);
 
     assert_eq!(
         said(&painted(&judged[0], 40)),
-        "… open running outside.html",
+        "… open_in_browser running outside.html",
         "the refused call still says the path it named, and nothing around it"
     );
     assert_eq!(
@@ -3205,7 +3213,11 @@ fn timed(which: u32, elapsed_ms: u64) -> Entry {
 }
 
 fn reading(which: u32, path: &str) -> Entry {
-    named(which, "open", &format!(r#"{{"path": "{path}"}}"#))
+    named(
+        which,
+        "open_in_browser",
+        &format!(r#"{{"path": "{path}"}}"#),
+    )
 }
 
 fn asked_for(which: u32) -> Entry {
@@ -3511,7 +3523,11 @@ fn a_work_taking_longer_than_a_minute_says_its_minutes_and_seconds() {
 #[test]
 fn a_url_an_open_names_is_no_file() {
     let work = vec![
-        named(1, "open", r#"{"url": "https://example.test/notes.html"}"#),
+        named(
+            1,
+            "open_in_browser",
+            r#"{"url": "https://example.test/notes.html"}"#,
+        ),
         timed(1, 4_100),
     ];
 
