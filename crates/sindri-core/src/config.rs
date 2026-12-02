@@ -65,6 +65,95 @@ pub enum FieldKind {
     Choice,
 }
 
+impl FieldKind {
+    pub fn admits(self, text: &str, glyph: char) -> bool {
+        match self {
+            Self::Tokens => {
+                let suffixed = text.ends_with(['k', 'K', 'm', 'M']);
+                !suffixed
+                    && (glyph.is_ascii_digit()
+                        || matches!(glyph, ',' | '_')
+                        || (glyph == '.' && !text.contains('.'))
+                        || (matches!(glyph, 'k' | 'K' | 'm' | 'M')
+                            && text.chars().any(|c| c.is_ascii_digit())))
+            }
+            Self::Integer => glyph.is_ascii_digit(),
+            Self::DurationSeconds | Self::DurationMilliseconds => {
+                if glyph.is_ascii_digit() || glyph == ' ' {
+                    return true;
+                }
+                let number_start = text
+                    .rfind(|c: char| c.is_ascii_alphabetic())
+                    .map_or(0, |at| at + 1);
+                if glyph == '.' {
+                    return text[number_start..].chars().any(|c| c.is_ascii_digit())
+                        && !text[number_start..].contains('.');
+                }
+                let unit_start = text
+                    .rfind(|c: char| !c.is_ascii_alphabetic())
+                    .map_or(0, |at| at + 1);
+                text.chars().any(|c| c.is_ascii_digit())
+                    && [
+                        "ns",
+                        "us",
+                        "ms",
+                        "millisecond",
+                        "milliseconds",
+                        "s",
+                        "sec",
+                        "secs",
+                        "second",
+                        "seconds",
+                        "m",
+                        "min",
+                        "mins",
+                        "minute",
+                        "minutes",
+                        "h",
+                        "hr",
+                        "hrs",
+                        "hour",
+                        "hours",
+                        "d",
+                        "day",
+                        "days",
+                    ]
+                    .iter()
+                    .any(|suffix| {
+                        suffix.starts_with(
+                            &format!("{}{glyph}", &text[unit_start..]).to_ascii_lowercase(),
+                        )
+                    })
+            }
+            Self::ByteSize => {
+                let number_end = text
+                    .find(|c: char| !c.is_ascii_digit() && c != '.')
+                    .unwrap_or(text.len());
+                let number = &text[..number_end];
+                let unit = text[number_end..].trim_start();
+                if glyph.is_ascii_digit() {
+                    number_end == text.len()
+                } else if glyph == '.' {
+                    number_end == text.len() && !number.is_empty() && !number.contains('.')
+                } else if glyph == ' ' {
+                    !number.is_empty() && unit.is_empty()
+                } else {
+                    !number.is_empty()
+                        && [
+                            "b", "byte", "bytes", "kb", "mb", "gb", "tb", "kib", "mib", "gib",
+                            "tib",
+                        ]
+                        .iter()
+                        .any(|suffix| {
+                            suffix.starts_with(&format!("{unit}{glyph}").to_ascii_lowercase())
+                        })
+                }
+            }
+            _ => true,
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct Field {
     pub name: &'static str,

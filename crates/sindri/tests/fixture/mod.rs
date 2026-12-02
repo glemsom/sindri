@@ -688,7 +688,7 @@ fn refused(capabilities: Capabilities) -> View {
     }
     view.key(Key::Enter);
     view.key(Key::Clear);
-    for glyph in "two hundred".chars() {
+    for glyph in "999999999999999999999999".chars() {
         view.key(Key::Char(glyph));
     }
     view.key(Key::Enter);

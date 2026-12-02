@@ -1101,6 +1101,10 @@ impl Settings {
     }
 
     fn write(&mut self, glyph: char) -> bool {
+        let row = self.standing();
+        if !row.key.kind.admits(&row.text, glyph) {
+            return false;
+        }
         self.unmask();
         let row = self.standing();
         row.text.push(glyph);
