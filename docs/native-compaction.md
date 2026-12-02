@@ -6,11 +6,11 @@ Verification is an operator assertion for the exact endpoint, route and served m
 including beta availability, not an automatic live probe or a universal model promise.
 Chat refuses as unsupported; Copilot Responses refuses as unknown even with
 verification. Unsupported or unknown selections refuse without feature fields; deselect native compaction to use the existing client-summary fallback.
-A known configured context window triggers compaction at the existing conservative
-three-quarter admission threshold. Unknown capacity does not trigger reduction.
+The context window in force triggers compaction at the existing conservative three-quarter
+admission threshold: 96,000 tokens for the default 128,000-token window, unless overridden.
 
 Responses uses standalone `POST /responses/compact`, not threshold compaction. Its
-input still must fit the configured window. The complete returned `output` array is
+input still must fit the window in force. The complete returned `output` array is
 retained as JSON, including opaque and unknown fields and retained user items. The
 next input starts with that exact ordered canonical window, followed by protected
 material and new work. It is never reduced to only the compaction item. Instructions

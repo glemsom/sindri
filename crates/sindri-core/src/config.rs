@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use toml_edit::{DocumentMut, Item, Value};
 pub const MODE: u32 = 0o600;
+pub const DEFAULT_CONTEXT_WINDOW: u64 = 128_000;
 #[derive(Clone, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
@@ -190,6 +191,10 @@ impl Field {
 }
 
 impl Config {
+    pub fn effective_context_window(&self) -> u64 {
+        self.context_window.unwrap_or(DEFAULT_CONTEXT_WINDOW)
+    }
+
     pub fn context_capabilities(&self) -> Option<crate::provider::ContextCapabilities> {
         Some(self.endpoint()?.context_capabilities(
             self.model.as_deref()?,

@@ -589,3 +589,20 @@ fn a_row_the_environment_overrules_says_so_on_the_card_it_opened_with() {
         .collect();
     assert!(drawn.contains("In force from SINDRI_MODEL"));
 }
+
+#[test]
+fn applying_an_untouched_context_window_keeps_the_default_out_of_the_file() {
+    let home = home(HAND_WRITTEN);
+    let mut view = opened(&home);
+    walk_to(&mut view, "context_window");
+    view.key(Key::Enter);
+    view.key(Key::Enter);
+    while view.settings().current() < Config::SCHEMA.len() {
+        view.key(Key::Down);
+    }
+    assert_eq!(view.key(Key::Enter), Outcome::Unchanged);
+    let fresh = resolved(&home);
+    assert_eq!(read(&file_in(&home)), HAND_WRITTEN);
+    assert_eq!(fresh.context_window, None);
+    assert_eq!(fresh.effective_context_window(), 128_000);
+}
