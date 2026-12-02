@@ -4,16 +4,16 @@ expression: self.text(name)
 ---
 settings-refused at 40x14
 00 |── /settings ───────────────────────────| accent+faint:40
-01 |    Output headroom                     | plain:40
-02 |    Not set                             | plain:40
-03 |    Tool result headroom                | plain:40
-04 |    Not set                             | plain:40
-05 |  › Maximum turns *                     | plain:2 accent:15 plain:23
-06 |    two hundred                         | plain:40
-07 |  ⋯ 49 rows kept back · ↑↓ scroll       | plain:2 dim:31 plain:7
-08 |  bad value in max_turns: `two          | plain:2 err:28 plain:10
-09 |  hundred` will not parse: invalid      | plain:2 err:32 plain:6
-10 |  digit found in string                 | plain:2 err:21 plain:17
+01 |    Not set                             | plain:40
+02 |    Tool result headroom                | plain:40
+03 |    Not set                             | plain:40
+04 |  › Maximum turns *                     | plain:2 accent:15 plain:23
+05 |    999999999999999999999999            | plain:40
+06 |  ⋯ 50 rows kept back · ↑↓ scroll       | plain:2 dim:31 plain:7
+07 |  bad value in max_turns:               | plain:2 err:23 plain:15
+08 |  `999999999999999999999999` will not   | plain:2 err:35 plain:3
+09 |  parse: number too large to fit in     | plain:2 err:33 plain:5
+10 |  target type                           | plain:2 err:11 plain:27
 11 |    Apply 1 change · next run           | plain:2 accent:27 plain:11
 12 |    Cancel · discard changes            | plain:2 accent:26 plain:12
 13 |  Enter confirm · Esc restore           | plain:2 muted:27 plain:11

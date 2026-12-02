@@ -291,7 +291,7 @@ fn a_bad_value_is_refused_on_the_screen_naming_its_key_and_nothing_is_written() 
     let mut view = opened(&home);
     walk_to(&mut view, "max_turns");
     view.key(Key::Clear);
-    type_into(&mut view, "two hundred");
+    type_into(&mut view, "999999999999999999999999");
 
     view.key(Key::Enter);
     assert!(view.settings().editing());
@@ -749,4 +749,104 @@ fn cancelling_a_token_editor_restores_the_named_window() {
     }
     assert_eq!(view.key(Key::Enter), Outcome::Unchanged);
     assert_eq!(resolved(&home).context_window, Some(200_000));
+}
+
+#[test]
+fn glyphs_that_cannot_belong_to_a_token_count_never_land_in_the_card() {
+    for (typed, expected) in [("2x8", 28), ("k128km", 128_000)] {
+        let home = home(HAND_WRITTEN);
+        let mut view = opened(&home);
+        walk_to(&mut view, "context_window");
+        type_into(&mut view, typed);
+        view.key(Key::Enter);
+        assert_eq!(view.settings().refusal(), None);
+        let touched = entered(&mut view);
+        FirstRun::resolve(&environment(&home), Config::default())
+            .unwrap()
+            .persist(&environment(&home), &touched, Config::default())
+            .unwrap();
+        assert_eq!(resolved(&home).context_window, Some(expected));
+    }
+}
+
+#[test]
+fn a_stray_symbol_in_a_numeric_row_does_not_change_the_saved_value() {
+    for (key, typed, expected) in [
+        ("max_turns", "2x!8", "28"),
+        ("timeout", "2x!8", "28"),
+        ("command_budget_ms", "2x!8", "28"),
+        ("output_budget_bytes", "2x!8KiB", "28672"),
+    ] {
+        let home = home(HAND_WRITTEN);
+        let mut view = opened(&home);
+        walk_to(&mut view, key);
+        view.key(Key::Enter);
+        view.key(Key::Clear);
+        type_into(&mut view, typed);
+        view.key(Key::Enter);
+        assert_eq!(view.settings().refusal(), None, "{key}");
+        let touched = entered(&mut view);
+        let fresh = FirstRun::resolve(&environment(&home), Config::default())
+            .unwrap()
+            .persist(&environment(&home), &touched, Config::default())
+            .unwrap();
+        assert_eq!(Config::field(key).unwrap().shown(&fresh), expected);
+        assert_eq!(
+            Config::field(key).unwrap().shown(&resolved(&home)),
+            expected
+        );
+    }
+}
+
+#[test]
+fn ignored_glyphs_leave_an_untouched_numeric_row_unsaved() {
+    let home = home(HAND_WRITTEN);
+    let mut view = opened(&home);
+    walk_to(&mut view, "max_turns");
+    view.key(Key::Enter);
+    for glyph in ['x', '!', ' '] {
+        assert_eq!(view.key(Key::Char(glyph)), Outcome::Unchanged);
+        assert_eq!(view.settings().refusal(), None);
+    }
+    view.key(Key::Enter);
+    while view.settings().current() < Config::SCHEMA.len() {
+        view.key(Key::Down);
+    }
+    assert_eq!(view.key(Key::Enter), Outcome::Unchanged);
+    assert_eq!(read(&file_in(&home)), HAND_WRITTEN);
+}
+
+#[test]
+fn ignored_token_glyphs_preserve_the_prefill_until_a_replacement_lands() {
+    for declaration in ["", "context_window = 200000\n"] {
+        let home = home(&format!("{HAND_WRITTEN}{declaration}"));
+        let mut view = opened(&home);
+        walk_to(&mut view, "context_window");
+        view.key(Key::Enter);
+        for glyph in ['x', '!', ' ', 'k', 'm'] {
+            assert_eq!(view.key(Key::Char(glyph)), Outcome::Unchanged);
+            assert_eq!(view.settings().refusal(), None);
+        }
+        view.key(Key::Enter);
+        while view.settings().current() < Config::SCHEMA.len() {
+            view.key(Key::Down);
+        }
+        assert_eq!(view.key(Key::Enter), Outcome::Unchanged);
+        assert_eq!(
+            read(&file_in(&home)),
+            format!("{HAND_WRITTEN}{declaration}")
+        );
+
+        let mut view = opened(&home);
+        walk_to(&mut view, "context_window");
+        view.key(Key::Enter);
+        view.key(Key::Char('k'));
+        type_into(&mut view, "28k");
+        let touched = entered(&mut view);
+        FirstRun::resolve(&environment(&home), Config::default())
+            .unwrap()
+            .persist(&environment(&home), &touched, Config::default())
+            .unwrap();
+        assert_eq!(resolved(&home).context_window, Some(28_000));
+    }
 }

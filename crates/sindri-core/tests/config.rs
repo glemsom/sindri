@@ -1324,3 +1324,76 @@ fn token_rows_read_the_same_shorthand_as_their_environment_variables() {
         }
     }
 }
+
+#[test]
+fn field_kinds_admit_only_glyphs_their_numeric_grammar_can_use() {
+    use sindri_core::config::FieldKind;
+
+    for kind in [FieldKind::Integer] {
+        for glyph in ['x', 'k', '.', ',', '_', ' ', '-', '+', '９'] {
+            assert!(!kind.admits("12", glyph), "{kind:?}: {glyph}");
+        }
+        assert!(kind.admits("12", '8'));
+    }
+    for kind in [FieldKind::DurationSeconds, FieldKind::DurationMilliseconds] {
+        for glyph in ['x', '!', ',', '_', '-', '+', '９'] {
+            assert!(!kind.admits("12", glyph), "{kind:?}: {glyph}");
+        }
+        assert!(kind.admits("12", 'm'));
+        assert!(kind.admits("1", '.'));
+        assert!(!kind.admits("1.5", '.'));
+    }
+    for (text, glyph) in [
+        ("", 'k'),
+        ("128k", 'm'),
+        ("128k", '8'),
+        ("1.5", '.'),
+        ("12", 'x'),
+        ("12", '!'),
+    ] {
+        assert!(!FieldKind::Tokens.admits(text, glyph), "{text}: {glyph}");
+    }
+    for (text, glyph) in [
+        ("", '2'),
+        ("12", ','),
+        ("12", '_'),
+        ("12", '.'),
+        ("1.5", 'K'),
+        ("12", 'M'),
+    ] {
+        assert!(FieldKind::Tokens.admits(text, glyph), "{text}: {glyph}");
+    }
+    for unit in [
+        "B", "byte", "bytes", "KB", "MB", "GB", "TB", "KiB", "MiB", "GiB", "TiB",
+    ] {
+        let mut text = String::from("12.5 ");
+        for glyph in unit.chars() {
+            assert!(FieldKind::ByteSize.admits(&text, glyph), "{text}: {glyph}");
+            text.push(glyph);
+        }
+    }
+    for (text, glyph) in [
+        ("", 'k'),
+        ("12", 'x'),
+        ("12K", 'm'),
+        ("12KiB", 'b'),
+        ("12B", '2'),
+        ("12.5", '.'),
+        ("12", '!'),
+    ] {
+        assert!(!FieldKind::ByteSize.admits(text, glyph), "{text}: {glyph}");
+    }
+    for kind in [
+        FieldKind::Text,
+        FieldKind::Url,
+        FieldKind::Credential,
+        FieldKind::Paths,
+        FieldKind::Headers,
+        FieldKind::Choice,
+        FieldKind::Boolean,
+    ] {
+        for glyph in ['x', '!', ' ', '９'] {
+            assert!(kind.admits("anything", glyph), "{kind:?}: {glyph}");
+        }
+    }
+}

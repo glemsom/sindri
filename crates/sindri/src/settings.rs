@@ -1125,6 +1125,12 @@ impl Settings {
     }
 
     fn write(&mut self, glyph: char) -> bool {
+        let prefill = self.token_prefill;
+        let row = self.standing();
+        let text = if prefill { "" } else { &row.text };
+        if !row.key.kind.admits(text, glyph) {
+            return false;
+        }
         self.unmask();
         if self.token_prefill {
             self.standing().text.clear();

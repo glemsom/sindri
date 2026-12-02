@@ -252,8 +252,17 @@ fn space_flips_every_row_the_table_calls_a_switch_and_types_into_every_other() {
         typed.space();
         assert_eq!(
             shown(&typed, field.name),
-            " ",
-            "the table calls `{}` no switch, so space is a glyph in its row",
+            if matches!(
+                field.kind,
+                sindri_core::config::FieldKind::Tokens
+                    | sindri_core::config::FieldKind::Integer
+                    | sindri_core::config::FieldKind::ByteSize
+            ) {
+                ""
+            } else {
+                " "
+            },
+            "space follows the glyph grammar of `{}`",
             field.name
         );
     }
@@ -473,7 +482,7 @@ fn text_confirmation_validates_normalizes_and_escape_restores() {
     for (key, input) in [
         ("context_window", "0"),
         ("base_url", "not-a-url"),
-        ("timeout", "nonsense"),
+        ("timeout", "1.5ns"),
     ] {
         let mut settings = Settings::of(&Config::default());
         at(&mut settings, key);
