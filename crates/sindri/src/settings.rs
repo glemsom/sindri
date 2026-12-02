@@ -655,11 +655,11 @@ impl Settings {
                 return format!("{} {unit}", grouped(&(value / scale).to_string()));
             }
         }
-        let unit = match row.key.name {
-            "context_window" | "output_headroom" | "tool_result_headroom" => " tokens",
-            "timeout" => " seconds",
-            "command_budget_ms" => " ms",
-            "output_budget_bytes" => " bytes",
+        let unit = match row.key.kind {
+            FieldKind::Tokens => " tokens",
+            FieldKind::DurationSeconds => " seconds",
+            FieldKind::DurationMilliseconds => " ms",
+            FieldKind::ByteSize => " bytes",
             _ => "",
         };
         let value = if !unit.is_empty() {

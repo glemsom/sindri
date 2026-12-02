@@ -1,5 +1,5 @@
 use clap::{Parser, Subcommand, ValueEnum};
-use sindri_core::config::{Config, WINDOW_REFUSAL};
+use sindri_core::config::{Config, token_count};
 use sindri_core::policy::Enforcement;
 use sindri_core::provider::Route;
 
@@ -44,7 +44,7 @@ pub struct Cli {
     pub route: Option<RouteWord>,
 
     /// How many tokens a conversation may fill, replacing the `context_window` in force.
-    #[arg(long = "context-window", value_name = "TOKENS", value_parser = window_tokens)]
+    #[arg(long = "context-window", value_name = "TOKENS", value_parser = window_tokens, help = "Context window in tokens (default: 128,000); accepts 200k, 1M, 200,000, 200_000 or 133.5k")]
     pub context_window: Option<u64>,
 
     /// Run without a sandbox at all: no config key and no environment variable, since a
@@ -120,13 +120,7 @@ pub enum LoginWire {
 }
 
 fn window_tokens(text: &str) -> Result<u64, String> {
-    let tokens: u64 = text
-        .parse::<u64>()
-        .map_err(|error: std::num::ParseIntError| error.to_string())?;
-    if tokens == 0 {
-        return Err(String::from(WINDOW_REFUSAL));
-    }
-    Ok(tokens)
+    token_count("context_window", text).map_err(|error| error.to_string())
 }
 
 #[derive(Clone, Copy, Debug, ValueEnum)]

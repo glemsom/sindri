@@ -1288,3 +1288,39 @@ fn every_key_is_parsed_shown_written_spoken_and_merged_by_its_own_row() {
         "the table masks the one row a secret is drawn as, so no row shows a secret"
     );
 }
+
+#[test]
+fn token_rows_read_the_same_shorthand_as_their_environment_variables() {
+    for key in ["context_window", "output_headroom", "tool_result_headroom"] {
+        let field = Config::field(key).unwrap();
+        for (text, expected) in [
+            ("200k", 200_000),
+            ("1M", 1_000_000),
+            ("200,000", 200_000),
+            ("200_000", 200_000),
+            ("133.5k", 133_500),
+        ] {
+            let card = field.read(text).unwrap();
+            assert_eq!(field.shown(&card), expected.to_string());
+            let home = config_home("");
+            let config =
+                resolved(home.path(), &[(field.variable, text)], Config::default()).unwrap();
+            assert_eq!(field.shown(&config), expected.to_string());
+        }
+        for text in ["0", "", "k", "128km", "1.5.5k", "9223372036854775808"] {
+            let refusal = field.read(text).unwrap_err().to_string();
+            assert!(
+                refusal.contains(key) && refusal.contains("133.5k"),
+                "{refusal}"
+            );
+            if !text.is_empty() {
+                let mut config = Config::default();
+                let refusal = field.speak(text, &mut config).unwrap_err().to_string();
+                assert!(
+                    refusal.contains(field.variable) && refusal.contains("200k"),
+                    "{refusal}"
+                );
+            }
+        }
+    }
+}

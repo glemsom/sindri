@@ -606,3 +606,33 @@ fn applying_an_untouched_context_window_keeps_the_default_out_of_the_file() {
     assert_eq!(fresh.context_window, None);
     assert_eq!(fresh.effective_context_window(), 128_000);
 }
+
+#[test]
+fn token_shorthand_typed_into_the_modal_is_written_as_bare_integers() {
+    for key in ["context_window", "output_headroom", "tool_result_headroom"] {
+        for (text, expected) in [
+            ("200k", 200_000),
+            ("1M", 1_000_000),
+            ("200,000", 200_000),
+            ("200_000", 200_000),
+            ("133.5k", 133_500),
+        ] {
+            let home = home(HAND_WRITTEN);
+            let mut view = opened(&home);
+            walk_to(&mut view, key);
+            type_into(&mut view, text);
+            let touched = entered(&mut view);
+            let fresh = FirstRun::resolve(&environment(&home), Config::default())
+                .unwrap()
+                .persist(&environment(&home), &touched, Config::default())
+                .unwrap();
+            assert_eq!(
+                read(&file_in(&home)),
+                format!("{HAND_WRITTEN}{key} = {expected}\n")
+            );
+            let field = Config::field(key).unwrap();
+            assert_eq!(field.shown(&fresh), expected.to_string());
+            assert_eq!(field.shown(&resolved(&home)), expected.to_string());
+        }
+    }
+}

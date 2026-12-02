@@ -54,6 +54,7 @@ pub enum FieldKind {
     Boolean,
     Text,
     Integer,
+    Tokens,
     DurationSeconds,
     DurationMilliseconds,
     ByteSize,
@@ -402,10 +403,10 @@ impl Config {
         Field::typed(
             "context_window",
             "SINDRI_CONTEXT_WINDOW",
-            FieldKind::Integer,
+            FieldKind::Tokens,
             |config| number_or_empty(config.context_window),
             |key, config, text| {
-                config.context_window = Some(nonzero_window(key, parsed(key, text)?)?);
+                config.context_window = Some(token_count(key, text)?);
                 Ok(())
             },
             |key, config, document| write_window(key, config.context_window, document),
@@ -414,10 +415,10 @@ impl Config {
         Field::typed(
             "output_headroom",
             "SINDRI_OUTPUT_HEADROOM",
-            FieldKind::Integer,
+            FieldKind::Tokens,
             |config| number_or_empty(config.output_headroom),
             |key, config, text| {
-                config.output_headroom = Some(nonzero_window(key, parsed(key, text)?)?);
+                config.output_headroom = Some(token_count(key, text)?);
                 Ok(())
             },
             |key, config, document| write_window(key, config.output_headroom, document),
@@ -426,10 +427,10 @@ impl Config {
         Field::typed(
             "tool_result_headroom",
             "SINDRI_TOOL_RESULT_HEADROOM",
-            FieldKind::Integer,
+            FieldKind::Tokens,
             |config| number_or_empty(config.tool_result_headroom),
             |key, config, text| {
-                config.tool_result_headroom = Some(nonzero_window(key, parsed(key, text)?)?);
+                config.tool_result_headroom = Some(token_count(key, text)?);
                 Ok(())
             },
             |key, config, document| write_window(key, config.tool_result_headroom, document),
@@ -1148,6 +1149,56 @@ fn quantity(origin: &str, text: &str, bytes: bool, divisor: u128) -> Result<u64,
     Ok(value)
 }
 
+pub fn token_count(origin: &str, text: &str) -> Result<u64, ConfigError> {
+    let invalid = || {
+        bad_input(
+            origin,
+            "expected at least one token within the TOML integer range, e.g. 200k, 1M, 200,000, 200_000 or 133.5k",
+        )
+    };
+    let (number, multiplier) = match text.as_bytes().last() {
+        Some(b'k' | b'K') => (&text[..text.len() - 1], 1_000u128),
+        Some(b'm' | b'M') => (&text[..text.len() - 1], 1_000_000u128),
+        _ => (text, 1u128),
+    };
+    let (whole, fraction) = number.split_once('.').unwrap_or((number, ""));
+    if whole.is_empty()
+        || !whole
+            .bytes()
+            .all(|c| c.is_ascii_digit() || matches!(c, b',' | b'_'))
+        || !fraction.bytes().all(|c| c.is_ascii_digit())
+        || (number.contains('.') && fraction.is_empty())
+    {
+        return Err(invalid());
+    }
+    let whole: String = whole.chars().filter(|c| !matches!(c, ',' | '_')).collect();
+    let fraction = fraction.trim_end_matches('0');
+    let scale = 10u128
+        .checked_pow(fraction.len().try_into().map_err(|_| invalid())?)
+        .ok_or_else(invalid)?;
+    let numerator = whole
+        .parse::<u128>()
+        .map_err(|_| invalid())?
+        .checked_mul(scale)
+        .and_then(|n| {
+            n.checked_add(if fraction.is_empty() {
+                0
+            } else {
+                fraction.parse::<u128>().ok()?
+            })
+        })
+        .and_then(|n| n.checked_mul(multiplier))
+        .ok_or_else(invalid)?;
+    if numerator % scale != 0 {
+        return Err(invalid());
+    }
+    let value = numerator / scale;
+    if value == 0 || value > i64::MAX as u128 {
+        return Err(invalid());
+    }
+    Ok(value as u64)
+}
+
 pub const WINDOW_REFUSAL: &str = "the context window must be at least one token";
 fn nonzero_window(origin: &str, window: u64) -> Result<u64, ConfigError> {
     if window == 0 {
@@ -1237,5 +1288,57 @@ pub fn collection_text(items: &[String]) -> String {
         array.to_string()
     } else {
         items.join(", ")
+    }
+}
+
+#[cfg(test)]
+mod token_tests {
+    use super::*;
+
+    #[test]
+    fn token_counts_accept_grouping_and_exact_decimal_suffixes() {
+        for (text, expected) in [
+            ("200k", 200_000),
+            ("1M", 1_000_000),
+            ("200,000", 200_000),
+            ("200_000", 200_000),
+            ("133.5k", 133_500),
+            ("128K", 128_000),
+            ("1m", 1_000_000),
+            ("1", 1),
+            ("0.001k", 1),
+            ("9223372036854775807", i64::MAX as u64),
+        ] {
+            assert_eq!(
+                token_count("context_window", text).unwrap(),
+                expected,
+                "{text}"
+            );
+        }
+        for text in [
+            "0",
+            "",
+            "k",
+            "128km",
+            "1.5.5k",
+            "9223372036854775808",
+            "9223372036854776k",
+            "18446744073709551616M",
+            "-1",
+            "+1",
+            "1e3",
+            "1.5",
+            "1.0001k",
+            ".5k",
+            "1.k",
+            "1 k",
+            "1.2_3k",
+        ] {
+            let refusal = token_count("context_window", text).unwrap_err().to_string();
+            assert!(refusal.contains("context_window"), "{text}: {refusal}");
+            for example in ["200k", "1M", "200,000", "200_000", "133.5k"] {
+                assert!(refusal.contains(example), "{text}: {refusal}");
+            }
+        }
     }
 }
