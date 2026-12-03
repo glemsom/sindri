@@ -2007,7 +2007,7 @@ fn known_capacity_refuses_large_retained_material_before_the_wire() {
     let earlier = vec![Turn::answered(
         1,
         "Remember exact evidence",
-        "x".repeat(30_000),
+        "x ".repeat(30_000),
     )];
     let outcome = launch
         .drive(
@@ -2020,7 +2020,7 @@ fn known_capacity_refuses_large_retained_material_before_the_wire() {
         .unwrap_or_else(|r| panic!("{}", r.message()));
     assert!(format!("{:?}", outcome).contains("capacity"));
     assert!(replay.requests().is_empty());
-    assert_eq!(earlier[0].text.len(), 30_000);
+    assert_eq!(earlier[0].text.len(), 60_000);
 }
 
 #[test]
@@ -2184,7 +2184,7 @@ fn near_capacity_launch_requests_a_model_summary_before_continuing() {
     let fixture = include_str!("fixtures/providers/anthropic_stream.sse");
     let replay = Replay::new([Canned::stream(fixture), Canned::stream(fixture)]);
     let mut config = naming_wire(String::from(UNANSWERED_ENDPOINT));
-    config.context_window = Some(40_000);
+    config.context_window = Some(12_000);
     config.output_headroom = Some(1024);
     config.tool_result_headroom = Some(1024);
     let client = Client::over(replay.clone(), SecretSet::default());
@@ -2271,7 +2271,7 @@ fn failed_model_summary_retains_material_and_sends_no_continuation() {
         r#"{"error":{"type":"invalid_request_error","message":"summary refused"}}"#,
     )]);
     let mut config = naming_wire(String::from(UNANSWERED_ENDPOINT));
-    config.context_window = Some(40_000);
+    config.context_window = Some(12_000);
     config.output_headroom = Some(1024);
     config.tool_result_headroom = Some(1024);
     let client = Client::over(replay.clone(), SecretSet::default());
@@ -2367,7 +2367,7 @@ fn real_tool_and_skill_work_is_summarized_without_unbounded_exchange_pinning() {
     let mut config = naming_wire(UNANSWERED_ENDPOINT.into());
     config.provider = Some(Wire::Openai);
     config.model = Some("gpt-4o".into());
-    config.context_window = Some(46_000);
+    config.context_window = Some(17_000);
     config.output_headroom = Some(1024);
     config.tool_result_headroom = Some(1024);
     let client = Client::over(replay.clone(), SecretSet::default());
@@ -2851,7 +2851,7 @@ fn native_responses_compaction_replays_the_whole_canonical_window() {
     let mut config = naming_wire(String::from(UNANSWERED_ENDPOINT));
     config.provider = Some(Wire::Openai);
     config.route = Some(Route::Responses);
-    config.context_window = Some(40_000);
+    config.context_window = Some(12_000);
     config.output_headroom = Some(1024);
     config.tool_result_headroom = Some(1024);
     config.native_compaction = Some(true);
@@ -2959,7 +2959,7 @@ fn native_anthropic_compaction_replays_complete_blocks() {
     let mut config = naming_wire(String::from(UNANSWERED_ENDPOINT));
     config.provider = Some(Wire::Anthropic);
     config.route = None;
-    config.context_window = Some(40_000);
+    config.context_window = Some(12_000);
     config.output_headroom = Some(1024);
     config.tool_result_headroom = Some(1024);
     config.native_compaction = Some(true);
@@ -3064,7 +3064,7 @@ fn native_compaction_rejections_keep_original_material_and_refuse_chains() {
         let mut config = naming_wire(String::from(UNANSWERED_ENDPOINT));
         config.provider = Some(Wire::Openai);
         config.route = Some(Route::Responses);
-        config.context_window = Some(40_000);
+        config.context_window = Some(12_000);
         config.output_headroom = Some(1024);
         config.tool_result_headroom = Some(1024);
         config.native_compaction = Some(true);
@@ -3213,7 +3213,7 @@ fn native_compaction_admits_prefix_when_protected_suffix_exceeds_window() {
     let mut config = naming_wire(String::from(UNANSWERED_ENDPOINT));
     config.provider = Some(Wire::Openai);
     config.route = Some(Route::Responses);
-    config.context_window = Some(40_000);
+    config.context_window = Some(12_000);
     config.output_headroom = Some(1024);
     config.tool_result_headroom = Some(1024);
     config.native_compaction = Some(true);
@@ -3282,7 +3282,7 @@ fn successful_summary_usage_is_reported_when_continuation_fails() {
         ),
     ]);
     let mut config = naming_wire(String::from(UNANSWERED_ENDPOINT));
-    config.context_window = Some(40_000);
+    config.context_window = Some(12_000);
     config.output_headroom = Some(1024);
     config.tool_result_headroom = Some(1024);
     let client = Client::over(replay.clone(), SecretSet::default());
@@ -3429,10 +3429,10 @@ fn oversized_summary_is_charged_without_replacing_original_material() {
 
     let homes = Homes::new();
     let fixture = include_str!("fixtures/providers/anthropic_stream.sse");
-    let oversized = fixture.replace("world", &"oversized summary ".repeat(4000));
+    let oversized = fixture.replace("world", &"oversized summary ".repeat(8000));
     let replay = Replay::new([Canned::stream(Box::leak(oversized.into_boxed_str()))]);
     let mut config = naming_wire(String::from(UNANSWERED_ENDPOINT));
-    config.context_window = Some(40_000);
+    config.context_window = Some(12_000);
     config.output_headroom = Some(1024);
     config.tool_result_headroom = Some(1024);
     let client = Client::over(replay.clone(), SecretSet::default());
@@ -3549,11 +3549,11 @@ fn the_default_window_refuses_an_oversized_prompt_before_the_wire() {
     let earlier = vec![Turn::answered(
         1,
         "Remember exact evidence",
-        "x".repeat(30_000),
+        "x ".repeat(30_000),
     )];
     let outcome = launch
         .drive(
-            &"x".repeat(150_000),
+            &"x ".repeat(150_000),
             &earlier,
             &mut Quiet,
             &mut Kept::default(),
@@ -3562,5 +3562,5 @@ fn the_default_window_refuses_an_oversized_prompt_before_the_wire() {
         .unwrap_or_else(|r| panic!("{}", r.message()));
     assert!(format!("{:?}", outcome).contains("capacity"));
     assert!(replay.requests().is_empty());
-    assert_eq!(earlier[0].text.len(), 30_000);
+    assert_eq!(earlier[0].text.len(), 60_000);
 }

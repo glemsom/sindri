@@ -593,3 +593,16 @@ fn combined_escaped_job_injection_never_prevents_admission() {
         .jobs("jobs: running");
     assert!(injected.guard_capacity().is_ok());
 }
+
+#[test]
+fn capacity_counts_tokens_instead_of_serialized_bytes() {
+    let ask = anthropic_ask()
+        .prompt("ordinary source code and prose ".repeat(4000))
+        .capacity(Some(40_000), 4096, 4096);
+    assert!(ask.guard_capacity().is_ok());
+    assert!(
+        ask.capacity(Some(1000), 4096, 4096)
+            .guard_capacity()
+            .is_err()
+    );
+}

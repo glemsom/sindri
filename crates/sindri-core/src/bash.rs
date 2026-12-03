@@ -124,8 +124,9 @@ impl Jobs {
         if notices.is_empty() {
             return String::new();
         }
-        let mut table =
-            String::from("jobs:\nid state elapsed_ms exit bytes output (tail in journal)\n");
+        let mut table = String::from(
+            "jobs:\nid state elapsed_ms exit signal bytes output (tail in journal; collected = previously reported)\n",
+        );
         notices.sort_by_key(|(_, _, collected)| *collected);
         for (path, started, collected) in notices.iter_mut().take(MAX_RUNNING_JOBS) {
             let status = match Status::read(path) {
@@ -143,6 +144,11 @@ impl Jobs {
                         .map(|exit| exit.to_string())
                         .unwrap_or_else(|| "null".into())
                 })
+                .unwrap_or_else(|| "-".into());
+            let signal = status
+                .as_ref()
+                .and_then(|s| s.signal)
+                .map(|signal| signal.to_string())
                 .unwrap_or_else(|| "-".into());
             let state = if *collected {
                 "collected"
@@ -170,7 +176,7 @@ impl Jobs {
                     .collect()
             };
             table.push_str(&format!(
-                "{} {state} {elapsed} exit={exit} {bytes} {tail}\n",
+                "{} {state} {elapsed} exit={exit} signal={signal} {bytes} {tail}\n",
                 path.file_name().unwrap().to_string_lossy()
             ));
             if collect && status.is_some() {

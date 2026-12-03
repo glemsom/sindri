@@ -187,11 +187,11 @@ impl Ask {
         self
     }
 
-    fn capacity_bytes(&self) -> Result<u64, Failure> {
+    fn capacity_tokens(&self) -> Result<u64, Failure> {
         let mut replay = self.clone();
         replay.continuation = false;
-        serde_json::to_vec(&replay.request())
-            .map(|bytes| bytes.len() as u64)
+        serde_json::to_string(&replay.request())
+            .map(|text| estimated_tokens(&text))
             .map_err(|_| self.capacity_failure())
     }
 
@@ -199,13 +199,12 @@ impl Ask {
         let Some(window) = self.capacity else {
             return Ok(());
         };
-        // Serialized bytes deliberately overcount tokens and include protocol overhead.
-        let bytes = self.capacity_bytes()?;
+        let tokens = self.capacity_tokens()?;
         let mut base = self.clone();
         base.jobs.clear();
         base.turns = base.turns.iter().map(crate::asking::replay).collect();
-        let injection = bytes.saturating_sub(base.capacity_bytes()?);
-        let required = bytes
+        let injection = tokens.saturating_sub(base.capacity_tokens()?);
+        let required = tokens
             .saturating_add(self.output_headroom)
             .saturating_add(self.tool_result_headroom.saturating_sub(injection));
         if required > window {
@@ -237,8 +236,8 @@ impl Ask {
         let Some(window) = self.capacity else {
             return Ok(None);
         };
-        let bytes = self.capacity_bytes()?;
-        if bytes
+        let tokens = self.capacity_tokens()?;
+        if tokens
             .saturating_add(self.output_headroom)
             .saturating_add(self.tool_result_headroom)
             < summarization_threshold(window)
@@ -482,7 +481,7 @@ impl Ask {
         self.jobs = jobs.into().chars().take(2048).collect();
         let mut base = self.clone();
         base.jobs.clear();
-        if let (Ok(with), Ok(without)) = (self.capacity_bytes(), base.capacity_bytes())
+        if let (Ok(with), Ok(without)) = (self.capacity_tokens(), base.capacity_tokens())
             && with.saturating_sub(without) >= self.tool_result_headroom
         {
             self.jobs.clear();
@@ -642,8 +641,8 @@ impl Ask {
         base.turns = base.turns.iter().map(crate::asking::replay).collect();
         let without = base.raw_request();
         let size = |request: &CompletionRequest| {
-            serde_json::to_vec(request)
-                .map(|bytes| bytes.len() as u64)
+            serde_json::to_string(request)
+                .map(|text| estimated_tokens(&text))
                 .unwrap_or(u64::MAX)
         };
         if size(&request).saturating_sub(size(&without)) >= self.tool_result_headroom {
@@ -1270,4 +1269,11 @@ impl Client {
 
 pub fn summarization_threshold(window: u64) -> u64 {
     window / 4 * 3 + window % 4 * 3 / 4
+}
+
+fn estimated_tokens(text: &str) -> u64 {
+    static TOKENIZER: std::sync::LazyLock<tiktoken_rs::CoreBPE> =
+        std::sync::LazyLock::new(|| tiktoken_rs::cl100k_base().expect("embedded tokenizer ranks"));
+    // Serialized protocol fields add overhead; cl100k is a proxy, not a provider token count.
+    TOKENIZER.encode_ordinary(text).len() as u64
 }

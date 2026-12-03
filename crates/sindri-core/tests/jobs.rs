@@ -392,6 +392,26 @@ fn signalling_the_recorded_group_records_a_signal_and_shutdown_closes_every_job(
         serde_json::from_slice(&std::fs::read(status).unwrap()).unwrap();
     assert_eq!(ending["exit"], serde_json::Value::Null);
     assert_eq!(ending["signal"], 15);
+    let result = shell
+        .execute(
+            &Call::new("collect", "bash", r#"{"command":"true"}"#),
+            &Loaded::default(),
+        )
+        .unwrap();
+    assert!(result.text.contains("signal=15"), "{}", result.text);
+    let result = shell
+        .execute(
+            &Call::new("again", "bash", r#"{"command":"true"}"#),
+            &Loaded::default(),
+        )
+        .unwrap();
+    assert!(result.text.contains("collected"), "{}", result.text);
+    assert!(
+        result.text.contains("previously reported"),
+        "{}",
+        result.text
+    );
+    assert!(result.text.contains("signal=15"), "{}", result.text);
     drop(shell);
     for id in 1..=2 {
         let job = root.path().join(format!("jobs/{id}"));
