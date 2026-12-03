@@ -15,6 +15,7 @@ use std::str::FromStr;
 use toml_edit::{DocumentMut, Item, Value};
 pub const MODE: u32 = 0o600;
 pub const DEFAULT_CONTEXT_WINDOW: u64 = 128_000;
+pub const DEFAULT_MAX_OUTPUT_TOKENS: u64 = 32_768;
 #[derive(Clone, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
@@ -33,6 +34,8 @@ pub struct Config {
     pub extra_headers: Option<Vec<String>>,
     #[serde(deserialize_with = "context_window_from_file")]
     pub context_window: Option<u64>,
+    #[serde(deserialize_with = "max_output_tokens_from_file")]
+    pub max_output_tokens: Option<u64>,
     #[serde(deserialize_with = "output_headroom_from_file")]
     pub output_headroom: Option<u64>,
     #[serde(deserialize_with = "tool_result_headroom_from_file")]
@@ -70,6 +73,12 @@ fn context_window_from_file<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<u64>, D::Error> {
     token_from_file(deserializer, "context_window")
+}
+
+fn max_output_tokens_from_file<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<u64>, D::Error> {
+    token_from_file(deserializer, "max_output_tokens")
 }
 
 fn output_headroom_from_file<'de, D: serde::Deserializer<'de>>(
@@ -290,6 +299,12 @@ impl Field {
 }
 
 impl Config {
+    pub fn effective_max_output_tokens(&self) -> u64 {
+        self.max_output_tokens
+            .or(self.output_headroom)
+            .unwrap_or(DEFAULT_MAX_OUTPUT_TOKENS)
+    }
+
     pub fn effective_context_window(&self) -> u64 {
         self.context_window.unwrap_or(DEFAULT_CONTEXT_WINDOW)
     }
@@ -302,7 +317,7 @@ impl Config {
         ))
     }
 
-    pub const SCHEMA: [Field; 24] = [
+    pub const SCHEMA: [Field; 25] = [
         Field::typed(
             "provider",
             "SINDRI_PROVIDER",
@@ -511,6 +526,18 @@ impl Config {
             or_lower!(context_window),
         ),
         Field::typed(
+            "max_output_tokens",
+            "SINDRI_MAX_OUTPUT_TOKENS",
+            FieldKind::Tokens,
+            |config| number_or_empty(config.max_output_tokens),
+            |key, config, text| {
+                config.max_output_tokens = Some(token_count(key, text)?);
+                Ok(())
+            },
+            |key, config, document| write_window(key, config.max_output_tokens, document),
+            or_lower!(max_output_tokens),
+        ),
+        Field::typed(
             "output_headroom",
             "SINDRI_OUTPUT_HEADROOM",
             FieldKind::Tokens,
@@ -689,6 +716,7 @@ impl Config {
             nonzero_window(&path.display().to_string(), window)?;
         }
         for (key, value) in [
+            ("max_output_tokens", config.max_output_tokens),
             ("output_headroom", config.output_headroom),
             ("tool_result_headroom", config.tool_result_headroom),
         ] {

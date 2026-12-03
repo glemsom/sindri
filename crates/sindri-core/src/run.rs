@@ -254,6 +254,7 @@ impl Spent {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Reply {
+    pub length_limited: bool,
     pub assistant: crate::provider::Assistant,
     pub text: String,
     pub reasoning: Option<String>,
@@ -269,6 +270,7 @@ impl Reply {
 
     pub fn asking(text: impl Into<String>, calls: impl IntoIterator<Item = Call>) -> Reply {
         Reply {
+            length_limited: false,
             assistant: crate::provider::Assistant::default(),
             text: text.into(),
             reasoning: None,
@@ -292,6 +294,7 @@ pub struct Request {
     history: Vec<Turn>,
     tools: Vec<String>,
     jobs: String,
+    continuation: Option<&'static str>,
 }
 
 impl Request {
@@ -312,6 +315,10 @@ impl Request {
 
     pub fn history(&self) -> &[Turn] {
         &self.history
+    }
+
+    pub fn continuation(&self) -> Option<&'static str> {
+        self.continuation
     }
 
     pub fn tools(&self) -> &[String] {
@@ -522,6 +529,7 @@ pub struct Run<R, A> {
     spent: Spent,
     background_spent: Spent,
     turns: u32,
+    length_finishes: u32,
     loaded: Loaded,
     earlier: Vec<Turn>,
     history: Vec<Turn>,
@@ -542,6 +550,7 @@ impl<R: Responder, A: Executor> Run<R, A> {
             cancel: Cancel::new(),
             spent: Spent::default(),
             turns: 0,
+            length_finishes: 0,
             loaded: Loaded::default(),
             earlier: Vec::new(),
             history: Vec::new(),
@@ -710,12 +719,17 @@ impl<R: Responder, A: Executor> Run<R, A> {
         if let Some(budget) = self.spent.exhausted(&self.limits) {
             self.settle(Stop::Budget(budget));
         }
+        self.length_finishes = if reply.length_limited {
+            self.length_finishes + 1
+        } else {
+            0
+        };
         let mut results = Vec::with_capacity(reply.calls.len());
         if !reply.calls.is_empty() {
             witness.told(Told::Waiting { turn: self.turns });
         }
         for call in &reply.calls {
-            if !self.state.is_running() {
+            if !self.state.is_running() || reply.length_limited {
                 break;
             }
             let acted = match self.executor.execute(call, &self.loaded) {
@@ -748,13 +762,11 @@ impl<R: Responder, A: Executor> Run<R, A> {
         while results.len() < reply.calls.len() {
             results.push(Acted {
                 original_text: None,
-                text: format!(
-                    "tool not executed: {}",
-                    self.state
-                        .stop()
-                        .map(ToString::to_string)
-                        .unwrap_or_default()
-                ),
+                text: if reply.length_limited {
+                    "tool not executed: response reached its output limit; resend complete arguments in smaller calls. Prior completed actions remain in effect; do not repeat them.".into()
+                } else {
+                    format!("tool not executed: {}", self.state.stop().map(ToString::to_string).unwrap_or_default())
+                },
                 bytes: 0,
                 elapsed: Duration::ZERO,
                 exit: Exit::Code(1),
@@ -772,7 +784,12 @@ impl<R: Responder, A: Executor> Run<R, A> {
             usage: reply.usage,
         });
 
-        if self.state.is_running() && reply.calls.is_empty() {
+        if reply.length_limited && self.length_finishes >= 3 {
+            self.settle(Stop::Error(SecretSet::default().redact(
+                "response output limit reached three consecutive times; partial progress retained",
+            )));
+        }
+        if self.state.is_running() && reply.calls.is_empty() && !reply.length_limited {
             self.answer = Some(reply.text);
             self.settle(Stop::Final);
         }
@@ -823,6 +840,9 @@ impl<R: Responder, A: Executor> Run<R, A> {
             history: self.history.clone(),
             tools: self.tools.clone(),
             jobs: self.executor.jobs_table(),
+            continuation: (self.length_finishes > 0
+                && self.history.last().is_some_and(|turn| turn.calls.is_empty()))
+                .then_some("Your previous response reached its output limit. Continue from the partial text using smaller complete chunks. Preserve completed actions and do not repeat them."),
         }
     }
 
@@ -912,7 +932,7 @@ impl Shell {
     fn bash(&self, arguments: &str) -> Result<Acted, Redacted> {
         let command = command_of(arguments).ok_or_else(|| {
             SecretSet::default().redact(format!(
-                "a `{BASH}` call names its command as {{\"command\": \"...\"}}, and this one was {arguments}"
+                "a `{BASH}` call names its command as {{\"command\": \"...\"}}"
             ))
         })?;
 
@@ -1018,7 +1038,7 @@ impl Shell {
     fn skill(&self, arguments: &str, loaded: &Loaded) -> Result<Acted, Redacted> {
         let name = name_of(arguments).ok_or_else(|| {
             SecretSet::default().redact(format!(
-                "a `{SKILL}` call names its skill as {{\"name\": \"...\"}}, and this one was {arguments}"
+                "a `{SKILL}` call names its skill as {{\"name\": \"...\"}}"
             ))
         })?;
 
@@ -1080,6 +1100,51 @@ impl Executor for Shell {
     }
 
     fn execute(&self, call: &Call, loaded: &Loaded) -> Result<Acted, Redacted> {
+        if let Some(arm) = Arm::of(&call.name) {
+            let parsed = serde_json::from_str::<Value>(&call.arguments);
+            let field = match arm {
+                Arm::Bash => "command",
+                Arm::Skill => "name",
+                Arm::OpenInBrowser => "path",
+            };
+            let invalid = match &parsed {
+                Err(_) => Some("arguments must be a complete JSON object".to_string()),
+                Ok(value) if matches!(arm, Arm::OpenInBrowser) => {
+                    if ["path", "url"]
+                        .iter()
+                        .any(|key| value.get(*key).is_some_and(|v| !v.is_string()))
+                        || !["path", "url"]
+                            .iter()
+                            .any(|key| value.get(*key).and_then(Value::as_str).is_some())
+                    {
+                        Some("name a string `path` or `url`".to_string())
+                    } else {
+                        None
+                    }
+                }
+                Ok(value) if value.get(field).and_then(Value::as_str).is_none() => {
+                    Some(format!("`{field}` is required and must be a string"))
+                }
+                Ok(value)
+                    if matches!(arm, Arm::Bash)
+                        && value.get("background").is_some_and(|v| !v.is_boolean()) =>
+                {
+                    Some("`background` must be a boolean".to_string())
+                }
+                _ => None,
+            };
+            if let Some(message) = invalid {
+                return Ok(Acted {
+                    original_text: None,
+                    text: format!(
+                        "invalid tool arguments: {message}; resend complete, valid arguments"
+                    ),
+                    bytes: 0,
+                    elapsed: Duration::ZERO,
+                    exit: Exit::Code(1),
+                });
+            }
+        }
         let mut acted = match Arm::of(&call.name) {
             Some(Arm::Bash) => self.bash(&call.arguments),
             Some(Arm::Skill) => self.skill(&call.arguments, loaded),

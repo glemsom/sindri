@@ -110,6 +110,7 @@ pub struct Ask {
     turns: Vec<Turn>,
     tools: Vec<ToolDefinition>,
     prompt: String,
+    recovery: Option<String>,
     thinking: bool,
     continuation: bool,
     storage: Option<bool>,
@@ -118,6 +119,7 @@ pub struct Ask {
     verified_compaction: bool,
     capacity: Option<u64>,
     output_headroom: u64,
+    max_output_tokens: u64,
     tool_result_headroom: u64,
     compaction_usage: Usage,
 }
@@ -138,6 +140,7 @@ impl Ask {
             turns: Vec::new(),
             tools: Vec::new(),
             prompt: String::new(),
+            recovery: None,
             thinking: false,
             continuation: false,
             storage: None,
@@ -146,6 +149,7 @@ impl Ask {
             verified_compaction: false,
             capacity: None,
             output_headroom: 4096,
+            max_output_tokens: crate::config::DEFAULT_MAX_OUTPUT_TOKENS,
             tool_result_headroom: 4096,
             compaction_usage: Usage::default(),
         }
@@ -178,6 +182,16 @@ impl Ask {
             handle = Some(items.2.as_deref()?);
         }
         handle
+    }
+
+    pub fn recovery(mut self, guidance: Option<&str>) -> Self {
+        self.recovery = guidance.map(str::to_owned);
+        self
+    }
+
+    pub fn max_output_tokens(mut self, tokens: u64) -> Self {
+        self.max_output_tokens = tokens.max(1);
+        self
     }
 
     pub fn capacity(mut self, window: Option<u64>, output: u64, tool_results: u64) -> Self {
@@ -259,6 +273,7 @@ impl Ask {
         let mut summary = self.clone();
         summary.earlier = self.transition(&older).0;
         summary.turns.clear();
+        summary.recovery = None;
         summary.tools.clear();
         summary.thinking = false;
         summary.prompt = "Summarize this conversation for continuation. Preserve task objectives, constraints, exact important identifiers and evidence, completed side effects (never repeat them), unresolved errors, recent work and next actions. Distinguish plans from actual outcomes. Return only the faithful summary, not a final answer.".into();
@@ -647,11 +662,29 @@ impl Ask {
         let without = base.raw_request();
         let size =
             |request: &CompletionRequest| context_tokens(request.clone()).unwrap_or(u64::MAX);
-        if size(&request).saturating_sub(size(&without)) >= self.tool_result_headroom {
-            without
-        } else {
-            request
-        }
+        let mut request =
+            if size(&request).saturating_sub(size(&without)) >= self.tool_result_headroom {
+                without
+            } else {
+                request
+            };
+        let guidance = |ceiling| {
+            format!(
+                "\n\nResponse output ceiling: {ceiling} tokens, including tool arguments. Split large writes into smaller complete chunks; never emit a partial tool call."
+            )
+        };
+        let mut measured = request.clone();
+        measured = measured.preamble(guidance(self.max_output_tokens));
+        let ceiling = self.capacity.map_or(self.max_output_tokens, |window| {
+            window
+                .saturating_sub(size(&measured))
+                .saturating_sub(self.tool_result_headroom)
+                .max(1)
+                .min(self.max_output_tokens)
+        });
+        request = request.preamble(guidance(ceiling));
+        request.max_tokens = Some(ceiling);
+        request
     }
 
     fn raw_request(&self) -> CompletionRequest {
@@ -680,6 +713,9 @@ impl Ask {
             conversation.push(Message::user(self.prompt.clone()));
             conversation.extend(self.turns.iter().flat_map(turn_messages));
         }
+        if let Some(recovery) = &self.recovery {
+            conversation.push(Message::user(recovery.clone()));
+        }
         let last = conversation.pop().expect("the prompt was pushed");
         let mut request = CompletionRequest::new(last)
             .messages(conversation)
@@ -694,9 +730,6 @@ impl Ask {
         }
         let mut options = GenerationOptions::default();
         options.reasoning = self.thinking.then_some(Reasoning::Effort(Effort::High));
-        if self.capacity.is_some() {
-            request = request.max_tokens(self.output_headroom);
-        }
         if self.endpoint.route_of(&self.model) == Some(Route::Responses) {
             let mut params = serde_json::Map::new();
             if let Some(store) = self.storage {
@@ -833,6 +866,7 @@ pub struct Answer {
     pub reasoning: Option<String>,
     pub responses: Option<Responses>,
     pub calls: Vec<Call>,
+    pub length_limited: bool,
     pub usage: Usage,
 }
 
@@ -878,6 +912,7 @@ impl From<&CompletionResponse> for Answer {
                 None
             },
             calls,
+            length_limited: response.stop() == rig_core::completion::message::StopReason::Length,
             usage: Usage {
                 input: response.usage.input_tokens,
                 output: response.usage.output_tokens,

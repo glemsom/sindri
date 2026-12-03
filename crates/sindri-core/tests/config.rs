@@ -31,7 +31,7 @@ fn resolved_in(text: &str, vars: &[(&str, &str)], flags: Config) -> Config {
     resolved(home.path(), vars, flags).expect("the config loads")
 }
 
-const EXAMPLES: [(&str, &str); 24] = [
+const EXAMPLES: [(&str, &str); 25] = [
     ("provider", "\"openai\""),
     ("model", "\"claude-sonnet-4-5\""),
     ("route", "\"responses\""),
@@ -46,6 +46,7 @@ const EXAMPLES: [(&str, &str); 24] = [
     ("extra_writable_paths", "[\"/srv/data\"]"),
     ("extra_headers", "[\"X-Gateway-Session: {session}\"]"),
     ("context_window", "200000"),
+    ("max_output_tokens", "32768"),
     ("output_headroom", "4096"),
     ("tool_result_headroom", "4096"),
     ("max_turns", "250"),
@@ -58,7 +59,7 @@ const EXAMPLES: [(&str, &str); 24] = [
     ("network_isolation", "true"),
 ];
 
-const SPOKEN: [(&str, &str, &str); 24] = [
+const SPOKEN: [(&str, &str, &str); 25] = [
     ("provider", "openai", "\"openai\""),
     ("model", "claude-sonnet-4-5", "\"claude-sonnet-4-5\""),
     ("route", "responses", "\"responses\""),
@@ -85,6 +86,7 @@ const SPOKEN: [(&str, &str, &str); 24] = [
         "[\"X-Gateway-Session: {session}\", \"X-Trace: on\"]",
     ),
     ("context_window", "200000", "200000"),
+    ("max_output_tokens", "32768", "32768"),
     ("output_headroom", "4096", "4096"),
     ("tool_result_headroom", "4096", "4096"),
     ("max_turns", "250", "250"),
@@ -212,6 +214,7 @@ fn the_table_names_every_key_of_the_schema_in_the_order_the_screen_reads_them() 
         "extra_writable_paths",
         "extra_headers",
         "context_window",
+        "max_output_tokens",
         "output_headroom",
         "tool_result_headroom",
         "max_turns",
@@ -318,7 +321,7 @@ fn a_context_window_in_the_file_is_read_as_tokens_beside_the_turn_cap() {
         .expect("the schema names the window");
 
     assert_eq!(
-        keys.get(at + 3),
+        keys.get(at + 4),
         Some(&"max_turns"),
         "the settings modal walks the schema's order, so the window is one of the run dials \
          and its headroom sits before the cap: {keys:?}"
@@ -998,6 +1001,7 @@ fn two_configs_that_differ_only_in_what_a_frame_reads_decide_the_same_run() {
             "extra_writable_paths" => other.extra_writable_paths = Some(vec![PathBuf::from("/w")]),
             "extra_headers" => other.extra_headers = Some(vec![String::from("x-one: 1")]),
             "context_window" => other.context_window = Some(200_000),
+            "max_output_tokens" => other.max_output_tokens = Some(8192),
             "output_headroom" => other.output_headroom = Some(2048),
             "tool_result_headroom" => other.tool_result_headroom = Some(2048),
             "max_turns" => other.max_turns = Some(7),
@@ -1291,7 +1295,12 @@ fn every_key_is_parsed_shown_written_spoken_and_merged_by_its_own_row() {
 
 #[test]
 fn token_rows_read_the_same_shorthand_as_their_environment_variables() {
-    for key in ["context_window", "output_headroom", "tool_result_headroom"] {
+    for key in [
+        "context_window",
+        "max_output_tokens",
+        "output_headroom",
+        "tool_result_headroom",
+    ] {
         let field = Config::field(key).unwrap();
         for (text, expected) in [
             ("200k", 200_000),
@@ -1396,4 +1405,24 @@ fn field_kinds_admit_only_glyphs_their_numeric_grammar_can_use() {
             assert!(kind.admits("anything", glyph), "{kind:?}: {glyph}");
         }
     }
+}
+
+#[test]
+fn generation_defaults_and_explicit_legacy_fallback_are_independent_of_admission() {
+    assert_eq!(Config::default().effective_max_output_tokens(), 32768);
+    let legacy = resolved_in("output_headroom = '8k'", &[], Config::default());
+    assert_eq!(legacy.effective_max_output_tokens(), 8000);
+    let explicit = resolved_in(
+        "output_headroom = 4096\nmax_output_tokens = '32k'",
+        &[],
+        Config::default(),
+    );
+    assert_eq!(explicit.effective_max_output_tokens(), 32000);
+    assert_eq!(explicit.output_headroom, Some(4096));
+    let overridden = resolved_in(
+        "max_output_tokens = 8192",
+        &[("SINDRI_MAX_OUTPUT_TOKENS", "16k")],
+        Config::default(),
+    );
+    assert_eq!(overridden.effective_max_output_tokens(), 16000);
 }

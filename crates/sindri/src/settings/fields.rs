@@ -5,7 +5,7 @@ pub(super) struct FieldView {
     pub(super) help: &'static str,
 }
 
-pub(super) const FIELDS: [FieldView; 24] = [
+pub(super) const FIELDS: [FieldView; 25] = [
     FieldView {
         key: "provider",
         label: "Wire",
@@ -85,10 +85,16 @@ pub(super) const FIELDS: [FieldView; 24] = [
         help: "Model capacity in tokens; default 128,000 until named. Try 128k, 1M, 200,000 or 133.5k; summarization begins at three quarters.",
     },
     FieldView {
+        key: "max_output_tokens",
+        label: "Maximum output tokens",
+        group: "RUN & LIMITS",
+        help: "Response ceiling, fitted to context. Default 32,768; an explicit output headroom is the legacy fallback. Includes tool arguments; split large writes.",
+    },
+    FieldView {
         key: "output_headroom",
         label: "Output headroom",
         group: "RUN & LIMITS",
-        help: "Reply room in the window and the request's max_tokens. Try 4k or 4,096 tokens.",
+        help: "Admission reserve, default 4,096 tokens; independent of the response ceiling when maximum output tokens is set.",
     },
     FieldView {
         key: "tool_result_headroom",

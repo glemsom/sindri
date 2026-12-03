@@ -1,6 +1,16 @@
 {
   "body": {
+    "max_tokens": 32768,
     "messages": [
+      {
+        "content": [
+          {
+            "text": "\n\nResponse output ceiling: 32768 tokens, including tool arguments. Split large writes into smaller complete chunks; never emit a partial tool call.",
+            "type": "text"
+          }
+        ],
+        "role": "system"
+      },
       {
         "content": [
           {

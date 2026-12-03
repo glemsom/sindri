@@ -168,7 +168,9 @@ fn the_description_names_the_missing_network_and_nothing_that_still_reaches() {
     let isolated = isolated_boundary(&ground, &[]);
     let shared = boundary(&ground, &[], Enforcement::Bubblewrap);
 
-    let description = isolated.description();
+    let description = isolated
+        .description()
+        .replace(&ground.path.display().to_string(), "<fixture-root>");
     assert!(
         description.contains(
             "Commands run with no network: no route out, no name resolved, only a loopback \

@@ -1248,16 +1248,17 @@ fn the_bash_executor_says_how_the_call_ended() {
 }
 
 #[test]
-fn a_bash_call_that_names_no_command_is_an_error() {
+fn a_bash_call_that_names_no_command_is_a_failed_result() {
     let (_root, workspace, boundary) = ground();
     let shell = Shell::new(boundary, &workspace, Catalog::default());
 
     let missing = shell
         .execute(&Call::new("toolu_1", "bash", "{}"), &Loaded::default())
-        .expect_err("no command was written, so nothing can run");
+        .expect("invalid arguments settle the call");
+    assert_eq!(missing.exit, Exit::Code(1));
     assert!(
-        missing.to_string().contains("command"),
-        "the refusal says what a call has to write: {missing}"
+        missing.text.contains("command"),
+        "the refusal says what a call has to write: {missing:?}"
     );
 
     let unimplemented = shell
@@ -1603,11 +1604,6 @@ fn every_refusal_the_ground_makes_is_that_calls_answer() {
     let folder = ground.directory("pages.html");
 
     for (arguments, needle) in [
-        (
-            String::from("not json at all"),
-            "not the JSON this tool takes",
-        ),
-        (String::from("{}"), "named no target"),
         (
             String::from(r#"{"url":"https://localhost/x","path":"a.html"}"#),
             "named both",
@@ -2254,17 +2250,22 @@ fn background_defaults_to_false_and_rejects_non_booleans_and_unsupported_launche
         assert_eq!(acted.text, "ok");
     }
     for value in ["true", "null", "1", "\"yes\""] {
-        let error = shell
-            .execute(
-                &Call::new(
-                    "bad",
-                    "bash",
-                    format!(r#"{{"command":"touch should-not-exist","background":{value}}}"#),
-                ),
-                &Loaded::default(),
-            )
-            .unwrap_err();
-        assert!(error.to_string().contains(if value == "true" {
+        let error = shell.execute(
+            &Call::new(
+                "bad",
+                "bash",
+                format!(r#"{{"command":"touch should-not-exist","background":{value}}}"#),
+            ),
+            &Loaded::default(),
+        );
+        let message = if value == "true" {
+            error.unwrap_err().to_string()
+        } else {
+            let acted = error.unwrap();
+            assert_eq!(acted.exit, Exit::Code(1));
+            acted.text
+        };
+        assert!(message.contains(if value == "true" {
             "promotion refused"
         } else {
             "boolean"
@@ -2437,4 +2438,115 @@ fn calls_returned_after_background_budget_exhaustion_receive_terminal_results() 
             .iter()
             .all(|result| !result.exit.is_ok() && result.text.contains("not executed"))
     );
+}
+
+#[test]
+fn length_limited_calls_are_not_executed_and_partial_text_is_replayed() {
+    let mut limited = Reply::asking("partial", [command("true"), command("false")]);
+    limited.length_limited = true;
+    let responder = Scripted::answering([loopy(), limited, Reply::answer("done")]);
+    let seen = responder.log();
+    let tools = Tools::cheap();
+    let ledger = tools.ledger();
+    let mut run = Run::new("work", responder, tools);
+    run.drive(&mut Transcript::default(), &mut ());
+    assert_eq!(run.answer(), Some("done"));
+    assert_eq!(calls(&ledger).len(), 1);
+    let replay = requests(&seen);
+    let turn = &replay[2].history()[1];
+    assert_eq!(turn.text, "partial");
+    assert_eq!(turn.results.len(), 2);
+    for result in &turn.results {
+        assert_eq!(result.exit, Exit::Code(1));
+        assert!(result.text.contains("not executed"));
+        assert!(result.text.contains("complete"));
+        assert_eq!(result.bytes, 0);
+    }
+}
+
+#[test]
+fn no_call_length_finishes_continue_with_explicit_guidance_and_stop_after_three() {
+    let mut reply = Reply::answer("partial");
+    reply.length_limited = true;
+    let responder = Scripted::answering([reply]);
+    let log = responder.log();
+    let mut run = Run::new("work", responder, Tools::cheap());
+    let state = run.drive(&mut Transcript::default(), &mut ());
+    assert_eq!(state.word(), "error");
+    assert_eq!(run.answer(), None);
+    let seen = requests(&log);
+    assert_eq!(seen.len(), 3);
+    assert_eq!(seen[0].continuation(), None);
+    assert!(seen[1].continuation().unwrap().contains("Continue"));
+    assert_eq!(seen[2].history().len(), 2);
+    assert_eq!(run.kept().text, "partial");
+}
+
+#[test]
+fn a_nonlength_response_resets_the_consecutive_length_finish_limit() {
+    let mut limited = Reply::asking("partial", [command("true")]);
+    limited.length_limited = true;
+    let responder = Scripted::answering([
+        limited.clone(),
+        limited.clone(),
+        loopy(),
+        limited.clone(),
+        limited,
+        Reply::answer("done"),
+    ]);
+    let tools = Tools::cheap();
+    let ledger = tools.ledger();
+    let mut run = Run::new("work", responder, tools);
+    run.drive(&mut Transcript::default(), &mut ());
+    assert_eq!(run.answer(), Some("done"));
+    assert_eq!(calls(&ledger).len(), 1);
+}
+
+#[test]
+fn malformed_arguments_settle_unsuccessfully_without_echoing_payloads() {
+    let (_root, workspace, boundary) = ground();
+    let shell = Shell::new(boundary, &workspace, Catalog::default());
+    for (tool, arguments) in [
+        ("bash", r#"{"command":"private-payload"#),
+        ("bash", r#"{"command":42,"private":"private-payload"}"#),
+        (
+            "bash",
+            r#"{"command":"private-payload","background":"yes"}"#,
+        ),
+        ("skill", r#"{"name":"private-payload"#),
+        ("skill", r#"{"name":[],"private":"private-payload"}"#),
+        ("skill", "{}"),
+        ("open_in_browser", r#"{"path":"private-payload"#),
+        (
+            "open_in_browser",
+            r#"{"path":42,"private":"private-payload"}"#,
+        ),
+        ("open_in_browser", "{}"),
+    ] {
+        let result = shell
+            .execute(&Call::new("bad", tool, arguments), &Loaded::default())
+            .unwrap();
+        assert_eq!(result.exit, Exit::Code(1));
+        assert_eq!(result.bytes, 0);
+        assert_eq!(result.elapsed, Duration::ZERO);
+        assert!(!result.text.contains("private-payload"));
+    }
+}
+
+#[test]
+fn a_run_retries_malformed_arguments_and_executes_the_corrected_call() {
+    let (_root, workspace, boundary) = ground();
+    let shell = Shell::new(boundary, &workspace, Catalog::default());
+    let responder = Scripted::answering([
+        Reply::asking("try", [Call::new("bad", "bash", "{")]),
+        Reply::asking("fixed", [command("printf ok")]),
+        Reply::answer("done"),
+    ]);
+    let log = responder.log();
+    let mut run = Run::new("work", responder, shell);
+    run.drive(&mut Transcript::default(), &mut ());
+    assert_eq!(run.answer(), Some("done"));
+    let seen = requests(&log);
+    assert_eq!(seen[1].history()[0].results[0].exit, Exit::Code(1));
+    assert_eq!(seen[2].history()[1].results[0].text, "ok");
 }

@@ -524,6 +524,7 @@ fn ask(config: &Config, endpoint: Endpoint, model: String, preamble: String) -> 
             config.output_headroom.unwrap_or(4096),
             config.tool_result_headroom.unwrap_or(4096),
         )
+        .max_output_tokens(config.effective_max_output_tokens())
         .preamble(preamble)
         .credential(config.credential())
         .thinking(config.thinking.unwrap_or(false))

@@ -9,7 +9,7 @@ settings-refused at 40x14
 03 |    Not set                             | plain:40
 04 |  › Maximum turns *                     | plain:2 accent:15 plain:23
 05 |    999999999999999999999999            | plain:40
-06 |  ⋯ 50 rows kept back · ↑↓ scroll       | plain:2 dim:31 plain:7
+06 |  ⋯ 52 rows kept back · ↑↓ scroll       | plain:2 dim:31 plain:7
 07 |  bad value in max_turns:               | plain:2 err:23 plain:15
 08 |  `999999999999999999999999` will not   | plain:2 err:35 plain:3
 09 |  parse: number too large to fit in     | plain:2 err:33 plain:5

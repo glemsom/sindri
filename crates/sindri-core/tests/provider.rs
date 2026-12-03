@@ -277,7 +277,7 @@ fn an_openai_ask_on_the_responses_route_replays_the_turns_that_ended_before_it()
             {
                 "type": "message",
                 "role": "assistant",
-                "id": "msg_rig_1",
+                "id": "msg_rig_2",
                 "status": "completed",
                 "content": [
                     {
@@ -315,7 +315,7 @@ fn an_openai_ask_on_the_chat_route_replays_them_the_way_that_route_spells_them()
         .expect("a recorded reply answers");
 
     assert_eq!(
-        sent_body(&replay)["messages"],
+        Value::Array(sent_body(&replay)["messages"].as_array().unwrap()[1..].to_vec()),
         json!([
             {"role": "user", "content": "hi my name is Glenn"},
             {"role": "assistant", "content": "nice to meet you, Glenn"},
@@ -658,4 +658,100 @@ fn encrypted_reasoning_does_not_consume_text_capacity_or_change_replay() {
     ] {
         assert!(refusal.contains(detail), "{refusal}");
     }
+}
+
+#[test]
+fn fresh_requests_have_a_generation_ceiling_independent_of_admission_reserve() {
+    let replay = Replay::new([Canned::stream(ANTHROPIC)]);
+    client_over(&replay)
+        .ask(
+            &anthropic_ask().capacity(Some(128_000), 4096, 4096),
+            &mut Transcript::default(),
+        )
+        .unwrap();
+    assert_eq!(sent_body(&replay)["max_tokens"], 32768);
+}
+
+#[test]
+fn provider_length_stops_preserve_partial_text_and_report_the_normalized_reason() {
+    for (wire, model, fixture) in [
+        (
+            Wire::Anthropic,
+            "claude-sonnet-4-6",
+            include_str!("fixtures/providers/anthropic_length.sse"),
+        ),
+        (
+            Wire::Copilot,
+            "gpt-4o",
+            include_str!("fixtures/providers/copilot_chat_length.sse"),
+        ),
+        (
+            Wire::Openai,
+            "gpt-5",
+            include_str!("fixtures/providers/openai_responses_length.sse"),
+        ),
+    ] {
+        let replay = Replay::new([Canned::stream(fixture)]);
+        let answer = client_over(&replay)
+            .ask(
+                &Ask::new(wire, model).key("recorded").prompt("Hello"),
+                &mut Transcript::default(),
+            )
+            .unwrap();
+        assert!(answer.length_limited, "{wire:?}");
+        assert!(!answer.text.is_empty(), "{wire:?}");
+    }
+}
+
+#[test]
+fn generation_is_fitted_to_context_and_the_model_is_told_the_effective_ceiling() {
+    let replay = Replay::new([Canned::stream(ANTHROPIC)]);
+    client_over(&replay)
+        .ask(
+            &anthropic_ask()
+                .preamble("Preserve these original system instructions.")
+                .capacity(Some(10_000), 1024, 4096)
+                .max_output_tokens(32768),
+            &mut Transcript::default(),
+        )
+        .unwrap();
+    let body = sent_body(&replay);
+    let ceiling = body["max_tokens"].as_u64().unwrap();
+    assert!(
+        body.to_string()
+            .contains("Preserve these original system instructions.")
+    );
+    assert!(ceiling > 1024 && ceiling < 5904, "{ceiling}");
+    let sent = body.to_string();
+    assert!(sent.contains(&format!("Response output ceiling: {ceiling} tokens")));
+    assert!(sent.contains("Split large writes into smaller complete chunks"));
+}
+
+#[test]
+fn fitting_generation_counts_original_system_instructions_and_output_guidance() {
+    let ceilings: Vec<_> = [
+        "Original system instructions.".to_owned(),
+        "Retain this instruction. ".repeat(200),
+    ]
+    .into_iter()
+    .map(|preamble| {
+        let replay = Replay::new([Canned::stream(ANTHROPIC)]);
+        client_over(&replay)
+            .ask(
+                &anthropic_ask()
+                    .preamble(preamble.clone())
+                    .capacity(Some(10_000), 1024, 4096)
+                    .max_output_tokens(32768),
+                &mut Transcript::default(),
+            )
+            .unwrap();
+        let body = sent_body(&replay);
+        let sent = body.to_string();
+        assert!(sent.contains(&preamble));
+        let ceiling = body["max_tokens"].as_u64().unwrap();
+        assert!(sent.contains(&format!("Response output ceiling: {ceiling} tokens")));
+        ceiling
+    })
+    .collect();
+    assert!(ceilings[0] > ceilings[1] + 500, "{ceilings:?}");
 }

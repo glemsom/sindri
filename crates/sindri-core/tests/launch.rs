@@ -1915,7 +1915,11 @@ fn interrupted_parallel_work_replays_truthful_outcomes_without_reexecution() {
             }
             assert_eq!(
                 first.stopped().word(),
-                if stop == "failed" { "max_turns" } else { stop }
+                if stop == "failed" || stop == "error" {
+                    "max_turns"
+                } else {
+                    stop
+                }
             );
             let earlier = retaining.0.turns().to_vec();
             launch
@@ -1938,7 +1942,8 @@ fn interrupted_parallel_work_replays_truthful_outcomes_without_reexecution() {
             }
             if stop == "error" {
                 assert!(body.contains("command"));
-                assert!(body.contains("failed"), "{body}");
+                assert!(body.contains("invalid tool arguments"), "{body}");
+                assert_eq!(body.matches("call_pending").count(), 2);
             }
             let serialized: serde_json::Value = serde_json::from_str(body).unwrap();
             let field = if route == Route::Responses {
@@ -3563,4 +3568,74 @@ fn the_default_window_refuses_an_oversized_prompt_before_the_wire() {
     assert!(format!("{:?}", outcome).contains("capacity"));
     assert!(replay.requests().is_empty());
     assert_eq!(earlier[0].text.len(), 60_000);
+}
+
+#[test]
+fn length_recovery_sends_a_final_user_message_after_history_including_native_continuation() {
+    use sindri_core::asking::Asking;
+    use sindri_core::provider::transport::{Canned, Replay};
+    use sindri_core::provider::{Client, Route};
+
+    for native in [false, true] {
+        let homes = Homes::new();
+        let replay = Replay::new([
+            Canned::stream(include_str!(
+                "fixtures/providers/openai_responses_length.sse"
+            )),
+            Canned::stream(include_str!(
+                "fixtures/providers/openai_responses_stream.sse"
+            )),
+        ]);
+        let mut config = naming_wire(String::from(UNANSWERED_ENDPOINT));
+        config.provider = Some(Wire::Openai);
+        config.model = Some("gpt-5".into());
+        config.max_turns = Some(2);
+        let client = Client::over(replay.clone(), SecretSet::default());
+        let mut launch = FirstRun::resolve(&homes.environment, Config::default())
+            .unwrap()
+            .answered_by(
+                &homes.machine(),
+                &config,
+                Enforcement::Unsafe,
+                FrontEnd::Terminal,
+                None,
+                |_, ask, tools| {
+                    Asking::new(
+                        client.clone(),
+                        ask.route(Route::Responses)
+                            .continuation(native, Some(true), true),
+                        tools,
+                    )
+                },
+            )
+            .ok()
+            .unwrap();
+        let outcome = launch
+            .drive(
+                "Continue the task",
+                &[],
+                &mut Quiet,
+                &mut Kept::default(),
+                Cancel::new(),
+            )
+            .unwrap_or_else(|r| panic!("{}", r.message()));
+        assert_eq!(outcome.stopped().word(), "final");
+        let requests = replay.requests();
+        assert_eq!(requests.len(), 2);
+        let body: serde_json::Value = serde_json::from_str(&requests[1].body).unwrap();
+        let messages = body["input"].as_array().unwrap();
+        let last = messages.last().unwrap();
+        assert_eq!(last["role"], "user", "{body}");
+        assert!(
+            last.to_string()
+                .contains("previous response reached its output limit"),
+            "{body}"
+        );
+        if native {
+            assert_eq!(body["previous_response_id"], "resp_01");
+        } else {
+            let text = messages.iter().map(ToString::to_string).collect::<String>();
+            assert!(text.contains("Hi there"), "{body}");
+        }
+    }
 }

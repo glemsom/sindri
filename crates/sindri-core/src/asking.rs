@@ -50,6 +50,7 @@ impl Asking {
             }))
             .tools(self.tools.tools())
             .prompt(request.prompt())
+            .recovery(request.continuation())
     }
 }
 
@@ -120,6 +121,7 @@ impl From<Answer> for Reply {
             reasoning: answer.reasoning,
             responses: answer.responses,
             calls: answer.calls,
+            length_limited: answer.length_limited,
             usage: answer.usage,
         }
     }

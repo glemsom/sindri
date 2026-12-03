@@ -227,10 +227,13 @@ fn the_turns_that_ended_before_a_run_are_asked_ahead_of_its_prompt() {
     );
     assert_eq!(
         body["system"].as_array().map(Vec::len),
-        Some(1),
-        "the preamble stays one system message, not one per turn: {}",
+        Some(2),
+        "the original preamble and output guidance are each sent once, not once per turn: {}",
         body["system"]
     );
+    let system = body["system"].to_string();
+    assert_eq!(system.matches("You are Sindri.").count(), 1);
+    assert_eq!(system.matches("Response output ceiling:").count(), 1);
 }
 
 #[test]
