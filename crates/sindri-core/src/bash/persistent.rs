@@ -395,7 +395,8 @@ impl Persistent {
                             session.shell_pid,
                             &earlier,
                             libc::SIGKILL,
-                        ) {
+                        ) != Ok(false)
+                        {
                             if Instant::now() >= deadline {
                                 self.lost = true;
                                 break;
@@ -454,7 +455,7 @@ impl Persistent {
                     self.lost = true;
                     break None;
                 }
-                interrupt_foreground(
+                if interrupt_foreground(
                     session.child.id(),
                     session.shell_pid,
                     &earlier,
@@ -463,7 +464,12 @@ impl Persistent {
                     } else {
                         libc::SIGKILL
                     },
-                );
+                )
+                .is_err()
+                {
+                    self.lost = true;
+                    break None;
+                }
             }
             thread::sleep(Duration::from_millis(1));
         };
@@ -543,15 +549,31 @@ fn descendants(pid: u32) -> Vec<u32> {
     found
 }
 
-fn interrupt_foreground(supervisor: u32, shell: u32, earlier: &[u32], signal: i32) -> bool {
+fn interrupt_foreground(
+    supervisor: u32,
+    shell: u32,
+    earlier: &[u32],
+    signal: i32,
+) -> Result<bool, ()> {
     let mut protected = earlier.to_vec();
     for &pid in earlier {
         if find_bash(pid) != Some(shell) {
             protected.extend(descendants(pid));
         }
     }
+    let children = descendants(supervisor);
+    let current = descendants(shell);
+    // An adopted worker could have forked from earlier work after the snapshot.
+    // Without ancestry history, killing it cannot honestly preserve that work.
+    if earlier.iter().any(|&pid| pid != shell)
+        && children
+            .iter()
+            .any(|pid| !protected.contains(pid) && !current.contains(pid))
+    {
+        return Err(());
+    }
     let mut active = false;
-    for child in descendants(supervisor) {
+    for child in children {
         if !protected.contains(&child) {
             let stat = std::fs::read_to_string(format!("/proc/{child}/stat")).unwrap_or_default();
             if stat.is_empty()
@@ -567,5 +589,5 @@ fn interrupt_foreground(supervisor: u32, shell: u32, earlier: &[u32], signal: i3
             }
         }
     }
-    active
+    Ok(active)
 }

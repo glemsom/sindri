@@ -3118,8 +3118,12 @@ fn foreground_interruption_recovers_after_signal_ignoring_children() {
             );
             let shell = shell.cancel(Cancel::new());
             let next = shell.execute(&command("test $saved = forged && kill -0 $earlier && kill $earlier; printf recovered"), &Loaded::default()).unwrap();
-            assert_eq!(next.exit, Exit::Code(0));
-            assert!(next.text.contains("recovered"), "{next:?}");
+            if ended.text.contains("lost command readiness") {
+                assert!(next.text.contains("unavailable"), "{next:?}");
+            } else {
+                assert_eq!(next.exit, Exit::Code(0), "{ended:?} {next:?}");
+                assert!(next.text.contains("recovered"), "{next:?}");
+            }
         }
     }
 }
@@ -3385,8 +3389,95 @@ while True:
                 &Loaded::default(),
             )
             .unwrap();
-        assert_eq!(next.exit, Exit::Code(0), "{ended:?} {next:?}");
-        assert!(next.text.contains("recovered"));
+        assert!(ended.text.contains("lost command readiness"), "{ended:?}");
+        assert!(next.text.contains("unavailable"), "{next:?}");
+    }
+}
+
+#[test]
+fn earlier_service_detaching_during_a_call_reports_loss_on_interruption() {
+    for cancellation in [false, true] {
+        let (_root, workspace, _) = ground();
+        std::fs::write(
+            workspace.join("service.py"),
+            r#"import os, signal, time
+open('service-ready', 'w').close()
+while not os.path.exists('foreground-started'):
+    time.sleep(.001)
+if os.fork() == 0:
+    os.setsid()
+    if os.fork() != 0:
+        os._exit(0)
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    with open('worker', 'w') as f:
+        f.write(str(os.getpid()))
+    while True:
+        time.sleep(1)
+os.wait()
+open('detached-ready', 'w').close()
+while True:
+    time.sleep(1)
+"#,
+        )
+        .unwrap();
+        let boundary = Boundary::from_config(
+            &Config {
+                timeout: Some(2),
+                ..Config::default()
+            },
+            &workspace,
+            Enforcement::Unsafe,
+        )
+        .unwrap();
+        let cancel = Cancel::new();
+        let shell = Shell::new(boundary, &workspace, Catalog::default()).cancel(cancel.clone());
+        assert_eq!(shell.execute(&command("python3 service.py >/dev/null 2>&1 & while [ ! -e service-ready ]; do sleep .01; done"), &Loaded::default()).unwrap().exit, Exit::Code(0));
+        let worker = workspace.join("detached-ready");
+        let trigger = cancellation.then(|| {
+            std::thread::spawn(move || {
+                let deadline = std::time::Instant::now() + Duration::from_secs(5);
+                while !worker.exists() {
+                    assert!(std::time::Instant::now() < deadline);
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                cancel.now();
+            })
+        });
+        let ended = shell
+            .execute(
+                &command("touch foreground-started; sleep 60"),
+                &Loaded::default(),
+            )
+            .unwrap();
+        if let Some(trigger) = trigger {
+            trigger.join().unwrap();
+        }
+        assert_eq!(
+            ended.exit,
+            if cancellation {
+                Exit::Cancelled
+            } else {
+                Exit::TimedOut
+            }
+        );
+        assert!(ended.text.contains("lost command readiness"), "{ended:?}");
+        let shell = shell.cancel(Cancel::new());
+        assert!(
+            shell
+                .execute(&command("printf restarted"), &Loaded::default())
+                .unwrap()
+                .text
+                .contains("unavailable")
+        );
+        let pid: i32 = std::fs::read_to_string(workspace.join("worker"))
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert_ne!(
+            unsafe { libc::kill(pid, 0) },
+            0,
+            "worker survived shell loss"
+        );
     }
 }
 
