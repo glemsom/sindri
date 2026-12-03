@@ -55,7 +55,11 @@ impl ToolSet {
     pub fn new(boundary: &Boundary, catalog: &Catalog, front_end: FrontEnd) -> ToolSet {
         let mut tools = vec![Tool {
             name: BASH,
-            description: boundary.description(),
+            description: if front_end == FrontEnd::Terminal {
+                boundary.promotion_description()
+            } else {
+                boundary.description()
+            },
             parameters: argument("command", "The command line to run with `bash`."),
         }];
         if let Some(description) = catalog.tool_description() {

@@ -250,6 +250,13 @@ impl Boundary {
         boundary
     }
 
+    pub fn promotion_description(&self) -> String {
+        self.description().replace(
+            "a longer call is killed and reports `timed_out`.",
+            "a longer call is promoted, not killed, and reports `promoted` (not finished, not ok), with a journal path and bytes written but no output content. No descendant outlives its launch.",
+        )
+    }
+
     pub fn description(&self) -> String {
         let mut lines: Vec<String> =
             vec![String::from("Run a command with `bash`."), String::new()];

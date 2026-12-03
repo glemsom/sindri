@@ -56,8 +56,79 @@ pub struct Outcome {
     pub code: Option<i32>,
     pub timed_out: bool,
     pub cancelled: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub promoted: Option<Promotion>,
     pub stdout: String,
     pub stderr: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Promotion {
+    pub path: PathBuf,
+    pub bytes: u64,
+}
+
+#[derive(Debug)]
+pub struct Jobs {
+    root: PathBuf,
+    children: std::sync::Mutex<Vec<Child>>,
+    next_id: std::sync::atomic::AtomicU64,
+}
+
+impl Jobs {
+    pub fn new(root: PathBuf) -> Self {
+        Self {
+            root,
+            children: std::sync::Mutex::new(Vec::new()),
+            next_id: std::sync::atomic::AtomicU64::new(1),
+        }
+    }
+
+    pub fn stop(&self) {
+        let mut children = self.children.lock().expect("jobs lock");
+        for child in children.iter_mut() {
+            stop(child);
+            let _ = child.wait();
+        }
+        children.clear();
+    }
+
+    fn promote(
+        &self,
+        command: &str,
+        child: Child,
+        stdout: &Stream,
+        stderr: &Stream,
+    ) -> std::io::Result<Promotion> {
+        let mut children = self.children.lock().expect("jobs lock");
+        let id = self
+            .next_id
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let path = self.root.join(id.to_string());
+        children.push(child);
+        let recorded = (|| {
+            std::fs::create_dir_all(&self.root)?;
+            std::fs::create_dir(&path)?;
+            let pid = children.last().expect("promoted process").id().to_string();
+            std::fs::write(path.join("cmd"), command)?;
+            std::fs::write(path.join("pid"), &pid)?;
+            std::fs::write(path.join("pgid"), &pid)?;
+            let bytes = stdout.journal(&path.join("out"))? + stderr.journal(&path.join("err"))?;
+            Ok(Promotion { path, bytes })
+        })();
+        if recorded.is_err() {
+            let mut child = children.pop().expect("failed promotion process");
+            stop(&mut child);
+            let _ = child.wait();
+        }
+        recorded
+    }
+}
+
+impl Drop for Jobs {
+    fn drop(&mut self) {
+        self.stop();
+    }
 }
 
 #[derive(Debug)]
@@ -202,7 +273,7 @@ impl LaunchCleanup {
         command: &str,
         cancel: &Cancel,
     ) -> Result<Outcome, BashError> {
-        run_supervised(boundary, session_temp, command, cancel, None, true)
+        run_supervised(boundary, session_temp, command, cancel, None, true, None)
     }
 }
 
@@ -232,9 +303,37 @@ pub fn run_with_handoff(
     cancel: &Cancel,
     descriptor: Option<i32>,
 ) -> Result<Outcome, BashError> {
-    run_supervised(boundary, session_temp, command, cancel, descriptor, false)
+    run_supervised(
+        boundary,
+        session_temp,
+        command,
+        cancel,
+        descriptor,
+        false,
+        None,
+    )
 }
 
+pub fn run_with_jobs(
+    boundary: &Boundary,
+    session_temp: &Path,
+    command: &str,
+    cancel: &Cancel,
+    descriptor: Option<i32>,
+    jobs: &Jobs,
+) -> Result<Outcome, BashError> {
+    run_supervised(
+        boundary,
+        session_temp,
+        command,
+        cancel,
+        descriptor,
+        false,
+        Some(jobs),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
 fn run_supervised(
     boundary: &Boundary,
     session_temp: &Path,
@@ -242,6 +341,7 @@ fn run_supervised(
     cancel: &Cancel,
     descriptor: Option<i32>,
     retain_group: bool,
+    jobs: Option<&Jobs>,
 ) -> Result<Outcome, BashError> {
     use std::os::fd::AsRawFd;
     let inherited = descriptor
@@ -269,6 +369,7 @@ fn run_supervised(
     // No stdin: a command that reads one would hang the run. A process group of its own means
     // one kill takes everything it started.
     let parent = std::process::id();
+    let command_line = command;
     let mut command = Command::new(&program);
     unsafe {
         command.pre_exec(move || {
@@ -395,6 +496,23 @@ fn run_supervised(
             break child.wait().ok();
         }
         if Instant::now() >= deadline {
+            if let Some(jobs) = jobs {
+                let promoted = jobs
+                    .promote(command_line, child, &stdout, &stderr)
+                    .map_err(|error| BashError::Process {
+                        program: program.clone(),
+                        reason: error.to_string(),
+                    })?;
+                return Ok(Outcome {
+                    enforcement: boundary.enforcement(),
+                    code: None,
+                    timed_out: false,
+                    cancelled: false,
+                    promoted: Some(promoted),
+                    stdout: String::new(),
+                    stderr: String::new(),
+                });
+            }
             timed_out = true;
             stop(&mut child);
             break child.wait().ok();
@@ -420,6 +538,7 @@ fn run_supervised(
         code: status.and_then(|status| status.code()),
         timed_out,
         cancelled,
+        promoted: None,
         stdout: String::from_utf8_lossy(&stdout.collected()).into_owned(),
         stderr: String::from_utf8_lossy(&stderr.collected()).into_owned(),
     })
