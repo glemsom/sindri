@@ -22,6 +22,8 @@ pub const TEMP_VARIABLE: &str = "TMPDIR";
 
 const MAX_NAP: Duration = Duration::from_millis(25);
 
+pub const MAX_RUNNING_JOBS: usize = 8;
+
 const SIGKILL: i32 = 9;
 const SIGTERM: i32 = 15;
 const PR_SET_PDEATHSIG: i32 = 1;
@@ -96,11 +98,17 @@ impl Jobs {
     fn promote(
         &self,
         command: &str,
-        child: Child,
+        mut child: Child,
         stdout: &Stream,
         stderr: &Stream,
-    ) -> std::io::Result<Promotion> {
+    ) -> std::io::Result<Option<Promotion>> {
         let mut children = self.children.lock().expect("jobs lock");
+        children.retain_mut(|child| !matches!(child.try_wait(), Ok(Some(_))));
+        if children.len() >= MAX_RUNNING_JOBS {
+            stop(&mut child);
+            let _ = child.wait();
+            return Ok(None);
+        }
         let id = self
             .next_id
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -121,7 +129,7 @@ impl Jobs {
             stop(&mut child);
             let _ = child.wait();
         }
-        recorded
+        recorded.map(Some)
     }
 }
 
@@ -505,11 +513,17 @@ fn run_supervised(
                     })?;
                 return Ok(Outcome {
                     enforcement: boundary.enforcement(),
-                    code: None,
+                    code: promoted.is_none().then_some(1),
                     timed_out: false,
                     cancelled: false,
-                    promoted: Some(promoted),
-                    stdout: String::new(),
+                    stdout: if promoted.is_none() {
+                        format!(
+                            "Promotion refused: the launch reached its ceiling of {MAX_RUNNING_JOBS} running jobs. Wait, collect or stop running work before promoting more."
+                        )
+                    } else {
+                        String::new()
+                    },
+                    promoted,
                     stderr: String::new(),
                 });
             }
