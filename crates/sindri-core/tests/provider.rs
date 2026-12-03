@@ -534,3 +534,20 @@ fn invalid_context_features_refuse_before_credentials_or_transport() {
     }
     assert!(replay.requests().is_empty());
 }
+
+#[test]
+fn injected_jobs_spend_reserved_headroom_without_causing_admission_refusal() {
+    let base = Ask::new(Wire::Anthropic, "claude-sonnet-4-6").prompt("hi");
+    let window = (1..20000)
+        .find(|window| {
+            base.clone()
+                .capacity(Some(*window), 32, 4096)
+                .guard_capacity()
+                .is_ok()
+        })
+        .unwrap();
+    for jobs in ["jobs: 1 running".to_owned(), "\\\"secret\n".repeat(8000)] {
+        let injected = base.clone().capacity(Some(window), 32, 4096).jobs(jobs);
+        assert!(injected.guard_capacity().is_ok());
+    }
+}

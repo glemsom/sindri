@@ -255,7 +255,7 @@ impl Boundary {
             "{}\nThe launch's ceiling is {} running jobs; further promotion is refused as an ordinary tool result. Wait, collect or stop running work to free a slot.",
             self.description().replace(
                 "a longer call is killed and reports `timed_out`.",
-                "a longer call is promoted, not killed, and reports `promoted` (not finished, not ok), with a journal path and bytes written but no output content. No descendant outlives its launch.",
+                "a longer call is promoted, not killed, and reports `promoted` (not finished, not ok), with a journal path and bytes written and a short output tail. No descendant outlives its launch.",
             ),
             crate::bash::MAX_RUNNING_JOBS,
         )
