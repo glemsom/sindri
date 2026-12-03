@@ -102,7 +102,7 @@ fn entered(view: &mut View) -> Touched {
     if view.settings().editing() {
         view.key(Key::Enter);
     }
-    while view.settings().current() < Config::SCHEMA.len() {
+    while view.settings().current() < view.settings().rows().count() {
         view.key(Key::Down);
     }
     match view.key(Key::Enter) {
@@ -215,7 +215,7 @@ fn apply_without_changes_neither_writes_nor_closes_the_card() {
     let path = file_in(&home);
     let mut view = opened(&home);
     walk_to(&mut view, "max_turns");
-    while view.settings().current() < Config::SCHEMA.len() {
+    while view.settings().current() < view.settings().rows().count() {
         view.key(Key::Down);
     }
 
@@ -505,7 +505,7 @@ fn reverting_a_toggle_removes_the_pending_change_and_apply_does_not_close() {
     view.key(Key::Char(' '));
     assert_eq!(view.settings().changed(), 0);
     assert!(view.settings().touched().is_empty());
-    while view.settings().current() < Config::SCHEMA.len() {
+    while view.settings().current() < view.settings().rows().count() {
         view.key(Key::Down);
     }
     assert_eq!(view.key(Key::Enter), Outcome::Unchanged);
@@ -531,10 +531,14 @@ fn browsing_does_not_edit_and_enter_confirms_a_text_edit_without_leaving_setting
 }
 
 #[test]
-fn every_schema_field_is_available_once_in_settings() {
+fn every_live_setting_is_available_once_without_promotion_controls() {
     let settings = Settings::of(&Config::default());
     let mut available: Vec<_> = settings.rows().map(|(key, _)| key).collect();
-    let mut expected: Vec<_> = Config::SCHEMA.iter().map(|field| field.name).collect();
+    let mut expected: Vec<_> = Config::SCHEMA
+        .iter()
+        .filter(|field| field.name != "job_completion_wake")
+        .map(|field| field.name)
+        .collect();
     available.sort_unstable();
     expected.sort_unstable();
     assert_eq!(available, expected);
@@ -597,7 +601,7 @@ fn applying_an_untouched_context_window_keeps_the_default_out_of_the_file() {
     walk_to(&mut view, "context_window");
     view.key(Key::Enter);
     view.key(Key::Enter);
-    while view.settings().current() < Config::SCHEMA.len() {
+    while view.settings().current() < view.settings().rows().count() {
         view.key(Key::Down);
     }
     assert_eq!(view.key(Key::Enter), Outcome::Unchanged);
@@ -744,7 +748,7 @@ fn cancelling_a_token_editor_restores_the_named_window() {
     view.key(Key::Escape);
     view.key(Key::Enter);
     view.key(Key::Enter);
-    while view.settings().current() < Config::SCHEMA.len() {
+    while view.settings().current() < view.settings().rows().count() {
         view.key(Key::Down);
     }
     assert_eq!(view.key(Key::Enter), Outcome::Unchanged);
@@ -809,7 +813,7 @@ fn ignored_glyphs_leave_an_untouched_numeric_row_unsaved() {
         assert_eq!(view.settings().refusal(), None);
     }
     view.key(Key::Enter);
-    while view.settings().current() < Config::SCHEMA.len() {
+    while view.settings().current() < view.settings().rows().count() {
         view.key(Key::Down);
     }
     assert_eq!(view.key(Key::Enter), Outcome::Unchanged);
@@ -828,7 +832,7 @@ fn ignored_token_glyphs_preserve_the_prefill_until_a_replacement_lands() {
             assert_eq!(view.settings().refusal(), None);
         }
         view.key(Key::Enter);
-        while view.settings().current() < Config::SCHEMA.len() {
+        while view.settings().current() < view.settings().rows().count() {
             view.key(Key::Down);
         }
         assert_eq!(view.key(Key::Enter), Outcome::Unchanged);

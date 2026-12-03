@@ -1230,15 +1230,6 @@ impl View {
             self.notice_rows(),
         );
         layout.rail = share.rail_band(area, layout.composer.y, &mut layout.transcript);
-        if let Some((Rail::Strip, ref mut band)) = layout.rail {
-            let extra = u16::try_from(self.facts.rail().jobs.len())
-                .unwrap_or(u16::MAX)
-                .min(layout.transcript.height);
-            layout.transcript.height = layout.transcript.height.saturating_sub(extra);
-            band.area.y = band.area.y.saturating_sub(extra);
-            band.area.height = band.area.height.saturating_add(extra);
-            band.facts = band.area;
-        }
         let mut rail_sizes = Sizes::none();
         if let Some((shape, band)) = layout.rail {
             let picture = match shape {
