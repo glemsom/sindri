@@ -398,20 +398,11 @@ fn signalling_the_recorded_group_records_a_signal_and_shutdown_closes_every_job(
             &Loaded::default(),
         )
         .unwrap();
-    assert!(result.text.contains("signal=15"), "{}", result.text);
-    let result = shell
-        .execute(
-            &Call::new("again", "bash", r#"{"command":"true"}"#),
-            &Loaded::default(),
-        )
-        .unwrap();
-    assert!(result.text.contains("collected"), "{}", result.text);
-    assert!(
-        result.text.contains("previously reported"),
-        "{}",
-        result.text
-    );
-    assert!(result.text.contains("signal=15"), "{}", result.text);
+    assert!(!result.text.contains("jobs:"));
+    let facts = shell.pending_completions();
+    assert_eq!(facts[0].signal, Some(15));
+    shell.acknowledge_completions(&[facts[0].id.clone()]);
+    assert!(shell.pending_completions().is_empty());
     drop(shell);
     for id in 1..=2 {
         let job = root.path().join(format!("jobs/{id}"));
@@ -440,7 +431,15 @@ fn an_abrupt_launch_leaves_an_unclosed_journal_that_later_calls_never_repair() {
             .unwrap();
         let result = shell
             .execute(
-                &Call::new("1", "bash", r#"{"command":"sleep 30"}"#),
+                &Call::new(
+                    "1",
+                    "bash",
+                    serde_json::json!({"command": format!(
+                        r#"setsid bash -c 'echo $$ > "{}/escaped"; exec sleep 30' & wait"#,
+                        root.display()
+                    )})
+                    .to_string(),
+                ),
                 &Loaded::default(),
             )
             .unwrap();
@@ -466,6 +465,15 @@ fn an_abrupt_launch_leaves_an_unclosed_journal_that_later_calls_never_repair() {
     assert!(root.path().join("ready").exists());
     launch.kill().unwrap();
     launch.wait().unwrap();
+    let escaped = std::fs::read_to_string(root.path().join("escaped")).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while std::path::Path::new(&format!("/proc/{}", escaped.trim())).exists() {
+        assert!(
+            Instant::now() < deadline,
+            "escaped descendant survived launch death"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
     let boundary =
         Boundary::from_config(&Config::default(), root.path(), Enforcement::Unsafe).unwrap();
     let shell = Shell::new(boundary, root.path(), Catalog::default())
@@ -521,11 +529,7 @@ fn a_launch_refuses_a_ninth_running_job_and_reuses_an_ended_slot() {
     assert_eq!(refused.exit, Exit::Code(1));
     assert!(refused.text.contains("8 running jobs"), "{}", refused.text);
     assert!(!root.path().join("jobs/9").exists());
-    assert!(
-        execute("printf continuing")
-            .text
-            .starts_with("continuing\n\njobs:")
-    );
+    assert!(execute("printf continuing").text.starts_with("continuing"));
     let pid = std::fs::read_to_string(root.path().join("jobs/1/pid")).unwrap();
     assert_eq!(execute(&format!("kill -TERM {pid}")).exit, Exit::Code(0));
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -557,7 +561,7 @@ fn the_terminal_boundary_names_its_running_job_ceiling() {
 }
 
 #[test]
-fn later_tool_results_report_an_ending_once_then_show_collected() {
+fn completion_facts_wait_for_acknowledgement_and_never_enrich_unrelated_results() {
     let root = tempfile::tempdir().unwrap();
     let boundary =
         Boundary::from_config(&Config::default(), root.path(), Enforcement::Unsafe).unwrap();
@@ -576,23 +580,26 @@ fn later_tool_results_report_an_ending_once_then_show_collected() {
             )
             .unwrap()
     };
-    let promoted = run("printf 'first line\nlast line\n'; sleep 1; exit 7", true);
-    assert!(promoted.text.contains("first line"), "{}", promoted.text);
-    assert!(promoted.text.contains("jobs:"), "{}", promoted.text);
-    let status = root.path().join("jobs/1/status");
+    run(
+        "printf 'first line\nlast line\n'; printf 'diagnostic' >&2; sleep 0.2; exit 7",
+        true,
+    );
     let deadline = Instant::now() + Duration::from_secs(5);
-    while !status.exists() && Instant::now() < deadline {
+    while shell.pending_completions().is_empty() && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(20));
     }
-    assert!(status.exists());
-    let ended = run("true", false);
-    assert!(ended.text.contains("completed"), "{}", ended.text);
-    assert!(ended.text.contains("exit=7"), "{}", ended.text);
-    assert!(ended.text.contains("last line"), "{}", ended.text);
-    let collected = run("true", false);
-    assert!(collected.text.contains("collected"), "{}", collected.text);
-    assert!(!collected.text.contains("completed"));
-    assert!(!collected.text.contains("last line"));
+    let facts = shell.pending_completions();
+    assert_eq!(facts.len(), 1);
+    assert_eq!(facts[0].exit, Some(7));
+    assert!(facts[0].text.contains("stdout (untrusted)"));
+    assert!(facts[0].text.contains("stderr (untrusted)"));
+    assert!(facts[0].text.contains("diagnostic"));
+    assert!(facts[0].text.contains("last line"));
+    assert!(!run("true", false).text.contains("jobs:"));
+    assert_eq!(shell.pending_completions(), facts);
+    shell.acknowledge_completions(&[facts[0].id.clone()]);
+    assert!(shell.pending_completions().is_empty());
+    assert!(facts[0].path.join("status").exists());
 }
 
 #[test]
@@ -619,7 +626,9 @@ fn promoted_previews_and_later_headers_use_the_launch_secret_redaction() {
             )
             .unwrap();
         assert!(!result.text.contains("private-job-secret"));
-        assert!(result.text.contains("redacted"), "{}", result.text);
+        if background {
+            assert!(result.text.contains("redacted"), "{}", result.text);
+        }
     }
     assert_eq!(
         std::fs::read_to_string(root.path().join("jobs/1/out")).unwrap(),
@@ -702,4 +711,192 @@ fn a_promoted_job_is_stopped_when_its_command_clock_is_spent() {
         serde_json::from_slice(&std::fs::read(status).unwrap()).unwrap();
     assert!(status["elapsed_ms"].as_u64().unwrap() < 3000);
     assert!(status["signal"].is_number());
+}
+
+#[test]
+fn completion_batches_preserve_more_than_eight_endings_and_leave_overflow_pending() {
+    let root = tempfile::tempdir().unwrap();
+    let boundary =
+        Boundary::from_config(&Config::default(), root.path(), Enforcement::Unsafe).unwrap();
+    let shell = Shell::new(boundary, root.path(), Catalog::default())
+        .jobs(root.path().join("jobs"))
+        .unwrap();
+    for id in 1..=20 {
+        shell.execute(
+            &Call::new(id.to_string(), "bash", serde_json::json!({
+                "command": "printf output; printf diagnostic >&2; sleep 0.1", "background": true
+            }).to_string()),
+            &Loaded::default(),
+        ).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let status = root.path().join(format!("jobs/{id}/status"));
+        while !status.exists() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(status.exists());
+    }
+    let first = shell.pending_completions();
+    assert!(first.len() > 8);
+    assert!(first.len() < 20);
+    assert_eq!(shell.pending_completions(), first);
+    shell.acknowledge_completions(&first.iter().map(|fact| fact.id.clone()).collect::<Vec<_>>());
+    let second = shell.pending_completions();
+    assert_eq!(first.len() + second.len(), 20);
+    assert!(
+        second
+            .iter()
+            .all(|fact| !first.iter().any(|old| old.id == fact.id))
+    );
+    shell.acknowledge_completions(
+        &second
+            .iter()
+            .map(|fact| fact.id.clone())
+            .collect::<Vec<_>>(),
+    );
+    assert!(shell.pending_completions().is_empty());
+    assert_eq!(
+        std::fs::read_dir(root.path().join("jobs")).unwrap().count(),
+        20
+    );
+}
+
+#[test]
+fn completion_batches_prioritize_late_failures_without_losing_successes() {
+    let root = tempfile::tempdir().unwrap();
+    let boundary =
+        Boundary::from_config(&Config::default(), root.path(), Enforcement::Unsafe).unwrap();
+    let shell = Shell::new(boundary, root.path(), Catalog::default())
+        .jobs(root.path().join("jobs"))
+        .unwrap();
+    for id in 1..=22 {
+        let ending = match id {
+            21 => "exit 7",
+            22 => "kill -TERM $$",
+            _ => "exit 0",
+        };
+        shell
+            .execute(
+                &Call::new(
+                    id.to_string(),
+                    "bash",
+                    serde_json::json!({
+                        "command": format!("printf output; sleep 0.1; {ending}"), "background": true
+                    })
+                    .to_string(),
+                ),
+                &Loaded::default(),
+            )
+            .unwrap();
+        let status = root.path().join(format!("jobs/{id}/status"));
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !status.exists() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(status.exists());
+    }
+    let first = shell.pending_completions();
+    assert_eq!(first.len(), 16);
+    assert_eq!(first[0].exit, Some(7));
+    assert_eq!(first[1].signal, Some(15));
+    assert_eq!(
+        first
+            .iter()
+            .map(|fact| fact.path.file_name().unwrap().to_str().unwrap())
+            .collect::<Vec<_>>(),
+        [
+            "21", "22", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14"
+        ]
+    );
+    assert!(first.iter().any(|fact| {
+        sindri_core::config::JobCompletionWake::FailuresOnly.qualifies(fact.exit, fact.signal)
+    }));
+    assert!(serde_json::to_vec(&first).unwrap().len() <= 65536);
+    assert_eq!(shell.pending_completions(), first);
+    shell.acknowledge_completions(&first.iter().map(|fact| fact.id.clone()).collect::<Vec<_>>());
+    let remaining = shell.pending_completions();
+    assert_eq!(
+        remaining
+            .iter()
+            .map(|fact| fact.path.file_name().unwrap().to_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["15", "16", "17", "18", "19", "20"]
+    );
+    shell.acknowledge_completions(
+        &remaining
+            .iter()
+            .map(|fact| fact.id.clone())
+            .collect::<Vec<_>>(),
+    );
+    assert!(shell.pending_completions().is_empty());
+}
+
+#[test]
+fn a_new_registry_does_not_adopt_stale_jobs_without_status() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::create_dir(root.path().join("1")).unwrap();
+    std::fs::write(root.path().join("1/cmd"), "sleep forever").unwrap();
+    let jobs = sindri_core::bash::Jobs::new(root.path().to_path_buf());
+    assert!(jobs.pending_completions().is_empty());
+    assert!(!root.path().join("1/status").exists());
+}
+
+#[test]
+fn a_promoted_job_outlives_its_calling_thread_and_records_its_own_exit() {
+    use sindri_core::bash::{Jobs, run_with_background};
+    use sindri_core::run::Cancel;
+    use std::sync::Arc;
+
+    let root = tempfile::tempdir().unwrap();
+    let jobs = Arc::new(Jobs::new(root.path().join("jobs")));
+    let boundary =
+        Boundary::from_config(&Config::default(), root.path(), Enforcement::Unsafe).unwrap();
+    let gate = root.path().join("gate");
+    let command = format!(
+        "while [ ! -e '{}' ]; do sleep 0.02; done; exit 7",
+        gate.display()
+    );
+    let retained = Arc::clone(&jobs);
+    let temp = root.path().to_owned();
+    let outcome = std::thread::spawn(move || {
+        run_with_background(
+            &boundary,
+            &temp,
+            &command,
+            &Cancel::default(),
+            None,
+            &retained,
+            true,
+        )
+        .unwrap()
+    })
+    .join()
+    .unwrap();
+    let path = outcome.promoted.unwrap().path;
+    let deadline = Instant::now() + Duration::from_millis(300);
+    while Instant::now() < deadline {
+        assert!(
+            !path.join("status").exists(),
+            "job ended after caller thread exited: {}",
+            std::fs::read_to_string(path.join("status")).unwrap_or_default()
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let pid: i32 = std::fs::read_to_string(path.join("pid"))
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert_eq!(unsafe { libc::kill(pid, 0) }, 0);
+    std::fs::write(gate, b"release").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !path.join("status").exists() {
+        assert!(
+            Instant::now() < deadline,
+            "job did not finish after release"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let status: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(path.join("status")).unwrap()).unwrap();
+    assert_eq!(status["exit"], 7);
+    assert!(status["signal"].is_null());
 }

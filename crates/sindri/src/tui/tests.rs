@@ -956,3 +956,50 @@ fn new_before_first_facts_clears_the_worker_owner_without_delayed_resurrection()
     assert!(live.view.facts().loaded().protected()[0].contains("EXACT_SCHEDULING_SNAPSHOT"));
     live.ending();
 }
+
+#[test]
+fn idle_job_wake_coalesces_failures_and_never_retries_attempted_completions() {
+    use sindri_core::config::JobCompletionWake::{All, FailuresOnly, Off};
+    let completion = |id: &str, exit, signal| sindri_core::bash::Completion {
+        id: id.into(),
+        path: std::path::PathBuf::new(),
+        exit,
+        signal,
+        text: String::new(),
+    };
+    let mut pending = vec![completion("success", Some(0), None)];
+    let mut attempted = std::collections::BTreeSet::new();
+    assert!(!super::job_wake_due(Off, &pending, &attempted));
+    assert!(!super::job_wake_due(FailuresOnly, &pending, &attempted));
+    assert!(super::job_wake_due(All, &pending, &attempted));
+    pending.extend([
+        completion("failure", Some(1), None),
+        completion("signal", None, Some(9)),
+        completion("unknown", None, None),
+    ]);
+    assert!(super::job_wake_due(FailuresOnly, &pending, &attempted));
+    attempted.extend(pending.iter().map(|job| job.id.clone()));
+    assert!(!super::job_wake_due(All, &pending, &attempted));
+    pending.push(completion("later", Some(2), None));
+    assert!(super::job_wake_due(FailuresOnly, &pending, &attempted));
+    assert!(!super::job_wake_due(Off, &pending, &attempted));
+}
+
+#[test]
+fn idle_failures_only_wakes_for_a_failure_prioritized_ahead_of_successes() {
+    use sindri_core::config::JobCompletionWake;
+    let pending = (0..16)
+        .map(|id| sindri_core::bash::Completion {
+            id: id.to_string(),
+            path: std::path::PathBuf::new(),
+            exit: Some(if id == 0 { 3 } else { 0 }),
+            signal: None,
+            text: String::new(),
+        })
+        .collect::<Vec<_>>();
+    assert!(super::job_wake_due(
+        JobCompletionWake::FailuresOnly,
+        &pending,
+        &std::collections::BTreeSet::new(),
+    ));
+}

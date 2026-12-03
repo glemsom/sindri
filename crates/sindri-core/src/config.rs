@@ -13,6 +13,46 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use toml_edit::{DocumentMut, Item, Value};
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum JobCompletionWake {
+    #[default]
+    Off,
+    FailuresOnly,
+    All,
+}
+
+impl JobCompletionWake {
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::FailuresOnly => "failures-only",
+            Self::All => "all",
+        }
+    }
+
+    pub fn qualifies(self, exit: Option<i32>, signal: Option<i32>) -> bool {
+        match self {
+            Self::Off => false,
+            Self::FailuresOnly => signal.is_some() || exit != Some(0),
+            Self::All => true,
+        }
+    }
+}
+
+impl FromStr for JobCompletionWake {
+    type Err = &'static str;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        match text {
+            "off" => Ok(Self::Off),
+            "failures-only" => Ok(Self::FailuresOnly),
+            "all" => Ok(Self::All),
+            _ => Err("expected off, failures-only, or all"),
+        }
+    }
+}
+
 pub const MODE: u32 = 0o600;
 pub const DEFAULT_CONTEXT_WINDOW: u64 = 128_000;
 pub const DEFAULT_MAX_OUTPUT_TOKENS: u64 = 32_768;
@@ -27,6 +67,7 @@ pub struct Config {
     pub thinking: Option<bool>,
     pub responses_continuation: Option<bool>,
     pub responses_store: Option<bool>,
+    pub job_completion_wake: Option<JobCompletionWake>,
     pub responses_continuation_verified: Option<bool>,
     pub native_compaction: Option<bool>,
     pub native_compaction_verified: Option<bool>,
@@ -225,6 +266,7 @@ impl Field {
         }
         match self.name {
             "provider" => Some(Wire::WORDS.to_vec()),
+            "job_completion_wake" => Some(vec!["", "off", "failures-only", "all"]),
             "route" => Some(if wire == Some(Wire::Anthropic) {
                 Vec::new()
             } else {
@@ -317,7 +359,7 @@ impl Config {
         ))
     }
 
-    pub const SCHEMA: [Field; 25] = [
+    pub const SCHEMA: [Field; 26] = [
         Field::typed(
             "provider",
             "SINDRI_PROVIDER",
@@ -395,6 +437,24 @@ impl Config {
             },
             |key, config, document| write_value(key, config.responses_continuation, document),
             or_lower!(responses_continuation),
+        ),
+        Field::typed(
+            "job_completion_wake",
+            "SINDRI_JOB_COMPLETION_WAKE",
+            FieldKind::Choice,
+            |config| word_or_empty(config.job_completion_wake.map(JobCompletionWake::word)),
+            |key, config, text| {
+                config.job_completion_wake = Some(parsed(key, text)?);
+                Ok(())
+            },
+            |key, config, document| {
+                write_value(
+                    key,
+                    config.job_completion_wake.map(JobCompletionWake::word),
+                    document,
+                )
+            },
+            or_lower!(job_completion_wake),
         ),
         Field::typed(
             "responses_store",
@@ -669,6 +729,7 @@ impl Config {
     pub fn decides_the_same_run(&self, other: &Config) -> bool {
         fn run_only(config: &Config) -> Config {
             Config {
+                job_completion_wake: None,
                 status: None,
                 face: None,
                 ..config.clone()

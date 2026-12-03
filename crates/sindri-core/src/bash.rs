@@ -70,9 +70,19 @@ pub struct Promotion {
     pub bytes: u64,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Completion {
+    pub id: String,
+    pub path: PathBuf,
+    pub exit: Option<i32>,
+    pub signal: Option<i32>,
+    pub text: String,
+}
+
 #[derive(Debug)]
 pub struct Jobs {
     root: PathBuf,
+    acknowledged: std::sync::Mutex<std::collections::HashSet<String>>,
     children: std::sync::Mutex<Vec<Job>>,
     next_id: std::sync::atomic::AtomicU64,
     notices: std::sync::Mutex<Vec<(PathBuf, Instant, bool)>>,
@@ -113,10 +123,83 @@ impl Jobs {
     pub fn new(root: PathBuf) -> Self {
         Self {
             root,
+            acknowledged: std::sync::Mutex::new(std::collections::HashSet::new()),
             notices: std::sync::Mutex::new(Vec::new()),
             children: std::sync::Mutex::new(Vec::new()),
             next_id: std::sync::atomic::AtomicU64::new(1),
         }
+    }
+
+    pub fn pending_completions(&self) -> Vec<Completion> {
+        use std::io::{Read, Seek, SeekFrom};
+
+        let notices = self.notices.lock().expect("job notices lock");
+        let acknowledged = self.acknowledged.lock().expect("job acknowledgement lock");
+        let mut completions = Vec::new();
+        let mut bytes = 2;
+        let mut ordered = notices
+            .iter()
+            .filter_map(|(path, started, _)| {
+                let id = path.to_string_lossy().into_owned();
+                if acknowledged.contains(&id) {
+                    return None;
+                }
+                let status = Status::read(path).ok().flatten()?;
+                Some((path, started, id, status))
+            })
+            .collect::<Vec<_>>();
+        ordered.sort_by_key(|(_, started, _, status)| {
+            let failed = status.signal.is_some() || status.exit != Some(0);
+            (!failed, *started)
+        });
+        for (path, _, id, status) in ordered {
+            let mut text = String::new();
+            for (file, label) in [("out", "stdout"), ("err", "stderr")] {
+                let mut tail = Vec::new();
+                if let Ok(mut file) = std::fs::File::open(path.join(file)) {
+                    let length = file.metadata().map(|m| m.len()).unwrap_or_default();
+                    let _ = file.seek(SeekFrom::Start(length.saturating_sub(2048)));
+                    let _ = file.take(2048).read_to_end(&mut tail);
+                    text.push_str(&format!(
+                        "{label} (untrusted{}):\n",
+                        if length > 2048 {
+                            ", truncated tail"
+                        } else {
+                            ""
+                        }
+                    ));
+                } else {
+                    text.push_str(&format!("{label} (untrusted, unavailable):\n"));
+                }
+                text.push_str(&String::from_utf8_lossy(&tail));
+                text.push('\n');
+            }
+            let completion = Completion {
+                id,
+                path: path.clone(),
+                exit: status.exit,
+                signal: status.signal,
+                text,
+            };
+            let size = serde_json::to_vec(&completion)
+                .expect("serializable job completion")
+                .len()
+                + usize::from(!completions.is_empty());
+            // A whole oversized event must still make progress; output tails remain capped.
+            if !completions.is_empty() && (completions.len() >= 16 || bytes + size > 65536) {
+                break;
+            }
+            bytes += size;
+            completions.push(completion);
+        }
+        completions
+    }
+
+    pub fn acknowledge_completions(&self, ids: &[String]) {
+        self.acknowledged
+            .lock()
+            .expect("job acknowledgement lock")
+            .extend(ids.iter().cloned());
     }
 
     pub fn table(&self, collect: bool) -> String {
@@ -608,13 +691,29 @@ fn run_supervised(
     // No stdin: a command that reads one would hang the run. A process group of its own means
     // one kill takes everything it started.
     let parent = std::process::id();
+    let launch = unsafe { libc::syscall(libc::SYS_pidfd_open, parent, 0) as i32 };
+    if launch < 0 {
+        return Err(BashError::Process {
+            program,
+            reason: std::io::Error::last_os_error().to_string(),
+        });
+    }
+    use std::os::fd::FromRawFd;
+    let launch = unsafe { std::os::fd::OwnedFd::from_raw_fd(launch) };
+    let launch_fd = unsafe { libc::fcntl(launch.as_raw_fd(), libc::F_DUPFD_CLOEXEC, 201) };
+    if launch_fd < 0 {
+        return Err(BashError::Process {
+            program,
+            reason: std::io::Error::last_os_error().to_string(),
+        });
+    }
+    let launch = unsafe { std::os::fd::OwnedFd::from_raw_fd(launch_fd) };
+    let launch_fd = launch.as_raw_fd();
     let command_line = command;
     let mut command = Command::new(&program);
     unsafe {
         command.pre_exec(move || {
-            if prctl(PR_SET_PDEATHSIG, SIGKILL, 0, 0, 0) != 0 {
-                return Err(std::io::Error::last_os_error());
-            }
+            // Linux PDEATHSIG follows the creating thread, not the launch process.
             if getppid() != parent as i32 {
                 return Err(std::io::Error::from_raw_os_error(libc::ECHILD));
             }
@@ -639,10 +738,10 @@ fn run_supervised(
             }
             if root > 0 {
                 // The supervisor must release Command's exec-error pipe before waiting.
-                if dup2(fd, 199) < 0 {
+                if dup2(fd, 199) < 0 || dup2(launch_fd, 200) < 0 {
                     _exit(127);
                 }
-                if close_range(3, 198, 0) != 0 || close_range(200, u32::MAX, 0) != 0 {
+                if close_range(3, 198, 0) != 0 || close_range(201, u32::MAX, 0) != 0 {
                     let error = std::io::Error::last_os_error();
                     kill(root, SIGKILL);
                     while waitpid(root, std::ptr::null_mut(), 0) < 0
@@ -652,6 +751,15 @@ fn run_supervised(
                 }
                 let mut status = 0;
                 loop {
+                    let mut launch = libc::pollfd {
+                        fd: 200,
+                        events: libc::POLLIN,
+                        revents: 0,
+                    };
+                    if libc::poll(&mut launch, 1, 0) > 0 {
+                        status = SIGTERM;
+                        break;
+                    }
                     let waited = waitpid(root, &mut status, libc::WNOHANG);
                     if waited == root {
                         break;

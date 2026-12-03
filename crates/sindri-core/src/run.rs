@@ -294,10 +294,15 @@ pub struct Request {
     history: Vec<Turn>,
     tools: Vec<String>,
     jobs: String,
+    completions: Vec<bash::Completion>,
     continuation: Option<&'static str>,
 }
 
 impl Request {
+    pub fn completions(&self) -> &[bash::Completion] {
+        &self.completions
+    }
+
     pub fn jobs(&self) -> &str {
         &self.jobs
     }
@@ -340,6 +345,11 @@ pub trait Responder {
 }
 
 pub trait Executor {
+    fn pending_completions(&self) -> Vec<bash::Completion> {
+        Vec::new()
+    }
+    fn acknowledge_completions(&self, _ids: &[String]) {}
+
     fn background_spending(&self) -> Spent {
         Spent::default()
     }
@@ -772,7 +782,15 @@ impl<R: Responder, A: Executor> Run<R, A> {
                 exit: Exit::Code(1),
             });
         }
+        self.executor.acknowledge_completions(
+            &request
+                .completions
+                .iter()
+                .map(|completion| completion.id.clone())
+                .collect::<Vec<_>>(),
+        );
         self.history.push(Turn {
+            completions: request.completions,
             assistant: reply.assistant.clone(),
             turn: self.turns,
             prompt: self.prompt.clone(),
@@ -789,7 +807,11 @@ impl<R: Responder, A: Executor> Run<R, A> {
                 "response output limit reached three consecutive times; partial progress retained",
             )));
         }
-        if self.state.is_running() && reply.calls.is_empty() && !reply.length_limited {
+        if self.state.is_running()
+            && reply.calls.is_empty()
+            && !reply.length_limited
+            && self.executor.pending_completions().is_empty()
+        {
             self.answer = Some(reply.text);
             self.settle(Stop::Final);
         }
@@ -839,7 +861,8 @@ impl<R: Responder, A: Executor> Run<R, A> {
             earlier: self.earlier.clone(),
             history: self.history.clone(),
             tools: self.tools.clone(),
-            jobs: self.executor.jobs_table(),
+            jobs: String::new(),
+            completions: self.executor.pending_completions(),
             continuation: (self.length_finishes > 0
                 && self.history.last().is_some_and(|turn| turn.calls.is_empty()))
                 .then_some("Your previous response reached its output limit. Continue from the partial text using smaller complete chunks. Preserve completed actions and do not repeat them."),
@@ -893,6 +916,19 @@ impl Shell {
     pub fn jobs(mut self, root: PathBuf) -> std::io::Result<Self> {
         self.jobs = Some(Arc::new(bash::Jobs::new(root)));
         Ok(self)
+    }
+
+    pub fn pending_completions(&self) -> Vec<bash::Completion> {
+        self.jobs
+            .as_ref()
+            .map(|jobs| jobs.pending_completions())
+            .unwrap_or_default()
+            .into_iter()
+            .map(|mut completion| {
+                completion.text = self.secrets.redact(completion.text).to_string();
+                completion
+            })
+            .collect()
     }
 
     pub fn stop_jobs(&self) {
@@ -1083,6 +1119,16 @@ impl Arm {
 }
 
 impl Executor for Shell {
+    fn pending_completions(&self) -> Vec<bash::Completion> {
+        Shell::pending_completions(self)
+    }
+
+    fn acknowledge_completions(&self, ids: &[String]) {
+        if let Some(jobs) = &self.jobs {
+            jobs.acknowledge_completions(ids);
+        }
+    }
+
     fn jobs_table(&self) -> String {
         self.jobs
             .as_ref()
@@ -1161,16 +1207,6 @@ impl Executor for Shell {
                 )))
             }
         }?;
-        if let Some(jobs) = &self.jobs {
-            let table = jobs.table(true);
-            if !table.is_empty() {
-                acted
-                    .original_text
-                    .get_or_insert_with(|| acted.text.clone());
-                acted.text.push_str("\n\n");
-                acted.text.push_str(&table);
-            }
-        }
         acted.original_text = acted
             .original_text
             .map(|text| self.secrets.redact(text).to_string());

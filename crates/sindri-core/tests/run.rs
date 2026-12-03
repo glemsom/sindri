@@ -533,6 +533,7 @@ fn a_responder_is_handed_the_very_turn_the_run_keeps() {
     run.drive(&mut Transcript::default(), &mut ());
 
     let asked = Turn {
+        completions: Vec::new(),
         assistant: Default::default(),
         turn: 1,
         prompt: String::from("why does the retry test fail?"),
@@ -604,6 +605,7 @@ fn a_run_keeps_the_very_turn_it_took() {
     run.turn(&mut Transcript::default(), &mut ());
 
     let took = Turn {
+        completions: Vec::new(),
         assistant: Default::default(),
         turn: 1,
         prompt: String::from("count the files"),
@@ -2549,4 +2551,91 @@ fn a_run_retries_malformed_arguments_and_executes_the_corrected_call() {
     let seen = requests(&log);
     assert_eq!(seen[1].history()[0].results[0].exit, Exit::Code(1));
     assert_eq!(seen[2].history()[1].results[0].text, "ok");
+}
+
+#[derive(Clone, Default)]
+struct CompletionQueue(Arc<Mutex<Vec<sindri_core::bash::Completion>>>);
+
+impl Executor for CompletionQueue {
+    fn execute(&self, _: &Call, _: &Loaded) -> Result<Acted, Redacted> {
+        unreachable!()
+    }
+
+    fn pending_completions(&self) -> Vec<sindri_core::bash::Completion> {
+        self.0.lock().unwrap().clone()
+    }
+
+    fn acknowledge_completions(&self, ids: &[String]) {
+        self.0
+            .lock()
+            .unwrap()
+            .retain(|fact| !ids.contains(&fact.id));
+    }
+}
+
+fn ending_fact() -> sindri_core::bash::Completion {
+    sindri_core::bash::Completion {
+        id: "ending".into(),
+        path: PathBuf::from("jobs/1"),
+        exit: Some(7),
+        signal: None,
+        text: "stderr (untrusted): diagnostic".into(),
+    }
+}
+
+#[test]
+fn failed_requests_retain_completion_facts_for_a_successful_retry() {
+    let queue = CompletionQueue::default();
+    queue.0.lock().unwrap().push(ending_fact());
+    let mut failed = Run::new("work", Scripted::answering([]), queue.clone());
+    failed.drive(&mut Transcript::default(), &mut Watching::default());
+    assert_eq!(queue.pending_completions(), [ending_fact()]);
+    let model = Scripted::answering([Reply::answer("done")]);
+    let seen = model.log();
+    let mut retry = Run::new("retry", model, queue.clone());
+    retry.drive(&mut Transcript::default(), &mut Watching::default());
+    assert!(queue.pending_completions().is_empty());
+    assert_eq!(retry.history()[0].completions, [ending_fact()]);
+    assert_eq!(seen.lock().unwrap()[0].completions(), [ending_fact()]);
+    assert!(seen.lock().unwrap()[0].jobs().is_empty());
+}
+
+#[test]
+fn completion_arriving_during_a_final_response_continues_once_without_duplicates() {
+    struct Finishes(CompletionQueue, Mutex<usize>);
+    impl Responder for Finishes {
+        fn respond(&self, request: &Request, _: &mut dyn Deltas) -> Result<Reply, Failure> {
+            let mut count = self.1.lock().unwrap();
+            if *count == 0 {
+                assert!(request.completions().is_empty());
+                self.0.0.lock().unwrap().push(ending_fact());
+            } else {
+                assert_eq!(*count, 1);
+                assert_eq!(request.completions(), [ending_fact()]);
+            }
+            *count += 1;
+            Ok(Reply::answer("done"))
+        }
+    }
+    let queue = CompletionQueue::default();
+    let mut run = Run::new(
+        "work",
+        Finishes(queue.clone(), Mutex::new(0)),
+        queue.clone(),
+    );
+    run.drive(&mut Transcript::default(), &mut Watching::default());
+    assert_eq!(run.history().len(), 2);
+    assert!(run.history()[0].completions.is_empty());
+    assert_eq!(run.history()[1].completions, [ending_fact()]);
+    assert!(queue.pending_completions().is_empty());
+}
+
+#[test]
+fn completion_facts_round_trip_without_serializing_native_turn_state() {
+    let completion = ending_fact();
+    let value = serde_json::to_value(&completion).unwrap();
+    assert_eq!(
+        serde_json::from_value::<sindri_core::bash::Completion>(value).unwrap(),
+        completion
+    );
 }

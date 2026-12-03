@@ -379,6 +379,10 @@ impl<R> Launch<R> {
         self.session.clone()
     }
 
+    pub fn pending_job_completions(&self) -> Vec<crate::bash::Completion> {
+        self.shell.pending_completions()
+    }
+
     pub fn close(&mut self) {
         self.shell.stop_jobs();
         note(crate::records::refresh_jobs(self.session.directory()));
@@ -406,12 +410,16 @@ impl<R: Responder + Clone> Launch<R> {
         let injected = self.loaded.missing(earlier);
         turns.retained(&injected);
         let earlier: Vec<Turn> = earlier.iter().chain(&injected).cloned().collect();
-        let mut run = Run::new(prompt, self.asking.clone(), self.shell.clone())
-            .limits(self.limits)
-            .tools(&self.tools)
-            .earlier(earlier.iter().cloned())
-            .loaded(self.loaded.scoped())
-            .cancel(cancel);
+        let mut run = Run::new(
+            prompt,
+            self.asking.clone(),
+            self.shell.clone().cancel(cancel.clone()),
+        )
+        .limits(self.limits)
+        .tools(&self.tools)
+        .earlier(earlier.iter().cloned())
+        .loaded(self.loaded.scoped())
+        .cancel(cancel);
         note(self.record.asked(prompt));
         run.drive(
             deltas,

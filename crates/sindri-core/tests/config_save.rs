@@ -373,6 +373,7 @@ fn a_file_that_is_not_toml_is_never_rewritten() {
 
 fn every_key_set() -> Config {
     Config {
+        job_completion_wake: Some(sindri_core::config::JobCompletionWake::FailuresOnly),
         responses_continuation: Some(true),
         responses_store: Some(true),
         responses_continuation_verified: Some(true),
@@ -681,6 +682,7 @@ fn every_row_of_the_table_shows_the_value_its_own_key_holds() {
         ("api_key", sindri_core::redact::MASK),
         ("responses_continuation", "true"),
         ("responses_store", "true"),
+        ("job_completion_wake", "failures-only"),
         ("responses_continuation_verified", "true"),
         ("native_compaction", "true"),
         ("native_compaction_verified", "true"),

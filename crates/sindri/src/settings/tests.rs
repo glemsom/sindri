@@ -48,6 +48,7 @@ fn the_screen_walks_every_schema_field_in_connection_run_and_access_groups() {
         "responses_continuation_verified",
         "native_compaction",
         "native_compaction_verified",
+        "job_completion_wake",
         "thinking",
         "context_window",
         "max_output_tokens",

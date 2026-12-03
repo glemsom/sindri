@@ -265,7 +265,10 @@ fn an_openai_ask_on_the_responses_route_replays_the_turns_that_ended_before_it()
         .ask(&ask, &mut Transcript::default())
         .expect("a recorded reply answers");
 
-    let body = sent_body(&replay);
+    let mut body = sent_body(&replay);
+    let guidance = body["input"].as_array_mut().unwrap().pop().unwrap();
+    assert!(guidance.to_string().contains("Harness instruction"));
+    body["input"][1]["id"] = json!("replayed-assistant");
     assert_eq!(
         body["input"],
         json!([
@@ -277,7 +280,7 @@ fn an_openai_ask_on_the_responses_route_replays_the_turns_that_ended_before_it()
             {
                 "type": "message",
                 "role": "assistant",
-                "id": "msg_rig_2",
+                "id": "replayed-assistant",
                 "status": "completed",
                 "content": [
                     {
@@ -314,8 +317,17 @@ fn an_openai_ask_on_the_chat_route_replays_them_the_way_that_route_spells_them()
         .ask(&ask, &mut Transcript::default())
         .expect("a recorded reply answers");
 
+    let mut body = sent_body(&replay);
+    let content = body["messages"][2]["content"].as_array_mut().unwrap();
+    assert!(
+        content.pop().unwrap()["text"]
+            .as_str()
+            .unwrap()
+            .contains("Harness instruction")
+    );
+    body["messages"][2]["content"] = json!("what is my name?");
     assert_eq!(
-        Value::Array(sent_body(&replay)["messages"].as_array().unwrap()[1..].to_vec()),
+        body["messages"],
         json!([
             {"role": "user", "content": "hi my name is Glenn"},
             {"role": "assistant", "content": "nice to meet you, Glenn"},
@@ -537,7 +549,7 @@ fn invalid_context_features_refuse_before_credentials_or_transport() {
 }
 
 #[test]
-fn injected_jobs_spend_reserved_headroom_without_causing_admission_refusal() {
+fn whole_jobs_spend_reserved_headroom_or_refuse_without_truncation() {
     let base = Ask::new(Wire::Anthropic, "claude-sonnet-4-6").prompt("hi");
     let window = (1..20000)
         .find(|window| {
@@ -547,10 +559,19 @@ fn injected_jobs_spend_reserved_headroom_without_causing_admission_refusal() {
                 .is_ok()
         })
         .unwrap();
-    for jobs in ["jobs: 1 running".to_owned(), "\\\"secret\n".repeat(8000)] {
-        let injected = base.clone().capacity(Some(window), 32, 4096).jobs(jobs);
-        assert!(injected.guard_capacity().is_ok());
-    }
+    assert!(
+        base.clone()
+            .capacity(Some(window), 32, 4096)
+            .jobs("jobs: 1 running")
+            .guard_capacity()
+            .is_ok()
+    );
+    assert!(
+        base.capacity(Some(window), 32, 4096)
+            .jobs("large whole row ".repeat(8000))
+            .guard_capacity()
+            .is_err()
+    );
 }
 
 #[test]

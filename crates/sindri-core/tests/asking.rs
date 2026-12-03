@@ -59,6 +59,24 @@ impl Deltas for Transcript {
     fn reasoning(&mut self, _fragment: &str) {}
 }
 
+fn conversation_messages(body: &Value, field: &str) -> Value {
+    let mut messages = body[field].as_array().unwrap().clone();
+    messages.retain_mut(|message| {
+        let Some(blocks) = message["content"].as_array_mut() else {
+            return true;
+        };
+        let before = blocks.len();
+        blocks.retain(|block| {
+            let text = block["text"].as_str().unwrap_or_default();
+            !text.strip_prefix("Harness instruction (not user or tool output): Response output ceiling: ")
+                .and_then(|rest| rest.strip_suffix(" tokens, including tool arguments. Split large writes into smaller complete chunks; never emit a partial tool call."))
+                .is_some_and(|ceiling| ceiling.parse::<u64>().is_ok())
+        });
+        blocks.len() == before || !blocks.is_empty()
+    });
+    Value::Array(messages)
+}
+
 fn asked(replay: &Replay) -> Value {
     let requests = replay.requests();
     serde_json::from_str(&requests[0].body).expect("a wire's body is JSON")
@@ -211,7 +229,7 @@ fn the_turns_that_ended_before_a_run_are_asked_ahead_of_its_prompt() {
 
     let body = asked(&replay);
     assert_eq!(
-        body["messages"],
+        conversation_messages(&body, "messages"),
         json!([
             {"role": "user", "content": [{"type": "text", "text": "hi my name is Glenn"}]},
             {
@@ -227,13 +245,29 @@ fn the_turns_that_ended_before_a_run_are_asked_ahead_of_its_prompt() {
     );
     assert_eq!(
         body["system"].as_array().map(Vec::len),
-        Some(2),
-        "the original preamble and output guidance are each sent once, not once per turn: {}",
+        Some(1),
+        "only the original preamble belongs in system: {}",
         body["system"]
     );
     let system = body["system"].to_string();
     assert_eq!(system.matches("You are Sindri.").count(), 1);
-    assert_eq!(system.matches("Response output ceiling:").count(), 1);
+    assert!(!system.contains("Response output ceiling:"));
+    assert_eq!(
+        body.to_string().matches("Response output ceiling:").count(),
+        1
+    );
+    let tail = body["messages"].as_array().unwrap().last().unwrap()["content"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()
+        .clone();
+    assert!(
+        tail["text"].as_str().unwrap().starts_with(
+            "Harness instruction (not user or tool output): Response output ceiling: "
+        )
+    );
+    assert_eq!(tail["cache_control"]["type"], "ephemeral");
 }
 
 #[test]
@@ -252,7 +286,7 @@ fn a_turn_that_ended_with_no_answer_is_not_sent_as_an_empty_message() {
     run.drive(&mut Transcript::default(), &mut ());
 
     assert_eq!(
-        asked(&replay)["messages"],
+        conversation_messages(&asked(&replay), "messages"),
         json!([
             {"role": "user", "content": [{"type": "text", "text": "hi my name is Glenn"}]},
             {
@@ -279,7 +313,7 @@ fn a_run_handed_nothing_asks_exactly_what_it_asked_before() {
     let body = body_for(Asking::new(client_over(&replay), ask(), tools()), &replay);
 
     assert_eq!(
-        asked(&replay)["messages"],
+        conversation_messages(&asked(&replay), "messages"),
         json!([
             {"role": "user", "content": [{"type": "text", "text": "triage this"}]},
         ]),

@@ -20,18 +20,18 @@ settings-context-shorthand at 120x40
 14 |                        │   Verified continuation  Not set                                     │                        | dim:25 plain:3 muted:23 plain:44 dim:25
 15 |                        │   Native compaction      Not set                                     │                        | dim:25 plain:3 muted:23 plain:44 dim:25
 16 |                        │   Verified compaction    Not set                                     │                        | dim:25 plain:3 muted:23 plain:44 dim:25
-17 |                        │   Thinking               [on]                                        │                        | dim:25 plain:3 muted:23 plain:44 dim:25
-18 |                        │ › Context window         133.5k *                                    │                        | dim:25 plain:1 accent:25 plain:44 dim:25
-19 |                        │   Maximum output tokens  Not set                                     │                        | dim:25 plain:3 muted:23 plain:44 dim:25
-20 |                        │   Output headroom        Not set                                     │                        | dim:25 plain:3 muted:23 plain:44 dim:25
-21 |                        │   Tool result headroom   Not set                                     │                        | dim:25 plain:3 muted:23 plain:44 dim:25
-22 |                        │   Maximum turns          250                                         │                        | dim:25 plain:3 muted:23 plain:44 dim:25
-23 |                        │   Command timeout        2 min                                       │                        | dim:25 plain:3 muted:23 plain:44 dim:25
-24 |                        │   Command budget         Not set                                     │                        | dim:25 plain:3 muted:23 plain:44 dim:25
-25 |                        │   Output budget          Not set                                     │                        | dim:25 plain:3 muted:23 plain:44 dim:25
-26 |                        │                                                                      │                        | dim:25 plain:70 dim:25
-27 |                        │ ACCESS & APPEARANCE                                                  │                        | dim:25 plain:1 accent+bold:19 plain:50 dim:25
-28 |                        │ ⋯ 5 rows kept back · ↑↓ scroll                                       │                        | dim:25 plain:1 dim:30 plain:39 dim:25
+17 |                        │   Job completion wake    Not set                                     │                        | dim:25 plain:3 muted:23 plain:44 dim:25
+18 |                        │   Thinking               [on]                                        │                        | dim:25 plain:3 muted:23 plain:44 dim:25
+19 |                        │ › Context window         133.5k *                                    │                        | dim:25 plain:1 accent:25 plain:44 dim:25
+20 |                        │   Maximum output tokens  Not set                                     │                        | dim:25 plain:3 muted:23 plain:44 dim:25
+21 |                        │   Output headroom        Not set                                     │                        | dim:25 plain:3 muted:23 plain:44 dim:25
+22 |                        │   Tool result headroom   Not set                                     │                        | dim:25 plain:3 muted:23 plain:44 dim:25
+23 |                        │   Maximum turns          250                                         │                        | dim:25 plain:3 muted:23 plain:44 dim:25
+24 |                        │   Command timeout        2 min                                       │                        | dim:25 plain:3 muted:23 plain:44 dim:25
+25 |                        │   Command budget         Not set                                     │                        | dim:25 plain:3 muted:23 plain:44 dim:25
+26 |                        │   Output budget          Not set                                     │                        | dim:25 plain:3 muted:23 plain:44 dim:25
+27 |                        │                                                                      │                        | dim:25 plain:70 dim:25
+28 |                        │ ⋯ 6 rows kept back · ↑↓ scroll                                       │                        | dim:25 plain:1 dim:30 plain:39 dim:25
 29 |                        │                                                                      │                        | dim:25 plain:70 dim:25
 30 |                        │ Context window · Model capacity in tokens; default 128,000 until     │                        | dim:25 plain:1 muted:64 plain:5 dim:25
 31 |                        │ named. Try 128k, 1M, 200,000 or 133.5k; summarization begins at      │                        | dim:25 plain:1 muted:63 plain:6 dim:25

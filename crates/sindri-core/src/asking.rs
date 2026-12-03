@@ -36,17 +36,39 @@ impl Asking {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
+    fn redacted_turn(&self, mut turn: crate::turn::Turn) -> crate::turn::Turn {
+        for completion in &mut turn.completions {
+            completion.text = self.client.secrets().redact(&completion.text).to_string();
+        }
+        turn
+    }
+
     fn ask(&self, request: &Request) -> Ask {
         self.ask
             .clone()
-            .jobs(self.client.secrets().redact(request.jobs()).to_string())
-            .earlier(request.earlier().iter().map(replay))
+            .completions(
+                request
+                    .completions()
+                    .iter()
+                    .cloned()
+                    .map(|mut completion| {
+                        completion.text = self.client.secrets().redact(completion.text).to_string();
+                        completion
+                    })
+                    .collect(),
+            )
+            .earlier(
+                request
+                    .earlier()
+                    .iter()
+                    .map(|turn| self.redacted_turn(replay(turn))),
+            )
             .turns(request.history().iter().enumerate().map(|(index, turn)| {
-                if index + 1 == request.history().len() {
+                self.redacted_turn(if index + 1 == request.history().len() {
                     turn.clone()
                 } else {
                     replay(turn)
-                }
+                })
             }))
             .tools(self.tools.tools())
             .prompt(request.prompt())
@@ -70,7 +92,11 @@ impl Responder for Asking {
         self.ask.transition(earlier).1
     }
     fn respond(&self, request: &Request, deltas: &mut dyn Deltas) -> Result<Reply, Failure> {
-        let mut earlier: Vec<_> = request.earlier().iter().map(replay).collect();
+        let mut earlier: Vec<_> = request
+            .earlier()
+            .iter()
+            .map(|turn| self.redacted_turn(replay(turn)))
+            .collect();
         let mut cache = self
             .compacted
             .lock()

@@ -145,6 +145,7 @@ impl Settings {
                     draft.responses_continuation = value.responses_continuation
                 }
                 "responses_store" => draft.responses_store = value.responses_store,
+                "job_completion_wake" => draft.job_completion_wake = value.job_completion_wake,
                 "responses_continuation_verified" => {
                     draft.responses_continuation_verified = value.responses_continuation_verified;
                 }

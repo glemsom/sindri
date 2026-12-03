@@ -1,3 +1,4 @@
+use serde_json::Value;
 use std::collections::{BTreeMap, VecDeque};
 use std::fs::Permissions;
 use std::os::unix::fs::PermissionsExt;
@@ -16,6 +17,29 @@ use sindri_core::run::{Call, Cancel, Reply, Request, Responder, State, Stop, Tur
 use sindri_core::tools::{FrontEnd, OPEN_IN_BROWSER, SKILL};
 use sindri_core::wire::Wire;
 use tempfile::TempDir;
+
+fn conversation_messages(body: &Value, field: &str) -> Value {
+    let mut messages = body[field].as_array().unwrap().clone();
+    messages.retain_mut(|message| {
+        if message["role"] == "user"
+            && let Some(text) = message["content"].as_str()
+        {
+            message["content"] = serde_json::json!([{"type": "text", "text": text}]);
+        }
+        let Some(blocks) = message["content"].as_array_mut() else {
+            return true;
+        };
+        let before = blocks.len();
+        blocks.retain(|block| {
+            let text = block["text"].as_str().unwrap_or_default();
+            !text.strip_prefix("Harness instruction (not user or tool output): Response output ceiling: ")
+                .and_then(|rest| rest.strip_suffix(" tokens, including tool arguments. Split large writes into smaller complete chunks; never emit a partial tool call."))
+                .is_some_and(|ceiling| ceiling.parse::<u64>().is_ok())
+        });
+        blocks.len() == before || !blocks.is_empty()
+    });
+    Value::Array(messages)
+}
 
 const RESTRICTED: &str = "if [ \"${1:-}\" = --version ]; then\n  \
                           echo 'bubblewrap 0.12.0 (stand-in)'\n  exit 0\nfi\n\
@@ -1278,8 +1302,10 @@ fn two_prompts_replay_every_completed_tool_turn_on_each_wire() {
                 "{last}"
             );
         }
-        let messages = last[field].as_array().unwrap();
-        let prefix = previous[field].as_array().unwrap();
+        let conversation = conversation_messages(&last, field);
+        let previous_conversation = conversation_messages(&previous, field);
+        let messages = conversation.as_array().unwrap();
+        let prefix = previous_conversation.as_array().unwrap();
         for stable in ["instructions", "system", "tools", "tool_choice"] {
             assert_eq!(
                 last.get(stable),
@@ -1541,8 +1567,10 @@ fn two_prompts_keep_activated_skill_snapshots_on_each_wire() {
         } else {
             "messages"
         };
-        let messages = last[field].as_array().unwrap();
-        let prefix = previous[field].as_array().unwrap();
+        let conversation = conversation_messages(&last, field);
+        let previous_conversation = conversation_messages(&previous, field);
+        let messages = conversation.as_array().unwrap();
+        let prefix = previous_conversation.as_array().unwrap();
         for stable in ["instructions", "system", "tools", "tool_choice"] {
             assert_eq!(
                 last.get(stable),
@@ -1682,8 +1710,10 @@ fn human_activation_delivers_and_retains_skill_snapshots_on_each_wire() {
         } else {
             "messages"
         };
-        let messages = last[field].as_array().unwrap();
-        let prefix = previous[field].as_array().unwrap();
+        let conversation = conversation_messages(&last, field);
+        let previous_conversation = conversation_messages(&previous, field);
+        let messages = conversation.as_array().unwrap();
+        let prefix = previous_conversation.as_array().unwrap();
         for stable in ["instructions", "system", "tools", "tool_choice"] {
             assert_eq!(
                 last.get(stable),
@@ -1964,7 +1994,7 @@ fn interrupted_parallel_work_replays_truthful_outcomes_without_reexecution() {
                 assert_eq!(tool_results[1]["tool_use_id"], "call_pending");
                 assert_eq!(
                     tool_results[0]["is_error"].as_bool().unwrap_or(false),
-                    stop == "failed",
+                    stop == "failed" || stop == "cancelled",
                     "{stop}: {body}"
                 );
                 assert_eq!(
@@ -2646,7 +2676,8 @@ fn responses_rejected_handle_replays_tool_evidence_once_and_reset_excludes_late_
     assert_eq!(requests.len(), 4);
     let body: serde_json::Value = serde_json::from_str(&requests[1].body).unwrap();
     assert_eq!(body["previous_response_id"], "resp_tool");
-    let input = body["input"].as_array().unwrap();
+    let conversation = conversation_messages(&body, "input");
+    let input = conversation.as_array().unwrap();
     assert_eq!(input.len(), 1);
     assert_eq!(input[0]["type"], "function_call_output");
     let recovered: serde_json::Value = serde_json::from_str(&requests[3].body).unwrap();
@@ -3623,7 +3654,13 @@ fn length_recovery_sends_a_final_user_message_after_history_including_native_con
         let requests = replay.requests();
         assert_eq!(requests.len(), 2);
         let body: serde_json::Value = serde_json::from_str(&requests[1].body).unwrap();
-        let messages = body["input"].as_array().unwrap();
+        let tail = body["input"].as_array().unwrap().last().unwrap().clone();
+        assert_eq!(tail["role"], "user");
+        assert!(tail["content"][0]["text"].as_str().unwrap().starts_with(
+            "Harness instruction (not user or tool output): Response output ceiling: "
+        ));
+        let conversation = conversation_messages(&body, "input");
+        let messages = conversation.as_array().unwrap();
         let last = messages.last().unwrap();
         assert_eq!(last["role"], "user", "{body}");
         assert!(

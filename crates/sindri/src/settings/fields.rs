@@ -5,7 +5,7 @@ pub(super) struct FieldView {
     pub(super) help: &'static str,
 }
 
-pub(super) const FIELDS: [FieldView; 25] = [
+pub(super) const FIELDS: [FieldView; 26] = [
     FieldView {
         key: "provider",
         label: "Wire",
@@ -71,6 +71,12 @@ pub(super) const FIELDS: [FieldView; 25] = [
         label: "Verified compaction",
         group: "RUN & LIMITS",
         help: "Operator assertion for this model; cleared when the model or endpoint changes.",
+    },
+    FieldView {
+        key: "job_completion_wake",
+        label: "Job completion wake",
+        group: "RUN & LIMITS",
+        help: "Start a bounded run on background completion: off, failures-only, or all.",
     },
     FieldView {
         key: "thinking",
