@@ -65,7 +65,9 @@ fn environment(workspace: &Path, helpers: Option<&Helpers>) -> String {
 - GNU/Linux; use `bash` for shell commands.
 - For multi-stage commands, use `set -o pipefail` and label each stage.
 - Put temporary artifacts in `$TMPDIR`; never hard-code `/tmp`.
-- The working directory is `{}`; relative paths resolve there.",
+- The initial working directory is `{}`; directory and shell state persist across calls, prompts and conversation resets.
+- Bash calls execute sequentially in declared order. Use `&`, `$!`, `jobs`, `kill` and `wait` for background work; redirect background logs to files.
+- This is a scripting shell, not an interactive terminal; do not rely on `fg`/`bg` or terminal applications. Shell death is explicit with no silent restart.",
         workspace.display()
     );
     if let Some(helpers) = helpers {

@@ -223,7 +223,9 @@ fn the_environment_names_shell_staging_temp_and_the_actual_working_directory() {
 - GNU/Linux; use `bash` for shell commands.\n\
 - For multi-stage commands, use `set -o pipefail` and label each stage.\n\
 - Put temporary artifacts in `$TMPDIR`; never hard-code `/tmp`.\n\
-- The working directory is `{}`; relative paths resolve there.\n\
+- The initial working directory is `{}`; directory and shell state persist across calls, prompts and conversation resets.\n\
+- Bash calls execute sequentially in declared order. Use `&`, `$!`, `jobs`, `kill` and `wait` for background work; redirect background logs to files.\n\
+- This is a scripting shell, not an interactive terminal; do not rely on `fg`/`bg` or terminal applications. Shell death is explicit with no silent restart.\n\
 - Helper availability is a launch-time snapshot, not an exhaustive inventory; later command results take precedence. Check unlisted commands and required versions before relying on them.\n\
 - Prefer Python’s standard library for ordinary file work; check third-party dependencies in the task’s intended interpreter or project environment.",
             tree.workspace().display()
@@ -291,4 +293,15 @@ fn the_environment_includes_the_execution_helper_snapshot() {
         .render();
     assert!(preamble.contains(&summary));
     assert!(preamble.contains("later command results take precedence"));
+}
+
+#[test]
+fn the_environment_describes_the_launch_owned_scripting_shell() {
+    let tree = Tree::new();
+    let text = Preamble::for_workspace(&tree.workspace()).render();
+    assert!(text.contains("initial working directory"));
+    assert!(text.contains("declared order"));
+    assert!(text.contains("no silent restart"));
+    assert!(text.contains("`&`, `$!`, `jobs`, `kill` and `wait`"));
+    assert!(!text.contains("relative paths resolve there"));
 }

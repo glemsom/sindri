@@ -20,21 +20,21 @@ settings at 120x40
 14 |                        │   Verified continuation  Not set                                     │                        | dim:25 plain:3 muted:23 plain:44 dim:25
 15 |                        │   Native compaction      Not set                                     │                        | dim:25 plain:3 muted:23 plain:44 dim:25
 16 |                        │   Verified compaction    Not set                                     │                        | dim:25 plain:3 muted:23 plain:44 dim:25
-17 |                        │   Job completion wake    Not set                                     │                        | dim:25 plain:3 muted:23 plain:44 dim:25
-18 |                        │   Thinking               [on]                                        │                        | dim:25 plain:3 muted:23 plain:44 dim:25
-19 |                        │   Context window         200,000 tokens                              │                        | dim:25 plain:3 muted:23 plain:44 dim:25
-20 |                        │   Maximum output tokens  Not set                                     │                        | dim:25 plain:3 muted:23 plain:44 dim:25
-21 |                        │   Output headroom        Not set                                     │                        | dim:25 plain:3 muted:23 plain:44 dim:25
-22 |                        │   Tool result headroom   Not set                                     │                        | dim:25 plain:3 muted:23 plain:44 dim:25
-23 |                        │   Maximum turns          250                                         │                        | dim:25 plain:3 muted:23 plain:44 dim:25
-24 |                        │   Command timeout        2 min                                       │                        | dim:25 plain:3 muted:23 plain:44 dim:25
-25 |                        │   Command budget         Not set                                     │                        | dim:25 plain:3 muted:23 plain:44 dim:25
-26 |                        │   Output budget          Not set                                     │                        | dim:25 plain:3 muted:23 plain:44 dim:25
-27 |                        │                                                                      │                        | dim:25 plain:70 dim:25
-28 |                        │ ACCESS & APPEARANCE                                                  │                        | dim:25 plain:1 accent+bold:19 plain:50 dim:25
-29 |                        │   Extra writable paths   /srv/data                                   │                        | dim:25 plain:3 muted:23 plain:44 dim:25
-30 |                        │   Network isolation      Not set                                     │                        | dim:25 plain:3 muted:23 plain:44 dim:25
-31 |                        │ ⋯ 3 rows kept back · ↑↓ scroll                                       │                        | dim:25 plain:1 dim:30 plain:39 dim:25
+17 |                        │   Thinking               [on]                                        │                        | dim:25 plain:3 muted:23 plain:44 dim:25
+18 |                        │   Context window         200,000 tokens                              │                        | dim:25 plain:3 muted:23 plain:44 dim:25
+19 |                        │   Maximum output tokens  Not set                                     │                        | dim:25 plain:3 muted:23 plain:44 dim:25
+20 |                        │   Output headroom        Not set                                     │                        | dim:25 plain:3 muted:23 plain:44 dim:25
+21 |                        │   Tool result headroom   Not set                                     │                        | dim:25 plain:3 muted:23 plain:44 dim:25
+22 |                        │   Maximum turns          250                                         │                        | dim:25 plain:3 muted:23 plain:44 dim:25
+23 |                        │   Command timeout        2 min                                       │                        | dim:25 plain:3 muted:23 plain:44 dim:25
+24 |                        │   Command budget         Not set                                     │                        | dim:25 plain:3 muted:23 plain:44 dim:25
+25 |                        │   Output budget          Not set                                     │                        | dim:25 plain:3 muted:23 plain:44 dim:25
+26 |                        │                                                                      │                        | dim:25 plain:70 dim:25
+27 |                        │ ACCESS & APPEARANCE                                                  │                        | dim:25 plain:1 accent+bold:19 plain:50 dim:25
+28 |                        │   Extra writable paths   /srv/data                                   │                        | dim:25 plain:3 muted:23 plain:44 dim:25
+29 |                        │   Network isolation      Not set                                     │                        | dim:25 plain:3 muted:23 plain:44 dim:25
+30 |                        │   SSH agent              Not set                                     │                        | dim:25 plain:3 muted:23 plain:44 dim:25
+31 |                        │ ⋯ 2 rows kept back · ↑↓ scroll                                       │                        | dim:25 plain:1 dim:30 plain:39 dim:25
 32 |                        │                                                                      │                        | dim:25 plain:70 dim:25
 33 |                        │ Wire · Select the wire used to ask the endpoint.                     │                        | dim:25 plain:1 muted:48 plain:21 dim:25
 34 |                        │                                                                      │                        | dim:25 plain:70 dim:25

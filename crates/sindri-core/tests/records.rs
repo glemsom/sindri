@@ -133,7 +133,7 @@ fn a_new_session_document_says_running_and_names_its_guid() {
     assert!(
         document["policy"]["description"]
             .as_str()
-            .is_some_and(|text| text.contains("Run a command with `bash`.")),
+            .is_some_and(|text| text.contains("Run commands sequentially in one launch-owned persistent Bash.")),
         "the policy handed to the model is the description the model was given: {document}"
     );
     assert!(

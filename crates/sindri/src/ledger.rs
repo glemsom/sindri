@@ -274,7 +274,6 @@ pub struct Facts {
     pub end: Option<String>,
     pub state: Option<State>,
     pub loaded: Loaded,
-    pub jobs: Vec<sindri_core::records::JobFact>,
 }
 
 impl Facts {
@@ -760,50 +759,11 @@ pub fn split(facts: &Facts, area: Rect) -> Share {
 
 pub(crate) fn rows(facts: &Facts, shape: Shape, band: Rect, marker: Option<&Pulse>) -> Vec<Row> {
     let area = Rect::new(0, 0, margined(band).width, band.height);
-    let job_height = u16::try_from(facts.jobs.len())
-        .unwrap_or(u16::MAX)
-        .min(area.height);
-    let area = Rect {
-        height: area.height.saturating_sub(job_height),
-        ..area
-    };
-    let mut rows = match shape {
+    match shape {
         Shape::Screen => sheet_rows(facts, area),
         Shape::Ledger => rail_rows(facts, Rail::Ledger, area, marker),
         Shape::Strip => rail_rows(facts, Rail::Strip, area, marker),
-    };
-    for (at, job) in facts.jobs.iter().take(usize::from(job_height)).enumerate() {
-        let stop = match (job.exit, job.signal) {
-            (Some(0), _) => sindri_core::run::Stop::Final,
-            _ => sindri_core::run::Stop::Error(
-                sindri_core::redact::SecretSet::default().redact("job failed"),
-            ),
-        };
-        let pulse = if job.state == "running" {
-            Pulse::live(job.elapsed_ms)
-        } else {
-            Pulse::settled(&stop, job.elapsed_ms)
-        };
-        let (mark, ink) = pulse.mark();
-        let ending = job
-            .signal
-            .map(|n| format!(" signal {n}"))
-            .or_else(|| job.exit.map(|n| format!(" exit {n}")))
-            .unwrap_or_default();
-        let text = format!(
-            "{mark} job {} {} {}{ending}",
-            job.id,
-            job.state,
-            crate::pulse::format_duration(job.elapsed_ms)
-        );
-        rows.push(Row::run(
-            area.x,
-            area.bottom().saturating_add(at as u16),
-            text,
-            ink,
-        ));
     }
-    rows
 }
 
 pub(crate) fn draw(rows: &[Row], at: Rect, spelled: bool, buffer: &mut Buffer, palette: &Palette) {

@@ -117,30 +117,6 @@ fn named(name: &str, capabilities: Capabilities) -> View {
         "thumb-middle" => thumbing(capabilities, Scroll::Back(22)),
         "thumb-tail" => thumbing(capabilities, Scroll::Tail),
         "rail" => live(capabilities, opening(), Scroll::Tail),
-        "jobs-none" | "jobs-running" | "jobs-finished" => {
-            let mut rail = facts();
-            if name != "jobs-none" {
-                rail.jobs.push(sindri_core::records::JobFact {
-                    id: "1".into(),
-                    command: "cargo test".into(),
-                    state: if name == "jobs-running" {
-                        "running"
-                    } else {
-                        "finished"
-                    }
-                    .into(),
-                    elapsed_ms: 1250,
-                    exit: (name == "jobs-finished").then_some(0),
-                    signal: None,
-                });
-            }
-            View::of(
-                capabilities,
-                Facts::default().asked().railed(rail),
-                Transcript::of(opening()),
-            )
-        }
-
         "face" => faced(true),
         "face-off" => faced(false),
         "streaming" => streaming(capabilities),
