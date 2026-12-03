@@ -2,7 +2,7 @@
 set -euo pipefail
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-work=$(mktemp -d "${TMPDIR:?}/native-toolchain-test.XXXXXX")
+work=$(mktemp -d "${TMPDIR:-/dev/shm}/native-toolchain-test.XXXXXX") || exit 1
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/bin"
 cat >"$work/bin/cargo" <<'SH'
