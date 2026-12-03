@@ -2184,3 +2184,87 @@ fn a_run_cancelled_mid_command_kills_it_and_stops_cancelled() {
         "the command the run was in was killed, so it wrote nothing after the word"
     );
 }
+
+#[test]
+fn an_explicit_background_request_promotes_without_waiting_for_the_timeout() {
+    let (_root, workspace, boundary) = ground();
+    let jobs = workspace.join("jobs");
+    let shell = Shell::new(boundary, &workspace, Catalog::default())
+        .jobs(jobs.clone())
+        .expect("jobs enabled");
+    let started = std::time::Instant::now();
+    let acted = shell
+        .execute(
+            &Call::new(
+                "background",
+                "bash",
+                r#"{"command":"sleep 30","background":true}"#,
+            ),
+            &Loaded::default(),
+        )
+        .expect("command runs");
+    assert_eq!(acted.exit, Exit::Promoted);
+    assert!(started.elapsed() < Duration::from_secs(3));
+    assert!(acted.text.contains("not finished"));
+    assert_eq!(
+        std::fs::read_to_string(jobs.join("1/cmd")).unwrap(),
+        "sleep 30"
+    );
+    assert!(!jobs.join("1/status").exists());
+}
+
+#[test]
+fn a_background_request_that_finishes_immediately_returns_its_real_result_without_a_job() {
+    let (_root, workspace, boundary) = ground();
+    let jobs = workspace.join("jobs");
+    let shell = Shell::new(boundary, &workspace, Catalog::default())
+        .jobs(jobs.clone())
+        .unwrap();
+    let acted = shell
+        .execute(
+            &Call::new(
+                "quick",
+                "bash",
+                r#"{"command":"printf answer; printf problem >&2; exit 7","background":true}"#,
+            ),
+            &Loaded::default(),
+        )
+        .unwrap();
+    assert_eq!(acted.exit, Exit::Code(7));
+    assert!(acted.text.contains("answer"));
+    assert!(acted.text.contains("problem"));
+    assert!(!jobs.exists() || std::fs::read_dir(jobs).unwrap().next().is_none());
+}
+
+#[test]
+fn background_defaults_to_false_and_rejects_non_booleans_and_unsupported_launches() {
+    let (_root, workspace, boundary) = ground();
+    let shell = Shell::new(boundary, &workspace, Catalog::default());
+    for arguments in [
+        r#"{"command":"printf ok"}"#,
+        r#"{"command":"printf ok","background":false}"#,
+    ] {
+        let acted = shell
+            .execute(&Call::new("plain", "bash", arguments), &Loaded::default())
+            .unwrap();
+        assert_eq!(acted.exit, Exit::Code(0));
+        assert_eq!(acted.text, "ok");
+    }
+    for value in ["true", "null", "1", "\"yes\""] {
+        let error = shell
+            .execute(
+                &Call::new(
+                    "bad",
+                    "bash",
+                    format!(r#"{{"command":"touch should-not-exist","background":{value}}}"#),
+                ),
+                &Loaded::default(),
+            )
+            .unwrap_err();
+        assert!(error.to_string().contains(if value == "true" {
+            "promotion refused"
+        } else {
+            "boolean"
+        }));
+    }
+}

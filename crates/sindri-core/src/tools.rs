@@ -60,7 +60,19 @@ impl ToolSet {
             } else {
                 boundary.description()
             },
-            parameters: argument("command", "The command line to run with `bash`."),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "command": {"type": "string", "description": "The command line to run with `bash`."},
+                    "background": {
+                        "type": "boolean",
+                        "default": false,
+                        "description": "Request promotion without waiting for the call timeout for a long-lived server, watcher or log follower. Leave false or omit for ordinary commands expected to finish: a plain call waits for the result and promotes only at its timeout. An immediately finished command still returns its real result and creates no job. Batch launches refuse explicit background promotion."
+                    }
+                },
+                "required": ["command"],
+                "additionalProperties": false
+            }),
         }];
         if let Some(description) = catalog.tool_description() {
             tools.push(Tool {

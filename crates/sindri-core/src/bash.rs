@@ -329,7 +329,16 @@ impl LaunchCleanup {
         command: &str,
         cancel: &Cancel,
     ) -> Result<Outcome, BashError> {
-        run_supervised(boundary, session_temp, command, cancel, None, true, None)
+        run_supervised(
+            boundary,
+            session_temp,
+            command,
+            cancel,
+            None,
+            true,
+            None,
+            false,
+        )
     }
 }
 
@@ -367,6 +376,7 @@ pub fn run_with_handoff(
         descriptor,
         false,
         None,
+        false,
     )
 }
 
@@ -378,6 +388,26 @@ pub fn run_with_jobs(
     descriptor: Option<i32>,
     jobs: &Jobs,
 ) -> Result<Outcome, BashError> {
+    run_with_background(
+        boundary,
+        session_temp,
+        command,
+        cancel,
+        descriptor,
+        jobs,
+        false,
+    )
+}
+
+pub fn run_with_background(
+    boundary: &Boundary,
+    session_temp: &Path,
+    command: &str,
+    cancel: &Cancel,
+    descriptor: Option<i32>,
+    jobs: &Jobs,
+    background: bool,
+) -> Result<Outcome, BashError> {
     run_supervised(
         boundary,
         session_temp,
@@ -386,6 +416,7 @@ pub fn run_with_jobs(
         descriptor,
         false,
         Some(jobs),
+        background,
     )
 }
 
@@ -398,6 +429,7 @@ fn run_supervised(
     descriptor: Option<i32>,
     retain_group: bool,
     jobs: Option<&Jobs>,
+    background: bool,
 ) -> Result<Outcome, BashError> {
     use std::os::fd::AsRawFd;
     let inherited = descriptor
@@ -530,7 +562,12 @@ fn run_supervised(
     let stderr = Stream::drain(child.stderr.take());
 
     let started = Instant::now();
-    let deadline = started + Duration::from_secs(boundary.timeout_seconds());
+    let wait = if background {
+        Duration::from_millis(100)
+    } else {
+        Duration::from_secs(boundary.timeout_seconds())
+    };
+    let deadline = started + wait;
     let mut nap = Duration::from_millis(1);
     let mut timed_out = false;
     let mut cancelled = false;

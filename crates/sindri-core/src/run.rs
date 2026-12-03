@@ -861,6 +861,18 @@ impl Shell {
             ))
         })?;
 
+        let arguments: Value = serde_json::from_str(arguments)
+            .map_err(|error| SecretSet::default().redact(error.to_string()))?;
+        let background = match arguments.get("background") {
+            None => false,
+            Some(Value::Bool(value)) => *value,
+            Some(_) => return Err(SecretSet::default().redact("`background` must be a boolean")),
+        };
+        if background && self.jobs.is_none() {
+            return Err(SecretSet::default().redact(
+                "explicit background promotion refused: this launch does not support promotion",
+            ));
+        }
         let command = if let Some(launch) = &self.handoff {
             launch.command(&self.temp, &command)
         } else {
@@ -868,7 +880,7 @@ impl Shell {
         };
         let started = Instant::now();
         let execute = |jobs: Option<&bash::Jobs>| match jobs {
-            Some(jobs) => bash::run_with_jobs(
+            Some(jobs) => bash::run_with_background(
                 &self.boundary,
                 &self.temp,
                 &command,
@@ -877,6 +889,7 @@ impl Shell {
                     .as_ref()
                     .map(crate::handoff::ChildLaunch::descriptor),
                 jobs,
+                background,
             ),
             None => bash::run_with_handoff(
                 &self.boundary,
