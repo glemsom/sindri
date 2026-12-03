@@ -224,7 +224,7 @@ fn the_environment_names_shell_staging_temp_and_the_actual_working_directory() {
 - For multi-stage commands, use `set -o pipefail` and label each stage.\n\
 - Put temporary artifacts in `$TMPDIR`; never hard-code `/tmp`.\n\
 - The initial working directory is `{}`; directory and shell state persist across calls, prompts and conversation resets.\n\
-- Bash calls execute sequentially in declared order. Use `&`, `$!`, `jobs`, `kill` and `wait` for background work; redirect background logs to files.\n\
+- Bash calls execute sequentially in declared order. Use `&`, `$!`, `jobs`, `kill` and `wait` for background work, naming the job or pid: a bare `wait` blocks on jobs from earlier calls. Redirect background logs to files.\n\
 - This is a scripting shell, not an interactive terminal; do not rely on `fg`/`bg` or terminal applications. Shell death is explicit with no silent restart.\n\
 - Helper availability is a launch-time snapshot, not an exhaustive inventory; later command results take precedence. Check unlisted commands and required versions before relying on them.\n\
 - Prefer Python’s standard library for ordinary file work; check third-party dependencies in the task’s intended interpreter or project environment.",

@@ -16,12 +16,14 @@ failed commands do not roll mutations back. Final answers, later prompts, `/new`
 and compaction do not reset the shell. Child launches own independent shells.
 
 Start background work with `&`, retain `$!`, and use `jobs`, `kill` and `wait` in
-later calls. Redirect logs to files explicitly. Foreground completion does not
-wait for background output descriptors to close. Once asynchronous work has
-started, shared output is conservatively labelled unassigned asynchronous shell
-output, not attributed to a later command. There are no harness job IDs,
-collection notices, live job journals or jobs rail. Historical session records
-remain historical evidence, not work a new launch adopts.
+later calls, naming the pid or job you mean: a bare `wait` blocks on every job,
+services started in earlier calls included. Redirect logs to files explicitly.
+Foreground completion does not wait for background output descriptors to close.
+Once asynchronous work has started, shared output is conservatively labelled
+unassigned asynchronous shell output, not attributed to a later command. There
+are no harness job IDs, collection notices, live job journals or jobs rail.
+Historical session records remain historical evidence, not work a new launch
+adopts.
 
 A run stop is not launch shutdown. Normal terminal exit, batch exit, explicit
 launch close and failure teardown stop the shell and reap its descendants before
@@ -37,11 +39,14 @@ interruption preserves the shell and earlier background groups. Timeout reports
 `timed_out`; it never hands work off or promotes it. Run cancellation retains its
 cancelled stop and is not itself a request to close a healthy launch.
 
-Recovery is not guaranteed for busy shell builtins, disabled job control, partial
-command delivery or foreground work sharing a protected group. Unsafe recovery,
-`exit`, `exec`, killed Bash or lost command readiness explicitly reports shell
-loss and triggers cleanup. Later calls report unavailable shell; there is no
-silent restart. This is not a PTY or interactive `fg`/`bg` contract.
+Foreground work that is the shell's own builtin has no descendant group to
+interrupt, so supervision escalates: once nothing outside the protected groups is
+running, it releases those groups instead, because a job the builtin waits on costs
+less than the shell. A builtin holding no descendant at all cannot be recovered, nor
+can disabled job control or partial command delivery. Unsafe recovery, `exit`,
+`exec`, killed Bash or lost command readiness explicitly reports shell loss and
+triggers cleanup. Later calls report unavailable shell; there is no silent restart.
+This is not a PTY or interactive `fg`/`bg` contract.
 
 ## Accounting and confinement
 

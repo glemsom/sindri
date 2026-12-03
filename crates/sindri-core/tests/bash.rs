@@ -243,6 +243,39 @@ fn a_command_past_the_timeout_is_killed_and_says_timed_out() {
 }
 
 #[test]
+fn a_timeout_while_bash_waits_on_an_earlier_job_keeps_the_shell() {
+    let ground = Ground::new();
+    let boundary = boundary(&ground, Enforcement::Unsafe, 1);
+    let temp = ground.temp();
+    let cancel = Cancel::new();
+    let mut shell = bash::Persistent::default();
+
+    let started = shell
+        .run(&boundary, &temp, "mark=kept; sleep 30 &", &cancel, None)
+        .expect("the first command runs");
+    assert_eq!(
+        started.code,
+        Some(0),
+        "the background job started: {started:?}"
+    );
+
+    // A bare `wait` blocks the shell in a builtin until every job ends, this one included, so no
+    // descendant of the call is left to interrupt when its timeout expires.
+    let blocked = shell
+        .run(&boundary, &temp, "wait", &cancel, None)
+        .expect("the second command runs");
+    assert!(blocked.timed_out, "the result says timed_out: {blocked:?}");
+
+    let after = shell
+        .run(&boundary, &temp, "echo \"$mark alive\"", &cancel, None)
+        .expect("the third command runs");
+    assert!(
+        after.stdout.contains("kept alive"),
+        "the shell and its state survived the timeout: {after:?}"
+    );
+}
+
+#[test]
 fn an_unsafe_run_inherits_the_environment_and_starts_in_the_workspace() {
     let ground = Ground::new();
     let boundary = boundary(&ground, Enforcement::Unsafe, 120);

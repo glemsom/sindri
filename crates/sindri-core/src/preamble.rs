@@ -66,7 +66,7 @@ fn environment(workspace: &Path, helpers: Option<&Helpers>) -> String {
 - For multi-stage commands, use `set -o pipefail` and label each stage.
 - Put temporary artifacts in `$TMPDIR`; never hard-code `/tmp`.
 - The initial working directory is `{}`; directory and shell state persist across calls, prompts and conversation resets.
-- Bash calls execute sequentially in declared order. Use `&`, `$!`, `jobs`, `kill` and `wait` for background work; redirect background logs to files.
+- Bash calls execute sequentially in declared order. Use `&`, `$!`, `jobs`, `kill` and `wait` for background work, naming the job or pid: a bare `wait` blocks on jobs from earlier calls. Redirect background logs to files.
 - This is a scripting shell, not an interactive terminal; do not rely on `fg`/`bg` or terminal applications. Shell death is explicit with no silent restart.",
         workspace.display()
     );

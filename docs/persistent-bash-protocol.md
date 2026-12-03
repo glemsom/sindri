@@ -112,12 +112,15 @@ send INT to new descendant groups, escalate to KILL after 250 ms, and allow
 at most one second for Bash to report completion. Neither outcome promotes work.
 No signal handler or cancellation trap is installed in the user's shell.
 
-If readiness cannot be recovered (for example a busy shell builtin, disabled
-job control, a partial command delivery, or foreground work sharing a protected
-process group), the call explicitly reports shell loss and launch-owned cleanup
-terminates the session. A later call never silently starts a replacement.
-Recovery preserves safely attributable earlier background work, not arbitrary
-detached work or terminal semantics. When earlier work exists, a newly adopted
+A busy builtin blocked inside the shell itself has no descendant group to
+interrupt, so the escalation releases the protected groups the builtin is waiting
+on rather than losing the shell; the timeout still reports `timed_out`. Readiness
+that cannot be recovered (a builtin holding no descendant, disabled job control, a
+partial command delivery, or foreground work sharing a protected process group)
+explicitly reports shell loss, and launch-owned cleanup terminates the session.
+A later call never silently starts a replacement. Recovery preserves safely
+attributable earlier background work, not arbitrary detached work or terminal
+semantics. When earlier work exists, a newly adopted
 worker outside Bash's current descendants cannot reliably be attributed to the
 foreground call or to an earlier service. Interruption then reports shell loss
 and cleans up all launch-owned work, including earlier services. This deliberately

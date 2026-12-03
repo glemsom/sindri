@@ -455,20 +455,28 @@ impl Persistent {
                     self.lost = true;
                     break None;
                 }
-                if interrupt_foreground(
-                    session.child.id(),
-                    session.shell_pid,
-                    &earlier,
-                    if elapsed < Duration::from_millis(250) {
-                        libc::SIGINT
-                    } else {
-                        libc::SIGKILL
-                    },
-                )
-                .is_err()
+                let signal = if elapsed < Duration::from_millis(250) {
+                    libc::SIGINT
+                } else {
+                    libc::SIGKILL
+                };
+                match interrupt_foreground(session.child.id(), session.shell_pid, &earlier, signal)
                 {
-                    self.lost = true;
-                    break None;
+                    Err(()) => {
+                        self.lost = true;
+                        break None;
+                    }
+                    // No unprotected descendant is running, so Bash itself is blocked in a builtin
+                    // such as `wait` on jobs it was told to protect. Releasing those jobs keeps the
+                    // shell; the alternative is losing the launch's shell and every job with it.
+                    Ok(false) if signal == libc::SIGKILL => {
+                        for pid in descendants(session.shell_pid) {
+                            unsafe {
+                                libc::kill(pid as i32, libc::SIGKILL);
+                            }
+                        }
+                    }
+                    Ok(_) => {}
                 }
             }
             thread::sleep(Duration::from_millis(1));
