@@ -39,8 +39,15 @@ impl Asking {
     fn ask(&self, request: &Request) -> Ask {
         self.ask
             .clone()
-            .earlier(request.earlier().iter().cloned())
-            .turns(request.history().iter().cloned())
+            .jobs(self.client.secrets().redact(request.jobs()).to_string())
+            .earlier(request.earlier().iter().map(replay))
+            .turns(request.history().iter().enumerate().map(|(index, turn)| {
+                if index + 1 == request.history().len() {
+                    turn.clone()
+                } else {
+                    replay(turn)
+                }
+            }))
             .tools(self.tools.tools())
             .prompt(request.prompt())
     }
@@ -62,7 +69,7 @@ impl Responder for Asking {
         self.ask.transition(earlier).1
     }
     fn respond(&self, request: &Request, deltas: &mut dyn Deltas) -> Result<Reply, Failure> {
-        let mut earlier = request.earlier().to_vec();
+        let mut earlier: Vec<_> = request.earlier().iter().map(replay).collect();
         let mut cache = self
             .compacted
             .lock()
@@ -116,4 +123,19 @@ impl From<Answer> for Reply {
             usage: answer.usage,
         }
     }
+}
+
+pub(crate) fn replay(turn: &crate::turn::Turn) -> crate::turn::Turn {
+    let mut turn = turn.clone();
+    for result in &mut turn.results {
+        if let Some((original, _)) = result.text.split_once("\n\njobs:\n") {
+            result.text = original.to_owned();
+        }
+        if result.exit == crate::turn::Exit::Promoted
+            && let Some((original, _)) = result.text.split_once("\noutput preview:\n")
+        {
+            result.text = original.to_owned();
+        }
+    }
+    turn
 }

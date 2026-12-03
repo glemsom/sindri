@@ -291,9 +291,13 @@ pub struct Request {
     earlier: Vec<Turn>,
     history: Vec<Turn>,
     tools: Vec<String>,
+    jobs: String,
 }
 
 impl Request {
+    pub fn jobs(&self) -> &str {
+        &self.jobs
+    }
     pub fn turn(&self) -> u32 {
         self.turn
     }
@@ -330,6 +334,9 @@ pub trait Responder {
 
 pub trait Executor {
     fn execute(&self, call: &Call, loaded: &Loaded) -> Result<Acted, Redacted>;
+    fn jobs_table(&self) -> String {
+        String::new()
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -775,6 +782,7 @@ impl<R: Responder, A: Executor> Run<R, A> {
             earlier: self.earlier.clone(),
             history: self.history.clone(),
             tools: self.tools.clone(),
+            jobs: self.executor.jobs_table(),
         }
     }
 
@@ -799,6 +807,7 @@ pub struct Shell {
     opener: Option<Arc<dyn Opener>>,
     handoff: Option<crate::handoff::ChildLaunch>,
     jobs: Option<Arc<bash::Jobs>>,
+    secrets: SecretSet,
 }
 
 impl Shell {
@@ -812,7 +821,13 @@ impl Shell {
             opener: None,
             handoff: None,
             jobs: None,
+            secrets: SecretSet::default(),
         }
+    }
+
+    pub fn secrets(mut self, secrets: SecretSet) -> Self {
+        self.secrets = secrets;
+        self
     }
 
     pub fn jobs(mut self, root: PathBuf) -> std::io::Result<Self> {
@@ -999,8 +1014,14 @@ impl Arm {
 }
 
 impl Executor for Shell {
+    fn jobs_table(&self) -> String {
+        self.jobs
+            .as_ref()
+            .map(|jobs| jobs.table(false))
+            .unwrap_or_default()
+    }
     fn execute(&self, call: &Call, loaded: &Loaded) -> Result<Acted, Redacted> {
-        match Arm::of(&call.name) {
+        let mut acted = match Arm::of(&call.name) {
             Some(Arm::Bash) => self.bash(&call.arguments),
             Some(Arm::Skill) => self.skill(&call.arguments, loaded),
             Some(Arm::OpenInBrowser) => self.open(&call.arguments),
@@ -1015,7 +1036,16 @@ impl Executor for Shell {
                     listed(&named)
                 )))
             }
+        }?;
+        if let Some(jobs) = &self.jobs {
+            let table = jobs.table(true);
+            if !table.is_empty() {
+                acted.text.push_str("\n\n");
+                acted.text.push_str(&table);
+            }
         }
+        acted.text = self.secrets.redact(acted.text).to_string();
+        Ok(acted)
     }
 }
 
@@ -1058,9 +1088,13 @@ fn command_of(arguments: &str) -> Option<String> {
 fn rendered(outcome: &Outcome) -> String {
     if let Some(job) = &outcome.promoted {
         return format!(
-            "promoted; not finished; log: {}; {} bytes written",
+            "promoted; not finished; log: {}; {} bytes written\noutput preview:\n{}",
             job.path.display(),
-            job.bytes
+            job.bytes,
+            String::from_utf8_lossy(&std::fs::read(job.path.join("tail")).unwrap_or_default())
+                .chars()
+                .take(256)
+                .collect::<String>()
         );
     }
     let mut text = outcome.stdout.clone();

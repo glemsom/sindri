@@ -15,10 +15,21 @@ pub const JOURNAL_STREAM_CAP: usize = 4 * 1024 * 1024;
 struct Sink {
     bytes: Vec<u8>,
     journal: Option<(std::fs::File, usize)>,
+    tail: Option<std::path::PathBuf>,
+    recent: Vec<u8>,
 }
 
 impl Sink {
     fn append(&mut self, bytes: &[u8]) {
+        if let Some(path) = &self.tail {
+            self.recent.extend_from_slice(bytes);
+            let excess = self.recent.len().saturating_sub(1024);
+            self.recent.drain(..excess);
+            let temporary = path.with_extension("tmp");
+            if std::fs::write(&temporary, &self.recent).is_ok() {
+                let _ = std::fs::rename(temporary, path);
+            }
+        }
         if let Some((file, written)) = &mut self.journal {
             let count = bytes.len().min(JOURNAL_STREAM_CAP.saturating_sub(*written));
             if file.write_all(&bytes[..count]).is_ok() {
@@ -81,6 +92,12 @@ impl Stream {
         let mut file = std::fs::File::create(path)?;
         let count = sink.bytes.len().min(JOURNAL_STREAM_CAP);
         file.write_all(&sink.bytes[..count])?;
+        if path.file_name().is_some_and(|name| name == "out") {
+            let tail = path.with_file_name("tail");
+            sink.recent = sink.bytes[sink.bytes.len().saturating_sub(1024)..].to_vec();
+            std::fs::write(&tail, &sink.recent)?;
+            sink.tail = Some(tail);
+        }
         sink.bytes.clear();
         sink.journal = Some((file, count));
         Ok(count as u64)

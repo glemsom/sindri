@@ -58,7 +58,7 @@ fn a_long_call_is_promoted_without_replaying_its_streams_and_dies_with_its_launc
     );
     assert!(result.text.contains("20 bytes"));
     assert_eq!(result.bytes, 20);
-    assert!(!result.text.contains("secret"));
+    assert!(result.text.contains("secret-out"));
     let job = root.join("jobs/1");
     assert_eq!(std::fs::read_to_string(job.join("cmd")).unwrap(), command);
     assert_eq!(std::fs::read(job.join("out")).unwrap(), b"secret-out");
@@ -501,7 +501,11 @@ fn a_launch_refuses_a_ninth_running_job_and_reuses_an_ended_slot() {
     assert_eq!(refused.exit, Exit::Code(1));
     assert!(refused.text.contains("8 running jobs"), "{}", refused.text);
     assert!(!root.path().join("jobs/9").exists());
-    assert_eq!(execute("printf continuing").text, "continuing");
+    assert!(
+        execute("printf continuing")
+            .text
+            .starts_with("continuing\n\njobs:")
+    );
     let pid = std::fs::read_to_string(root.path().join("jobs/1/pid")).unwrap();
     assert_eq!(execute(&format!("kill -TERM {pid}")).exit, Exit::Code(0));
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -529,5 +533,76 @@ fn the_terminal_boundary_names_its_running_job_ceiling() {
             .unwrap()
             .description()
             .contains("8 running jobs")
+    );
+}
+
+#[test]
+fn later_tool_results_report_an_ending_once_then_show_collected() {
+    let root = tempfile::tempdir().unwrap();
+    let boundary =
+        Boundary::from_config(&Config::default(), root.path(), Enforcement::Unsafe).unwrap();
+    let shell = Shell::new(boundary, root.path(), Catalog::default())
+        .jobs(root.path().join("jobs"))
+        .unwrap();
+    let run = |command: &str, background: bool| {
+        shell
+            .execute(
+                &Call::new(
+                    "1",
+                    "bash",
+                    serde_json::json!({"command": command, "background": background}).to_string(),
+                ),
+                &Loaded::default(),
+            )
+            .unwrap()
+    };
+    let promoted = run("printf 'first line\nlast line\n'; sleep 1; exit 7", true);
+    assert!(promoted.text.contains("first line"), "{}", promoted.text);
+    assert!(promoted.text.contains("jobs:"), "{}", promoted.text);
+    let status = root.path().join("jobs/1/status");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !status.exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(status.exists());
+    let ended = run("true", false);
+    assert!(ended.text.contains("completed"), "{}", ended.text);
+    assert!(ended.text.contains("exit=7"), "{}", ended.text);
+    assert!(ended.text.contains("last line"), "{}", ended.text);
+    let collected = run("true", false);
+    assert!(collected.text.contains("collected"), "{}", collected.text);
+    assert!(!collected.text.contains("completed"));
+    assert!(!collected.text.contains("last line"));
+}
+
+#[test]
+fn promoted_previews_and_later_headers_use_the_launch_secret_redaction() {
+    let root = tempfile::tempdir().unwrap();
+    let boundary =
+        Boundary::from_config(&Config::default(), root.path(), Enforcement::Unsafe).unwrap();
+    let shell = Shell::new(boundary, root.path(), Catalog::default())
+        .secrets(sindri_core::redact::SecretSet::of(["private-job-secret"]))
+        .jobs(root.path().join("jobs"))
+        .unwrap();
+    for (command, background) in [
+        ("printf private-job-secret; sleep 30", true),
+        ("true", false),
+    ] {
+        let result = shell
+            .execute(
+                &Call::new(
+                    "1",
+                    "bash",
+                    serde_json::json!({"command":command,"background":background}).to_string(),
+                ),
+                &Loaded::default(),
+            )
+            .unwrap();
+        assert!(!result.text.contains("private-job-secret"));
+        assert!(result.text.contains("redacted"), "{}", result.text);
+    }
+    assert_eq!(
+        std::fs::read_to_string(root.path().join("jobs/1/out")).unwrap(),
+        "private-job-secret"
     );
 }

@@ -75,6 +75,7 @@ pub struct Jobs {
     root: PathBuf,
     children: std::sync::Mutex<Vec<Job>>,
     next_id: std::sync::atomic::AtomicU64,
+    notices: std::sync::Mutex<Vec<(PathBuf, Instant, bool)>>,
 }
 
 #[derive(Debug)]
@@ -95,9 +96,66 @@ impl Jobs {
     pub fn new(root: PathBuf) -> Self {
         Self {
             root,
+            notices: std::sync::Mutex::new(Vec::new()),
             children: std::sync::Mutex::new(Vec::new()),
             next_id: std::sync::atomic::AtomicU64::new(1),
         }
+    }
+
+    pub fn table(&self, collect: bool) -> String {
+        let mut notices = self.notices.lock().expect("job notices lock");
+        if notices.is_empty() {
+            return String::new();
+        }
+        let mut table =
+            String::from("jobs:\nid state elapsed_ms exit bytes output (tail in journal)\n");
+        notices.sort_by_key(|(_, _, collected)| *collected);
+        for (path, started, collected) in notices.iter_mut().take(MAX_RUNNING_JOBS) {
+            let status = std::fs::read(path.join("status"))
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok());
+            let elapsed = status
+                .as_ref()
+                .and_then(|s| s["elapsed_ms"].as_u64())
+                .unwrap_or_else(|| started.elapsed().as_millis() as u64);
+            let exit = status
+                .as_ref()
+                .map(|s| s["exit"].to_string())
+                .unwrap_or_else(|| "-".into());
+            let state = if *collected {
+                "collected"
+            } else if status.is_some() {
+                "completed"
+            } else {
+                "running"
+            };
+            let bytes: u64 = ["out", "err"]
+                .iter()
+                .filter_map(|name| std::fs::metadata(path.join(name)).ok())
+                .map(|m| m.len())
+                .sum();
+            let tail = if *collected {
+                String::new()
+            } else {
+                let tail = std::fs::read(path.join("tail")).unwrap_or_default();
+                String::from_utf8_lossy(&tail)
+                    .lines()
+                    .last()
+                    .unwrap_or("")
+                    .chars()
+                    .take(80)
+                    .map(|c| if c.is_control() { ' ' } else { c })
+                    .collect()
+            };
+            table.push_str(&format!(
+                "{} {state} {elapsed} exit={exit} {bytes} {tail}\n",
+                path.file_name().unwrap().to_string_lossy()
+            ));
+            if collect && status.is_some() {
+                *collected = true;
+            }
+        }
+        table
     }
 
     pub fn stop(&self) {
@@ -195,6 +253,13 @@ impl Jobs {
                 std::fs::rename(temporary, path.join("status"))
             });
             children.push(Job { stopping, writer });
+        }
+        if recorded.is_ok() {
+            self.notices.lock().expect("job notices lock").push((
+                self.root.join(id.to_string()),
+                started,
+                false,
+            ));
         }
         recorded.map(Some)
     }
