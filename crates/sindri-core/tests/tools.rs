@@ -347,3 +347,36 @@ fn a_model_only_skill_still_registers_the_skill_tool() {
         "the only door this skill is behind is the model's, so the schema names it"
     );
 }
+
+#[test]
+fn the_existing_command_tool_offers_optional_background_with_model_guidance() {
+    let tree = Tree::new();
+    for front_end in [FrontEnd::Terminal, FrontEnd::Batch] {
+        let tools = ToolSet::new(&boundary(&tree.workspace()), &tree.catalog(), front_end);
+        let bash = tools.get(BASH).unwrap();
+        assert_eq!(
+            bash.parameters()["properties"]["background"]["type"],
+            "boolean"
+        );
+        assert_eq!(
+            bash.parameters()["properties"]["background"]["default"],
+            false
+        );
+        assert_eq!(
+            bash.parameters()["required"],
+            serde_json::json!(["command"])
+        );
+        let guidance = bash.parameters()["properties"]["background"]["description"]
+            .as_str()
+            .unwrap();
+        for word in ["server", "watcher", "log follower", "false", "finish"] {
+            assert!(guidance.contains(word), "{guidance}");
+        }
+        assert!(
+            tools
+                .tools()
+                .iter()
+                .all(|tool| [BASH, SKILL, OPEN_IN_BROWSER].contains(&tool.name()))
+        );
+    }
+}
