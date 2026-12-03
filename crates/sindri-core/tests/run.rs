@@ -2495,7 +2495,6 @@ fn persistent_bash_preserves_multiline_commands_options_traps_and_redirects() {
         "second"
     );
     assert_eq!(call("false").exit, Exit::Code(1));
-    assert_eq!(call("if then").exit, Exit::Code(2));
     assert_eq!(
         call("printf '%s' '0 sentinel ready'").text,
         "0 sentinel ready"
@@ -2680,7 +2679,7 @@ fn large_commands_are_delivered_completely_without_losing_state() {
 }
 
 #[test]
-fn err_traps_expose_the_single_eval_boundary() {
+fn err_traps_run_once_for_each_failed_command() {
     let (_root, workspace, boundary) = ground();
     let shell = Shell::new(boundary, &workspace, Catalog::default());
     let call = |line: &str| {
@@ -2699,7 +2698,7 @@ fn err_traps_expose_the_single_eval_boundary() {
     assert_eq!(call("false").exit, Exit::Code(1));
     assert_eq!(
         std::fs::read_to_string(workspace.join("errors")).unwrap(),
-        "errorerror"
+        "error"
     );
     assert_eq!(call("return 7").exit, Exit::Code(2));
 }
@@ -2761,5 +2760,134 @@ fn separate_launch_shells_start_in_the_workspace_without_shared_state() {
             .unwrap()
             .text,
         "private"
+    );
+}
+
+#[test]
+fn syntax_errors_report_native_bash_exit_and_never_restart() {
+    let (_root, workspace, boundary) = ground();
+    let shell = Shell::new(boundary, &workspace, Catalog::default());
+    let result = shell
+        .execute(&command("if then"), &Loaded::default())
+        .unwrap();
+    assert_eq!(result.exit, Exit::Code(2));
+    assert!(result.text.contains("syntax error"));
+    assert!(result.text.contains("lost command readiness"));
+    assert!(
+        shell
+            .execute(&command("true"), &Loaded::default())
+            .unwrap()
+            .text
+            .contains("unavailable")
+    );
+}
+
+#[test]
+fn conversation_reset_preserves_launch_shell_state() {
+    let (_root, workspace, boundary) = ground();
+    let shell = Shell::new(boundary, &workspace, Catalog::default());
+    let mut run = Run::new(
+        "setup",
+        Scripted::answering([
+            Reply::asking(
+                "setup",
+                [command("value=retained; saved=$$; mkdir nested; cd nested")],
+            ),
+            Reply::answer("done"),
+        ]),
+        shell.clone(),
+    );
+    run.drive(&mut Transcript::default(), &mut ());
+    let loaded = Loaded::default();
+    loaded.load("old-skill");
+    let mut conversation = sindri_core::conversation::Conversation::new();
+    for turn in run.history() {
+        conversation.join(turn.clone());
+    }
+    conversation.reset(&loaded);
+    assert!(conversation.turns().is_empty());
+    assert!(loaded.names().is_empty());
+    let mut next = Run::new(
+        "check",
+        Scripted::answering([
+            Reply::asking(
+                "check",
+                [command("test $$ = $saved; printf '%s:' $value; pwd")],
+            ),
+            Reply::answer("done"),
+        ]),
+        shell,
+    )
+    .earlier(conversation.turns().iter().cloned());
+    next.drive(&mut Transcript::default(), &mut ());
+    let result = &next.history()[0].results[0];
+    assert_eq!(result.exit, Exit::Code(0));
+    assert_eq!(
+        result.text,
+        format!("retained:{}\n", workspace.join("nested").display())
+    );
+}
+
+#[test]
+fn observed_compaction_preserves_the_shell_between_turns() {
+    struct Compacting(Scripted);
+    impl Responder for Compacting {
+        fn compacted(&self) -> bool {
+            true
+        }
+        fn respond(&self, request: &Request, deltas: &mut dyn Deltas) -> Result<Reply, Failure> {
+            self.0.respond(request, deltas)
+        }
+    }
+    let (_root, workspace, boundary) = ground();
+    let shell = Shell::new(boundary, &workspace, Catalog::default());
+    let mut run = Run::new(
+        "work",
+        Compacting(Scripted::answering([
+            Reply::asking("setup", [command("value=retained; saved=$$")]),
+            Reply::asking("check", [command("test $$ = $saved; printf %s $value")]),
+            Reply::answer("done"),
+        ])),
+        shell,
+    );
+    let mut witness = Watching::default();
+    run.drive(&mut Transcript::default(), &mut witness);
+    assert_eq!(run.history()[1].results[0].text, "retained");
+    assert_eq!(run.history()[1].results[0].exit, Exit::Code(0));
+}
+
+#[test]
+fn top_level_loop_control_does_not_target_a_hidden_delivery_loop() {
+    let (_root, workspace, boundary) = ground();
+    let shell = Shell::new(boundary, &workspace, Catalog::default());
+    let result = shell
+        .execute(&command("break; printf still-running"), &Loaded::default())
+        .unwrap();
+    assert!(result.text.contains("still-running"));
+    assert!(result.text.contains("only meaningful"));
+    assert_eq!(
+        shell
+            .execute(&command("printf ready"), &Loaded::default())
+            .unwrap()
+            .text,
+        "ready"
+    );
+}
+
+#[test]
+fn explicit_exit_preserves_its_status_and_never_restarts() {
+    let (_root, workspace, boundary) = ground();
+    let shell = Shell::new(boundary, &workspace, Catalog::default());
+    let result = shell
+        .execute(&command("exit 7"), &Loaded::default())
+        .unwrap();
+    assert_eq!(result.exit, Exit::Code(7));
+    assert!(result.text.contains("lost command readiness"));
+    assert!(
+        shell
+            .execute(&command("true"), &Loaded::default())
+            .unwrap()
+            .text
+            .contains("unavailable")
     );
 }

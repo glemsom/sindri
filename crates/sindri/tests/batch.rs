@@ -2088,3 +2088,24 @@ fn ordinary_batch_json_keeps_its_exact_byte_contract() {
     );
     assert_eq!(stdout, expected);
 }
+
+#[test]
+fn batch_calls_share_one_shell_and_shutdown_reaps_its_background_child() {
+    let ground = Ground::new();
+    let wire = Wire::answering(vec![
+        bash_reply("value=retained; saved=$$; sleep 30 >/dev/null 2>&1 & echo $! > child.pid"),
+        bash_reply("test $$ = $saved && test $value = retained && printf shell-retained"),
+        Reply::stream(ANTHROPIC),
+    ]);
+    let output = ground.asking(&wire, "keep state").output().unwrap();
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let requests = wire.requests();
+    assert_eq!(requests.len(), 3);
+    assert!(requests[2].contains("shell-retained"));
+    let pid: u32 = std::fs::read_to_string(ground.workspace.join("child.pid"))
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    assert!(!std::path::Path::new(&format!("/proc/{pid}")).exists());
+}

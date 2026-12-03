@@ -13,6 +13,8 @@ pub struct Persistent {
 struct Session {
     child: Child,
     control: UnixStream,
+    commands: std::fs::File,
+    _delivery: tempfile::TempDir,
     shell_pid: u32,
     identity: Vec<u8>,
     control_identity: std::path::PathBuf,
@@ -77,18 +79,40 @@ impl Persistent {
             control
                 .set_nonblocking(true)
                 .map_err(|e| error(&e.to_string()))?;
-            let bootstrap = "exec 3<&0; exec 0</dev/null; builtin printf 'ready\\n' >&3; while IFS= builtin read -r -d '' __sindri_command <&3; do builtin eval -- \"$__sindri_command\"; builtin printf '%s\\n' \"$?\" >&3; done";
+            let delivery = tempfile::Builder::new()
+                .prefix("bash-")
+                .tempdir_in(temp)
+                .map_err(|e| error(&e.to_string()))?;
+            let path = delivery.path().join("commands");
+            let name = std::ffi::CString::new(path.as_os_str().as_encoded_bytes()).unwrap();
+            if unsafe { libc::mkfifo(name.as_ptr(), 0o600) } != 0 {
+                return Err(error(&std::io::Error::last_os_error().to_string()));
+            }
+            use std::os::unix::fs::OpenOptionsExt;
+            let mut commands = std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .custom_flags(libc::O_NONBLOCK)
+                .open(&path)
+                .map_err(|e| error(&e.to_string()))?;
+            let quoted = path.display().to_string().replace('\'', "'\\''");
+            let bootstrap = format!(
+                "exec 3<&0; exec 0</dev/null; exec /bin/bash --noprofile --norc '{quoted}'"
+            );
             let mut child = spawn_shell(
                 boundary,
                 temp,
-                bootstrap,
+                &bootstrap,
                 descriptor,
                 false,
                 Some(remote.as_raw_fd()),
             )?;
+            commands
+                .write_all(b"builtin printf 'ready\\n' >&3\n")
+                .map_err(|e| error(&e.to_string()))?;
             let mut ready = Vec::new();
             let deadline = Instant::now() + Duration::from_secs(5);
-            while !ready.ends_with(b"\n") {
+            while ready.len() < 6 && !ready.ends_with(b"\n") {
                 let mut byte = [0];
                 match (&control).read(&mut byte) {
                     Ok(1) => ready.push(byte[0]),
@@ -106,6 +130,12 @@ impl Persistent {
                     }
                 }
             }
+            if ready != b"ready\n" {
+                stop(&mut child);
+                let _ = child.wait();
+                self.lost = true;
+                return Err(error("invalid persistent shell readiness"));
+            }
             let shell_pid = match find_bash(child.id()) {
                 Some(pid) => pid,
                 None => {
@@ -120,6 +150,8 @@ impl Persistent {
             let control_identity = std::fs::read_link(format!("/proc/{shell_pid}/fd/3"))
                 .map_err(|e| error(&e.to_string()))?;
             self.state = Some(Session {
+                commands,
+                _delivery: delivery,
                 identity,
                 control_identity,
                 shell_pid,
@@ -130,7 +162,7 @@ impl Persistent {
             });
         }
         let session = self.state.as_mut().unwrap();
-        let record = format!("{command}\0");
+        let record = format!("{command}\nbuiltin printf '%s\\n' \"$?\" >&3\n");
         let mut pending = record.as_bytes();
         let started = Instant::now();
         let mut status = Vec::new();
@@ -142,7 +174,7 @@ impl Persistent {
             drain(&mut session.stdout, &mut stdout);
             drain(&mut session.stderr, &mut stderr);
             if !pending.is_empty() {
-                match session.control.write(pending) {
+                match session.commands.write(pending) {
                     Ok(0) => {
                         self.lost = true;
                         break None;
@@ -159,7 +191,11 @@ impl Persistent {
             let mut byte = [0];
             match session.control.read(&mut byte) {
                 Ok(1) if byte[0] == b'\n' => break String::from_utf8_lossy(&status).parse().ok(),
-                Ok(1) => status.push(byte[0]),
+                Ok(1) if status.len() < 3 && byte[0].is_ascii_digit() => status.push(byte[0]),
+                Ok(1) => {
+                    self.lost = true;
+                    break None;
+                }
                 Ok(0) => {
                     self.lost = true;
                     break session
