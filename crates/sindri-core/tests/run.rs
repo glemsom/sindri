@@ -2717,3 +2717,49 @@ fn nul_commands_are_rejected_without_executing_a_prefix() {
     assert!(result.is_err() || result.unwrap().exit == Exit::Code(1));
     assert!(!workspace.join("started").exists());
 }
+
+#[test]
+fn closing_shell_control_reports_loss_without_waiting_for_foreground_work() {
+    let (_root, workspace, boundary) = ground();
+    let shell = Shell::new(boundary, &workspace, Catalog::default());
+    let started = std::time::Instant::now();
+    let result = shell
+        .execute(&command("exec 3>&-; sleep 3"), &Loaded::default())
+        .unwrap();
+    assert!(started.elapsed() < Duration::from_secs(1));
+    assert!(result.text.contains("lost command readiness"));
+    assert!(
+        shell
+            .execute(&command("printf restarted"), &Loaded::default())
+            .unwrap()
+            .text
+            .contains("unavailable")
+    );
+}
+
+#[test]
+fn separate_launch_shells_start_in_the_workspace_without_shared_state() {
+    let (_root, workspace, boundary) = ground();
+    let first = Shell::new(boundary.clone(), &workspace, Catalog::default());
+    first
+        .execute(
+            &command("export FORGED_STATE=private; mkdir nested; cd nested"),
+            &Loaded::default(),
+        )
+        .unwrap();
+    let second = Shell::new(boundary, &workspace, Catalog::default());
+    let result = second
+        .execute(
+            &command("printf '%s:' ${FORGED_STATE-unset}; pwd"),
+            &Loaded::default(),
+        )
+        .unwrap();
+    assert_eq!(result.text.trim(), format!("unset:{}", workspace.display()));
+    assert_eq!(
+        first
+            .execute(&command("printf %s $FORGED_STATE"), &Loaded::default())
+            .unwrap()
+            .text,
+        "private"
+    );
+}

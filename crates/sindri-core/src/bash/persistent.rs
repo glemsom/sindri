@@ -15,6 +15,7 @@ struct Session {
     control: UnixStream,
     shell_pid: u32,
     identity: Vec<u8>,
+    control_identity: std::path::PathBuf,
     stdout: std::process::ChildStdout,
     stderr: std::process::ChildStderr,
 }
@@ -116,8 +117,11 @@ impl Persistent {
             };
             let identity = std::fs::read(format!("/proc/{shell_pid}/cmdline"))
                 .map_err(|e| error(&e.to_string()))?;
+            let control_identity = std::fs::read_link(format!("/proc/{shell_pid}/fd/3"))
+                .map_err(|e| error(&e.to_string()))?;
             self.state = Some(Session {
                 identity,
+                control_identity,
                 shell_pid,
                 stdout: child.stdout.take().unwrap(),
                 stderr: child.stderr.take().unwrap(),
@@ -158,7 +162,12 @@ impl Persistent {
                 Ok(1) => status.push(byte[0]),
                 Ok(0) => {
                     self.lost = true;
-                    break session.child.wait().ok().and_then(|s| s.code());
+                    break session
+                        .child
+                        .try_wait()
+                        .ok()
+                        .flatten()
+                        .and_then(|s| s.code());
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
                 _ => {
@@ -166,7 +175,9 @@ impl Persistent {
                     break None;
                 }
             }
-            if !is_bash(session.shell_pid)
+            if std::fs::read_link(format!("/proc/{}/fd/3", session.shell_pid))
+                .map_or(true, |identity| identity != session.control_identity)
+                || !is_bash(session.shell_pid)
                 || std::fs::read(format!("/proc/{}/cmdline", session.shell_pid))
                     .is_ok_and(|identity| identity != session.identity)
             {
