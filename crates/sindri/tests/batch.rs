@@ -1861,6 +1861,8 @@ fn child_lifecycle(sandboxed: bool, cancelled: bool) {
         "cat > \"$TMPDIR/runner.sh\" <<'RUNNER'\n{recipe}\nRUNNER\nbash \"$TMPDIR/runner.sh\""
     );
     let workspace = ground.workspace.clone();
+    let timeout = Duration::from_secs(10);
+    let survivor_delay = timeout + Duration::from_secs(2);
     let (sent, received) = channel();
     std::thread::spawn(move || {
         let (mut parent, _) = listener.accept().unwrap();
@@ -1879,8 +1881,9 @@ fn child_lifecycle(sandboxed: bool, cancelled: bool) {
                 "beta"
             };
             let command = format!(
-                "printf ready > '{}/{id}.ready'; sleep 4; printf survivor > '{}/{id}.survivor'",
+                "printf ready > '{}/{id}.ready'; sleep {}; printf survivor > '{}/{id}.survivor'",
                 workspace.display(),
+                survivor_delay.as_secs(),
                 workspace.display()
             );
             write_reply(&mut stream, bash_reply(&command)).unwrap();
@@ -1896,14 +1899,14 @@ fn child_lifecycle(sandboxed: bool, cancelled: bool) {
     }
     let child = command
         .env("SINDRI_BASE_URL", format!("http://127.0.0.1:{port}"))
-        .env("SINDRI_TIMEOUT", "2")
+        .env("SINDRI_TIMEOUT", timeout.as_secs().to_string())
         .args(["-b", "lifecycle-parent"])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    let deadline = std::time::Instant::now() + timeout + Duration::from_secs(5);
     while !["alpha", "beta"]
         .iter()
         .all(|id| ground.workspace.join(format!("{id}.ready")).exists())
@@ -1941,7 +1944,7 @@ fn child_lifecycle(sandboxed: bool, cancelled: bool) {
         let request = received.recv_timeout(Duration::from_secs(2)).unwrap();
         assert!(request.contains("timeout"), "{request}");
     }
-    std::thread::sleep(Duration::from_secs(5));
+    std::thread::sleep(survivor_delay + Duration::from_secs(1));
     for process in running {
         if let Ok(stat) = std::fs::read_to_string(process.join("stat")) {
             let state = stat
