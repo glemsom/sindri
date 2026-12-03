@@ -605,3 +605,33 @@ fn settings_context_editing_120x40_keeps_grouping_and_units() {
 fn settings_context_shorthand_120x40_is_drawn_verbatim_while_editing() {
     fixture::assert_frame("settings-context-shorthand", 120, 40);
 }
+
+#[test]
+fn jobs_none_120x40_keeps_the_rail_without_job_rows() {
+    fixture::assert_frame("jobs-none", 120, 40);
+}
+
+#[test]
+fn jobs_running_120x40_shows_the_live_job_and_elapsed_time() {
+    fixture::assert_frame("jobs-running", 120, 40);
+}
+
+#[test]
+fn jobs_finished_120x40_shows_the_settled_job_and_exit() {
+    fixture::assert_frame("jobs-finished", 120, 40);
+}
+
+#[test]
+fn jobs_running_80x24_keeps_the_strip_and_the_live_job() {
+    fixture::assert_frame("jobs-running", 80, 24);
+}
+
+#[test]
+fn jobs_none_80x24_keeps_the_strip_without_job_rows() {
+    fixture::assert_frame("jobs-none", 80, 24);
+}
+
+#[test]
+fn jobs_finished_80x24_shows_the_settled_job_below_the_strip() {
+    fixture::assert_frame("jobs-finished", 80, 24);
+}

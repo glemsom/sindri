@@ -241,7 +241,11 @@ impl Record {
         self.write_document()
     }
     pub fn told(&mut self, told: Told) -> Result<(), RecordError> {
-        let status = Status::new(told, &self.document.workspace);
+        let mut status = Status::new(told, &self.document.workspace);
+        status.jobs = job_facts(self.session.directory());
+        for job in &mut status.jobs {
+            job.command = self.secrets.redact(&job.command).to_string();
+        }
         let path = self.session.directory().join(STATUS);
         write_line(&mut self.statuses, &path, &status)
     }
@@ -447,6 +451,8 @@ pub struct Status {
     message: Redacted,
     turn: u32,
     workspace: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub jobs: Vec<JobFact>,
 }
 impl Status {
     pub fn new(told: Told, workspace: &Path) -> Status {
@@ -455,6 +461,7 @@ impl Status {
             message: SecretSet::default().redact(told.line()),
             turn: told.turn(),
             workspace: name_of(workspace),
+            jobs: Vec::new(),
         }
     }
     pub fn json(&self) -> Vec<u8> {
@@ -745,4 +752,93 @@ impl Transcript {
         }
         transcript
     }
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+pub struct JobFact {
+    pub id: String,
+    pub command: String,
+    pub state: String,
+    pub elapsed_ms: u64,
+    pub exit: Option<i32>,
+    pub signal: Option<i32>,
+}
+
+pub fn job_facts(session: &Path) -> Vec<JobFact> {
+    let Ok(entries) = std::fs::read_dir(session.join("jobs")) else {
+        return Vec::new();
+    };
+    let mut jobs: Vec<_> = entries
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let path = entry.path();
+            let command = std::fs::read_to_string(path.join("cmd")).ok()?;
+            let status = match std::fs::read(path.join("status")) {
+                Ok(bytes) => Some(serde_json::from_slice::<serde_json::Value>(&bytes).ok()?),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+                Err(_) => return None,
+            };
+            let elapsed_ms = status
+                .as_ref()
+                .and_then(|v| v["elapsed_ms"].as_u64())
+                .unwrap_or_else(|| {
+                    if let Some(began) = std::fs::read_to_string(path.join("started_ms"))
+                        .ok()
+                        .and_then(|text| text.parse::<u64>().ok())
+                    {
+                        return millis(
+                            SystemTime::now()
+                                .duration_since(UNIX_EPOCH)
+                                .unwrap_or_default(),
+                        )
+                        .saturating_sub(began);
+                    }
+                    std::fs::metadata(path.join("cmd"))
+                        .and_then(|m| m.modified())
+                        .ok()
+                        .and_then(|t| t.elapsed().ok())
+                        .map(millis)
+                        .unwrap_or(0)
+                });
+            Some(JobFact {
+                id: entry.file_name().to_string_lossy().into_owned(),
+                command,
+                state: if status.is_some() {
+                    "finished"
+                } else {
+                    "running"
+                }
+                .into(),
+                elapsed_ms,
+                exit: status
+                    .as_ref()
+                    .and_then(|v| v["exit"].as_i64())
+                    .and_then(|n| n.try_into().ok()),
+                signal: status
+                    .as_ref()
+                    .and_then(|v| v["signal"].as_i64())
+                    .and_then(|n| n.try_into().ok()),
+            })
+        })
+        .collect();
+    jobs.sort_by_key(|job| job.id.parse::<u64>().unwrap_or(u64::MAX));
+    jobs
+}
+
+pub fn refresh_jobs(session: &Path) -> Result<(), RecordError> {
+    let Some(mut status) = read_status(session)?.pop() else {
+        return Ok(());
+    };
+    let mut jobs = job_facts(session);
+    for job in &mut jobs {
+        if let Some(previous) = status.jobs.iter().find(|old| old.id == job.id) {
+            job.command = previous.command.clone();
+        }
+    }
+    if jobs == status.jobs {
+        return Ok(());
+    }
+    status.jobs = jobs;
+    let path = status_path(session);
+    write_line(&mut appending(&path)?, &path, &status)
 }

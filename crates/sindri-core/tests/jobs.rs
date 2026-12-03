@@ -606,3 +606,43 @@ fn promoted_previews_and_later_headers_use_the_launch_secret_redaction() {
         "private-job-secret"
     );
 }
+
+#[test]
+fn published_job_facts_follow_a_real_process_and_settle_its_elapsed_time() {
+    let root = tempfile::tempdir().unwrap();
+    let boundary =
+        Boundary::from_config(&Config::default(), root.path(), Enforcement::Unsafe).unwrap();
+    let shell = Shell::new(boundary, root.path(), Catalog::default())
+        .jobs(root.path().join("jobs"))
+        .unwrap();
+    let result = shell
+        .execute(
+            &Call::new(
+                "1",
+                "bash",
+                serde_json::json!({
+                    "command": "sleep 0.3; exit 7", "background": true
+                })
+                .to_string(),
+            ),
+            &Loaded::default(),
+        )
+        .unwrap();
+    assert_eq!(result.exit, Exit::Promoted);
+    let live = sindri_core::records::job_facts(root.path());
+    assert_eq!(live.len(), 1);
+    assert_eq!(live[0].state, "running");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let ended = loop {
+        let facts = sindri_core::records::job_facts(root.path());
+        if facts[0].state == "finished" {
+            break facts;
+        }
+        assert!(Instant::now() < deadline, "job did not finish");
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert_eq!(ended[0].exit, Some(7));
+    assert!(ended[0].elapsed_ms >= 250);
+    std::thread::sleep(Duration::from_millis(30));
+    assert_eq!(sindri_core::records::job_facts(root.path()), ended);
+}

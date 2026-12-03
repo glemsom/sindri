@@ -1,0 +1,29 @@
+---
+source: crates/sindri/tests/frame/mod.rs
+expression: self.text(name)
+---
+jobs-running at 80x24
+00 |┃›where does rendering live?                                                    | accent:1 plain:79
+01 |  │ ✓ bash rg -n 'fence' src 23 ms ⋯4                                           | dim:4 ok:2 dim:5 plain:17 dim:9 plain:43
+02 |                                                                                | plain:80
+03 |  Rendering lives in the front end and not in the core, because an entry is a   | plain:80
+04 |  fact and never a rendering: the TUI and any reader draw one run from one      | plain:80
+05 |  value, and the core may not name a terminal at all.                           | plain:80
+06 |                                                                                | plain:80
+07 |                                                                                | plain:80
+08 |                                                                                | plain:80
+09 |                                                                                | plain:80
+10 |                                                                                | plain:80
+11 |                                                                                | plain:80
+12 |                                                                                | plain:80
+13 |                                                                                | plain:80
+14 |                                                                                | plain:80
+15 |                                                                                | plain:80
+16 |                                                                                | plain:80
+17 |                                                                                | plain:80
+18 |                                                                                | plain:80
+19 |  ctx █░░░░░ · model claude-sonnet-4-5… · sandbox bwrap · +9 more               | plain:2 dim:4 plain:1 dim:14 plain:18 dim:11 plain:5 dim:3 muted:7 plain:15
+20 |  ⠴ job 1 running 1.2s                                                          | plain:2 accent:20 plain:58
+21 |                                                                                | plain:80
+22 |┃›what should the run do?                                                       | accent:1 dim:24 plain:55
+23 |  Enter send · / commands · @ files · ? keys · Ctrl-Q quit · Ctrl-J newline     | plain:2 plain+bold:5 muted:5 dim:3 plain+bold:1 muted:9 dim:3 plain+bold:1 muted:6 dim:3 plain+bold:1 muted:5 dim:3 plain+bold:6 muted:5 dim:3 plain+bold:6 muted:8 plain:5

@@ -1960,3 +1960,34 @@ fn a_killed_run_still_reads() {
     );
     assert!(document.get("end").is_none(), "{document}");
 }
+
+#[test]
+fn published_status_carries_running_and_settled_jobs() {
+    let ground = Ground::new();
+    let session = ground.session();
+    let mut record = ground.record(&session);
+    let job = session.directory().join("jobs/1");
+    std::fs::create_dir_all(&job).unwrap();
+    std::fs::write(job.join("cmd"), "sleep 1").unwrap();
+    record.told(Told::Idle).unwrap();
+    let statuses = records::read_status(session.directory()).unwrap();
+    let running: Value = serde_json::from_slice(&statuses.last().unwrap().json()).unwrap();
+    assert_eq!(running["jobs"][0]["state"], "running");
+    assert_eq!(running["jobs"][0]["command"], "sleep 1");
+    std::thread::sleep(Duration::from_millis(25));
+    records::refresh_jobs(session.directory()).unwrap();
+    let statuses = records::read_status(session.directory()).unwrap();
+    let live: Value = serde_json::from_slice(&statuses.last().unwrap().json()).unwrap();
+    assert!(live["jobs"][0]["elapsed_ms"].as_u64().unwrap() >= 25);
+    std::fs::write(
+        job.join("status"),
+        r#"{"exit":7,"elapsed_ms":1250,"promoted":true,"signal":null}"#,
+    )
+    .unwrap();
+    records::refresh_jobs(session.directory()).unwrap();
+    let statuses = records::read_status(session.directory()).unwrap();
+    let ended: Value = serde_json::from_slice(&statuses.last().unwrap().json()).unwrap();
+    assert_eq!(ended["jobs"][0]["state"], "finished");
+    assert_eq!(ended["jobs"][0]["exit"], 7);
+    assert_eq!(ended["jobs"][0]["elapsed_ms"], 1250);
+}
