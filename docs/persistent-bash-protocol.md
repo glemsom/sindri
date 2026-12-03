@@ -32,7 +32,7 @@ These checks reject known mismatches; they do not prove ABI compatibility.
 Bash exposes no stable ABI fingerprint for its internal structs, configure
 options, vendor patches or `parse_and_execute`. Matching version strings cannot
 validate those properties. Use only a trusted matching Bash/header/toolchain
-installation for development. The library still depends on that host's libc.
+installation. The library still depends on that host's libc.
 
 The existing release probe builds a static x86_64-unknown-linux-musl executable
 with cargo-zigbuild and rejects dynamic loaders and store paths. CI uses devbox
@@ -40,13 +40,11 @@ without Bash development headers. A host-compiled shared library is not a
 portable extension of that release contract, even when embedded in a static
 Rust executable. Full release and default execution suites remain blocked.
 
-A maintainer decision is required before enabling production execution:
-- Own and distribute a pinned Bash plus matching driver/configuration and libc
-  strategy, accepting packaging, licensing and security-update responsibility.
-- Redesign around a supported external evaluator/protocol, proving persistent
-  state and completion semantics without internal Bash ABI dependencies.
-- Explicitly change the supported release/runtime contract to managed native
-  Bash installations with matching headers; version checks alone are not enough.
+The selected production contract supports managed native Bash installations only,
+with matching Bash headers, configuration and toolchain. There is no musl
+portability promise and no legacy execution fallback. Version checks remain
+necessary rejection checks, not proof of ABI compatibility. Release packaging
+and CI must adopt this native contract before production execution is enabled.
 
 On the tested Bash 5.3.20(1)-release, function return preserves its status;
 top-level return reports status 2 and leaves readiness intact. DEBUG runs for
