@@ -1,5 +1,4 @@
-use std::io::{ErrorKind, Read, Write};
-use std::path::Path;
+use std::io::{ErrorKind, Read};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -9,35 +8,16 @@ use std::time::{Duration, Instant};
 /// holding it cannot hold the call open.
 const GRACE: Duration = Duration::from_millis(250);
 
-pub const JOURNAL_STREAM_CAP: usize = 4 * 1024 * 1024;
+pub const CAPTURE_CAP: usize = 4 * 1024 * 1024;
 
 #[derive(Default)]
 struct Sink {
     bytes: Vec<u8>,
-    journal: Option<(std::fs::File, usize)>,
-    tail: Option<std::path::PathBuf>,
-    recent: Vec<u8>,
 }
 
 impl Sink {
     fn append(&mut self, bytes: &[u8]) {
-        if let Some(path) = &self.tail {
-            self.recent.extend_from_slice(bytes);
-            let excess = self.recent.len().saturating_sub(1024);
-            self.recent.drain(..excess);
-            let temporary = path.with_extension("tmp");
-            if std::fs::write(&temporary, &self.recent).is_ok() {
-                let _ = std::fs::rename(temporary, path);
-            }
-        }
-        if let Some((file, written)) = &mut self.journal {
-            let count = bytes.len().min(JOURNAL_STREAM_CAP.saturating_sub(*written));
-            if file.write_all(&bytes[..count]).is_ok() {
-                *written += count;
-            }
-        } else {
-            self.bytes.extend_from_slice(bytes);
-        }
+        self.bytes.extend_from_slice(bytes);
     }
 }
 
@@ -85,22 +65,6 @@ impl Stream {
     /// it never blocks on a full pipe, and a program that outlives its call cannot grow the sink.
     pub fn forget(&self) {
         self.keeping.store(false, Ordering::Relaxed);
-    }
-
-    pub fn journal(&self, path: &Path) -> std::io::Result<u64> {
-        let mut sink = self.sink.lock().expect("the sink is not poisoned");
-        let mut file = std::fs::File::create(path)?;
-        let count = sink.bytes.len().min(JOURNAL_STREAM_CAP);
-        file.write_all(&sink.bytes[..count])?;
-        if path.file_name().is_some_and(|name| name == "out") {
-            let tail = path.with_file_name("tail");
-            sink.recent = sink.bytes[sink.bytes.len().saturating_sub(1024)..].to_vec();
-            std::fs::write(&tail, &sink.recent)?;
-            sink.tail = Some(tail);
-        }
-        sink.bytes.clear();
-        sink.journal = Some((file, count));
-        Ok(count as u64)
     }
 
     pub fn finished(&self) -> bool {

@@ -112,19 +112,19 @@ pub(super) const FIELDS: [FieldView; 25] = [
         key: "timeout",
         label: "Command timeout",
         group: "RUN & LIMITS",
-        help: "Seconds one command may run before it is killed as timed_out (timeout).",
+        help: "Seconds before foreground work is interrupted as timed_out; no background promotion. Ctrl-C cancels the run and interrupts foreground work. A healthy shell and earlier background work survive; shell loss is explicit (timeout).",
     },
     FieldView {
         key: "command_budget_ms",
         label: "Command budget",
         group: "RUN & LIMITS",
-        help: "Command budget in milliseconds (command_budget_ms).",
+        help: "Active shell wall time in milliseconds: foreground work or live background descendants, including between calls and prompts; idle Bash is free. Spending carries across prompts; exhaustion stops the shell and descendants (command_budget_ms).",
     },
     FieldView {
         key: "output_budget_bytes",
         label: "Output budget",
         group: "RUN & LIMITS",
-        help: "Command output budget in bytes (output_budget_bytes).",
+        help: "Captured shell bytes, including background output between calls and prompts, count once. Redirect background logs to files; late shared-stream output is not a later call's result. Exhaustion stops the shell and descendants (output_budget_bytes).",
     },
     FieldView {
         key: "extra_writable_paths",

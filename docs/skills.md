@@ -33,4 +33,5 @@ built-in command collisions.
 
 Skills that disallow human invocation are not available as user slash commands.
 The model's ability to load a skill is controlled separately. `/new` clears the
-conversation and its loaded skills.
+conversation and its loaded skills. It does not reset the launch's persistent Bash
+state or stop native background work; compaction likewise leaves them intact.

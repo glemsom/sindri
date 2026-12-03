@@ -4,6 +4,7 @@ use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 #[derive(Debug, Default)]
 pub struct Persistent {
@@ -60,8 +61,7 @@ impl Capture {
                     }
                     Ok(count) => {
                         total.fetch_add(count as u64, Ordering::AcqRel);
-                        let keep =
-                            count.min(crate::pipe::JOURNAL_STREAM_CAP.saturating_sub(bytes.len()));
+                        let keep = count.min(crate::pipe::CAPTURE_CAP.saturating_sub(bytes.len()));
                         bytes.extend_from_slice(&chunk[..keep]);
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
@@ -197,7 +197,6 @@ impl Persistent {
                 code: Some(1),
                 timed_out: false,
                 cancelled: false,
-                promoted: None,
                 stdout: String::new(),
                 stderr: "persistent shell unavailable; state was lost".into(),
             });
@@ -241,7 +240,6 @@ impl Persistent {
                 temp,
                 &bootstrap,
                 descriptor,
-                false,
                 Some(remote.as_raw_fd()),
             )?;
             let mut ready = Vec::new();
@@ -449,8 +447,8 @@ impl Persistent {
         session.stderr.flush();
         let stdout = session.stdout.take();
         let stderr = session.stderr.take();
-        let capped = stdout.len() == crate::pipe::JOURNAL_STREAM_CAP
-            || stderr.len() == crate::pipe::JOURNAL_STREAM_CAP;
+        let capped =
+            stdout.len() == crate::pipe::CAPTURE_CAP || stderr.len() == crate::pipe::CAPTURE_CAP;
         let mut stdout = String::from_utf8_lossy(&stdout).into_owned();
         let mut stderr = String::from_utf8_lossy(&stderr).into_owned();
         if self.asynchronous && (!stdout.is_empty() || !stderr.is_empty()) {
@@ -468,7 +466,6 @@ impl Persistent {
             code,
             timed_out,
             cancelled,
-            promoted: None,
             stdout,
             stderr,
         })

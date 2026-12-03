@@ -2,7 +2,17 @@
 
 ## Status
 
-Accepted.
+Accepted. Network policy remains binding under persistent Bash.
+
+## Execution-model clarification
+
+The launch now owns one persistent sandbox/network namespace, not a new namespace
+per call. Any earlier per-call interpretation is superseded. The decision below
+is preserved as recorded: isolation prevents external networking, not communication
+between processes inside that launch. Native background listeners can answer on
+its shared loopback; “nothing answers” is not a lasting empty-loopback guarantee.
+Unsafe execution still cannot claim isolation. See
+[the current execution contract](../persistent-bash-protocol.md).
 
 ## Context
 

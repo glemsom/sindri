@@ -8,7 +8,7 @@ use sindri_core::skills::Catalog;
 use sindri_core::tools::{FrontEnd, ToolSet};
 use tiktoken_rs::CoreBPE;
 
-const BUDGET_TOKENS: usize = 680;
+const BUDGET_TOKENS: usize = 880;
 
 const SECTION_MARKERS: [(&str, &str); 4] = [
     ("persona", "## Persona"),

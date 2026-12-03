@@ -31,7 +31,7 @@ fn resolved_in(text: &str, vars: &[(&str, &str)], flags: Config) -> Config {
     resolved(home.path(), vars, flags).expect("the config loads")
 }
 
-const EXAMPLES: [(&str, &str); 26] = [
+const EXAMPLES: [(&str, &str); 25] = [
     ("provider", "\"openai\""),
     ("model", "\"claude-sonnet-4-5\""),
     ("route", "\"responses\""),
@@ -39,7 +39,6 @@ const EXAMPLES: [(&str, &str); 26] = [
     ("api_key", "\"sk-not-a-real-key\""),
     ("responses_continuation", "true"),
     ("responses_store", "true"),
-    ("job_completion_wake", "\"failures-only\""),
     ("responses_continuation_verified", "true"),
     ("native_compaction", "true"),
     ("native_compaction_verified", "true"),
@@ -60,8 +59,7 @@ const EXAMPLES: [(&str, &str); 26] = [
     ("network_isolation", "true"),
 ];
 
-const SPOKEN: [(&str, &str, &str); 26] = [
-    ("job_completion_wake", "all", "\"all\""),
+const SPOKEN: [(&str, &str, &str); 25] = [
     ("provider", "openai", "\"openai\""),
     ("model", "claude-sonnet-4-5", "\"claude-sonnet-4-5\""),
     ("route", "responses", "\"responses\""),
@@ -208,7 +206,6 @@ fn the_table_names_every_key_of_the_schema_in_the_order_the_screen_reads_them() 
         "base_url",
         "api_key",
         "responses_continuation",
-        "job_completion_wake",
         "responses_store",
         "responses_continuation_verified",
         "native_compaction",
@@ -964,13 +961,6 @@ fn two_configs_that_differ_only_in_what_a_frame_reads_decide_the_same_run() {
 
     for (key, other) in [
         (
-            "job_completion_wake",
-            Config {
-                job_completion_wake: Some(sindri_core::config::JobCompletionWake::All),
-                ..run.clone()
-            },
-        ),
-        (
             "status",
             Config {
                 status: Some(false),
@@ -993,7 +983,7 @@ fn two_configs_that_differ_only_in_what_a_frame_reads_decide_the_same_run() {
 
     for field in Config::SCHEMA
         .iter()
-        .filter(|field| !["status", "face", "job_completion_wake"].contains(&field.name))
+        .filter(|field| !["status", "face"].contains(&field.name))
     {
         let mut other = run.clone();
         match field.name {
@@ -1435,45 +1425,4 @@ fn generation_defaults_and_explicit_legacy_fallback_are_independent_of_admission
         Config::default(),
     );
     assert_eq!(overridden.effective_max_output_tokens(), 16000);
-}
-
-#[test]
-fn job_completion_wake_resolves_file_environment_and_flags() {
-    use sindri_core::config::JobCompletionWake::{All, FailuresOnly, Off};
-    assert_eq!(
-        Config::default().job_completion_wake.unwrap_or_default(),
-        Off
-    );
-    let home = config_home("job_completion_wake = 'all'");
-    assert_eq!(
-        resolved(home.path(), &[], Config::default())
-            .unwrap()
-            .job_completion_wake,
-        Some(All)
-    );
-    let vars = [("SINDRI_JOB_COMPLETION_WAKE", "failures-only")];
-    assert_eq!(
-        resolved(home.path(), &vars, Config::default())
-            .unwrap()
-            .job_completion_wake,
-        Some(FailuresOnly)
-    );
-    let flags = Config {
-        job_completion_wake: Some(Off),
-        ..Config::default()
-    };
-    assert_eq!(
-        resolved(home.path(), &vars, flags)
-            .unwrap()
-            .job_completion_wake,
-        Some(Off)
-    );
-    assert!(
-        resolved(
-            home.path(),
-            &[("SINDRI_JOB_COMPLETION_WAKE", "unknown")],
-            Config::default()
-        )
-        .is_err()
-    );
 }

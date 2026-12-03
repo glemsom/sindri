@@ -289,14 +289,6 @@ impl<R> Launch<R> {
             .ground(ground)
             .opener(opener);
 
-        let shell = if front_end == FrontEnd::Terminal {
-            shell
-                .jobs(session.directory().join("jobs"))
-                .map_err(|error| Refusal::new(error.to_string(), SETUP))?
-        } else {
-            shell
-        };
-
         Ok(Launch {
             session: session.clone(),
             boundary,
@@ -379,13 +371,8 @@ impl<R> Launch<R> {
         self.session.clone()
     }
 
-    pub fn pending_job_completions(&self) -> Vec<crate::bash::Completion> {
-        self.shell.pending_completions()
-    }
-
     pub fn close(&mut self) {
         self.shell.stop_jobs();
-        note(crate::records::refresh_jobs(self.session.directory()));
         note(self.record.finish());
     }
 

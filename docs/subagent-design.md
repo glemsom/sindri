@@ -56,9 +56,12 @@ temp. No broader write mount, sandbox bypass or permission weakening is introduc
 
 The canonical skill recipe uses a Bash array of selected briefs and one background child per
 element; a singleton works unchanged. The parent chooses group size, then waits and collects in
-that same bash call. A subagent is a job whose command is a nested batch launch; terminal
-launches can promote the containing call and collect its ending in a later turn through the journal.
-The nested batch launch still waits for its own work or refuses promotion.
+that same Bash call. Each child is an independent nested batch launch with its own
+persistent Bash. Concurrency comes from native `&` inside the parent's one shell,
+not parallel foreground Bash tool calls. The same recipe works in both front ends.
+For collection across calls, save PIDs in shell state and redirect artifacts to files;
+use native `wait` rather than a harness journal. A timeout terminates foreground work,
+so choose the call deadline to cover any synchronous collection.
 Each child has separate JSON and stderr artifacts. The runner appends the group artifact directory
 to each explicit prompt, giving every child a shared accessible location outside child scratch. Collection prints a stable
 array-index brief identifier, exit status, artifact path, stop and complete answer when available.
@@ -67,11 +70,12 @@ Answers are not hard-truncated; briefs request brevity or file-based bulky deliv
 Missing/invalid JSON, launch refusal, nonzero exit or a non-final `stopped` value is not success.
 Keep completed sibling answers identifiable; inspect failure stderr selectively rather than dumping
 it. The parent decides retries or inline completion. Traps stop/wait children on runner exit; existing
-bash process-group cancellation and bubblewrap parent-death semantics still apply. A promoted
-call retains its per-call Linux subreaper and descendants under launch ownership, with the same
-boundary, writable paths and network policy. No descendant outlives its launch.
-Batch timeouts still kill and report `timed_out`; promotion does not make batch asynchronous.
-There is no automatic retry policy.
+foreground interruption and bubblewrap parent-death semantics still apply. Earlier
+background groups are protected during recoverable cancellation; unrecoverable
+interruption reports shell loss and cleans up. Both front ends report call timeout
+as `timed_out`, never promotion. Launch shutdown owns all descendants, including
+detached work. There is no automatic retry policy. See
+[launch cleanup](launch-cleanup.md) for cancellation, charging and teardown limits.
 
 ## Verified single-child slice
 
@@ -114,51 +118,28 @@ matrix exercises setup refusal, missing/invalid/multiple JSON, invalid answer ty
 exit status and representative max_turns/budget/cancelled/error outcomes. These synthetic outcome
 cases validate collection, not the provider loop's production of every stop.
 
-The current GNU/Linux devbox verification passed `cargo test --workspace`,
-`cargo clippy --workspace --all-targets -- -D warnings`, and `cargo fmt --all -- --check`.
-All 38 batch tests passed, including actual nested sandbox execution.
-Batch regressions attempt to overwrite the handoff before both unsafe and sandboxed child
-launches and reject writable-file substitutions. Real bash regressions observe delayed survivor
-files after root-shell exit, retained pipes under timeout, and cancellation during detached forks.
-For unpromoted calls, a per-call subreaper waits for the root, then stops descendants before
-preserving its exit status.
-The supervisor opens its own Linux children descriptor before launching the runner and retains it
-outside the runner's sandbox. Timeout/cancellation requests cleanup through a blocked signal;
-the supervisor remains alive to adopt and reap descendants. Cleanup repeatedly kills direct
-children, waits for a reap, and rescans adopted children until the kernel reports ECHILD. Killing
-an ancestor exposes the next generation, including children originally owned by non-leader threads,
-without recursive traversal, depth ceilings, or stop-grace assumptions. Concurrent forks made
-before a parent exits are adopted; cleanup does not report completion while children remain.
-The 25ms signal polling interval affects responsiveness only, not cleanup correctness.
-Pipe collection continues to check the call deadline and cancellation.
-
-New real-bash regressions assert that recorded descendant PIDs are absent immediately after
-return for unexpected runner exit with thread-owned children and cancellation during concurrent
-forking from four threads. The concurrent regression fails against the previous implementation
-with an observed survivor and passes with adoption-based cleanup. Full workspace tests, including
-the 38 batch tests and actual nested sandbox execution, pass after this change.
+Earlier implementation verification exercised per-call subreapers and retained
+promotion supervisors. Those results are historical, not evidence for the current
+persistent-shell lifecycle. The execution contract and its current real-process
+verification live with [the protocol](persistent-bash-protocol.md) and
+[launch cleanup](launch-cleanup.md); rerun the launch-seam suites after changes.
 
 ## Remaining limitations
 
-Cleanup requires Linux `/proc` and parent-death signals; nested bubblewrap requires working user/PID
-namespaces and its normal proof. Restricted hosts must refuse rather than fall back to unsafe mode.
-These checks establish execution in this workspace, not portability to every host. The fork
-supervisor uses fixed stack buffers and async-signal-safe Linux calls only; it never allocates,
-uses Rust filesystem APIs or sleeps through Rust's thread runtime. Cleanup has no scanning budget, depth ceiling, or arbitrary grace sleep. A timeout bounds
-command execution intent, not synchronous cleanup duration: SIGKILL cannot force a task out of
-kernel-uninterruptible sleep immediately. Waiting for exit/adoption/reaping can therefore exceed
-the timeout indefinitely; hostile sustained resource exhaustion can also delay convergence.
-These are OS limits, not permission to finish synchronous cleanup with known children still running. Bubblewrap's
-PID namespace and parent-death lifecycle remain the sandbox boundary; host-side adoption does
-not broaden permissions or require unsafe mode. Setup refuses if subreaper/proc setup fails.
+Managed native Linux GNU Bash and its matching build dependencies are required.
+Nested bubblewrap requires working user/PID namespaces and its normal proof;
+restricted hosts must refuse rather than fall back to unsafe mode. An idle parent
+shell does not spend command clock, but running child launches count as descendants,
+including while sleeping or waiting for providers. Captured bytes and active wall
+time remain charged between calls and across runs; budget exhaustion closes the
+launch rather than allowing background work to escape limits.
 
-For unpromoted calls, the synchronous guarantee covers normal return, unexpected runner exit,
-timeout and cancellation while the per-call supervisor and calling launch remain alive.
-Promoted calls may return with descendants running; normal launch cleanup stops and reaps them
-and records their terminal status before exiting. Forced SIGKILL of the supervisor
-or launch, hostile same-user unsafe code killing the supervisor, external reparenting through
-ptrace, and machine failure are outside that guarantee. Parent-death signals remain defense in
-depth, not a claim that an abruptly killed reaper can finish host-side cleanup.
+Run completion, reset and compaction preserve shell state and background work;
+parent launch shutdown stops and reaps descendants before removing session temp.
+Cleanup includes disowned and detached work, not just Bash jobs. Interruption
+has bounded escalation, but kernel-uninterruptible sleep can delay final reaping.
+Forced supervisor death, hostile same-user unsafe interference and machine failure
+are outside the normal cleanup guarantee.
 
 Seals establish immutability, not identity. Read-only launch mounts cannot authorize unsafe
 handoffs. A sandbox cannot modify the sealed data or gain host authority by substituting a

@@ -534,11 +534,7 @@ fn browsing_does_not_edit_and_enter_confirms_a_text_edit_without_leaving_setting
 fn every_live_setting_is_available_once_without_promotion_controls() {
     let settings = Settings::of(&Config::default());
     let mut available: Vec<_> = settings.rows().map(|(key, _)| key).collect();
-    let mut expected: Vec<_> = Config::SCHEMA
-        .iter()
-        .filter(|field| field.name != "job_completion_wake")
-        .map(|field| field.name)
-        .collect();
+    let mut expected: Vec<_> = Config::SCHEMA.iter().map(|field| field.name).collect();
     available.sort_unstable();
     expected.sort_unstable();
     assert_eq!(available, expected);

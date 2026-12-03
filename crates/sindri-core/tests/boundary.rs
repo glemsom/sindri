@@ -77,8 +77,8 @@ fn the_description_names_every_writable_path_the_timeout_and_the_budgets() {
         "Run commands sequentially in one launch-owned persistent Bash. The initial directory is the workspace; cd, variables, functions, options, traps and redirects persist across calls and prompts. Use native `&`, `$!`, `jobs`, `kill` and `wait`; redirect background logs to files. After background work starts, shared output is labelled unassigned asynchronous shell output, not attributed to the current command; exit status still belongs to the submitted command. This is a scripting shell, not a terminal. Shell death is permanent for this launch.\n\n\
          Commands run in unprivileged bubblewrap: the filesystem is read-only except the writable paths below.\n\n\
          {paths}\n\n\
-         The per-call timeout is 120s; a longer call is killed and reports `timed_out`.\n\
-         The run's budgets are 3600000ms of command wall clock and 8388608 bytes of command output."
+         The per-call timeout is 120s; timeout interrupts foreground work as `timed_out`, never promotion. Cancellation interrupts foreground work too; a healthy shell and earlier background work survive where recovery is safe, otherwise shell loss is explicit.\n\
+         The run's budgets are 3600000ms of command wall clock and 8388608 bytes of command output. Active foreground/background wall time counts once, including between prompts; idle Bash is free. All captured bytes count once, including between calls and discarded overflow. Budget exhaustion terminates launch-owned work."
     );
 
     assert_eq!(boundary.description(), expected);
@@ -675,4 +675,18 @@ fn a_run_whose_host_ships_no_ssh_drop_ins_stages_nothing() {
         agent_ssh_config(&config, &empty.path().join("absent"), temp.path()).is_none(),
         "a host without the directory has nothing to replace"
     );
+}
+
+#[test]
+fn command_guidance_explains_interruption_and_native_background_charging() {
+    let ground = Ground::new();
+    let boundary = boundary(&Config::default(), &ground.path, Enforcement::Unsafe);
+    let description = boundary.description();
+    for fact in [
+        "earlier background work",
+        "idle Bash is free",
+        "captured bytes count once",
+    ] {
+        assert!(description.contains(fact), "{description}");
+    }
 }
