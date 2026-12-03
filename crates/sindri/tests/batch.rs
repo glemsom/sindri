@@ -2090,7 +2090,7 @@ fn ordinary_batch_json_keeps_its_exact_byte_contract() {
         "{{\"answer\":\"Hello world\",\"session\":\"{}\",\"turns\":1,\"stopped\":\"final\",\"model\":\"claude-sonnet-4-6\",\"duration_ms\":{},\"tool_calls\":0,\"usage\":{},\"enforcement\":\"{}\",\"command_ms\":0,\"output_bytes\":0}}\n",
         ground.session().file_name().unwrap().to_string_lossy(),
         value["duration_ms"],
-        format!(
+        format_args!(
             "{{\"input\":11,\"output\":7,\"total\":18,\"request_ms\":{}}}",
             value["usage"]["request_ms"]
         ),

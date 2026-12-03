@@ -722,6 +722,7 @@ impl<R: Responder, A: Executor> Run<R, A> {
                 Ok(acted) => acted,
                 Err(message) => {
                     results.push(Acted {
+                        original_text: None,
                         text: format!("tool execution failed: {message}"),
                         bytes: 0,
                         elapsed: Duration::ZERO,
@@ -744,6 +745,21 @@ impl<R: Responder, A: Executor> Run<R, A> {
             }
         }
 
+        while results.len() < reply.calls.len() {
+            results.push(Acted {
+                original_text: None,
+                text: format!(
+                    "tool not executed: {}",
+                    self.state
+                        .stop()
+                        .map(ToString::to_string)
+                        .unwrap_or_default()
+                ),
+                bytes: 0,
+                elapsed: Duration::ZERO,
+                exit: Exit::Code(1),
+            });
+        }
         self.history.push(Turn {
             assistant: reply.assistant.clone(),
             turn: self.turns,
@@ -943,6 +959,13 @@ impl Shell {
         let outcome = execute(self.jobs.as_deref())
             .map_err(|error| SecretSet::default().redact(error.to_string()))?;
         Ok(Acted {
+            original_text: outcome.promoted.as_ref().map(|job| {
+                format!(
+                    "promoted; not finished; log: {}; {} bytes written",
+                    job.path.display(),
+                    job.bytes
+                )
+            }),
             text: rendered(&outcome),
             bytes: outcome
                 .promoted
@@ -959,6 +982,7 @@ impl Shell {
     fn open(&self, arguments: &str) -> Result<Acted, Redacted> {
         let started = Instant::now();
         let settled = |words: String, exit: Exit| Acted {
+            original_text: None,
             text: SecretSet::default().redact(words).to_string(),
             bytes: 0,
             elapsed: started.elapsed(),
@@ -1011,6 +1035,7 @@ impl Shell {
 
         let (_, text) = loaded.activate(skill);
         Ok(Acted {
+            original_text: None,
             text,
             bytes: 0,
             elapsed: Duration::ZERO,
@@ -1074,10 +1099,16 @@ impl Executor for Shell {
         if let Some(jobs) = &self.jobs {
             let table = jobs.table(true);
             if !table.is_empty() {
+                acted
+                    .original_text
+                    .get_or_insert_with(|| acted.text.clone());
                 acted.text.push_str("\n\n");
                 acted.text.push_str(&table);
             }
         }
+        acted.original_text = acted
+            .original_text
+            .map(|text| self.secrets.redact(text).to_string());
         acted.text = self.secrets.redact(acted.text).to_string();
         Ok(acted)
     }

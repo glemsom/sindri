@@ -773,14 +773,10 @@ pub fn job_facts(session: &Path) -> Vec<JobFact> {
         .filter_map(|entry| {
             let path = entry.path();
             let command = std::fs::read_to_string(path.join("cmd")).ok()?;
-            let status = match std::fs::read(path.join("status")) {
-                Ok(bytes) => Some(serde_json::from_slice::<serde_json::Value>(&bytes).ok()?),
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-                Err(_) => return None,
-            };
+            let status = crate::bash::Status::read(&path).ok()?;
             let elapsed_ms = status
                 .as_ref()
-                .and_then(|v| v["elapsed_ms"].as_u64())
+                .map(|status| status.elapsed_ms)
                 .unwrap_or_else(|| {
                     if let Some(began) = std::fs::read_to_string(path.join("started_ms"))
                         .ok()
@@ -810,14 +806,8 @@ pub fn job_facts(session: &Path) -> Vec<JobFact> {
                 }
                 .into(),
                 elapsed_ms,
-                exit: status
-                    .as_ref()
-                    .and_then(|v| v["exit"].as_i64())
-                    .and_then(|n| n.try_into().ok()),
-                signal: status
-                    .as_ref()
-                    .and_then(|v| v["signal"].as_i64())
-                    .and_then(|n| n.try_into().ok()),
+                exit: status.as_ref().and_then(|status| status.exit),
+                signal: status.as_ref().and_then(|status| status.signal),
             })
         })
         .collect();

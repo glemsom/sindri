@@ -635,6 +635,25 @@ impl Ask {
     }
 
     fn request(&self) -> CompletionRequest {
+        let request = self.raw_request();
+        let mut base = self.clone();
+        base.jobs.clear();
+        base.earlier = base.earlier.iter().map(crate::asking::replay).collect();
+        base.turns = base.turns.iter().map(crate::asking::replay).collect();
+        let without = base.raw_request();
+        let size = |request: &CompletionRequest| {
+            serde_json::to_vec(request)
+                .map(|bytes| bytes.len() as u64)
+                .unwrap_or(u64::MAX)
+        };
+        if size(&request).saturating_sub(size(&without)) >= self.tool_result_headroom {
+            without
+        } else {
+            request
+        }
+    }
+
+    fn raw_request(&self) -> CompletionRequest {
         let handle = self.handle();
         let mut conversation = if handle.is_some() {
             Vec::new()

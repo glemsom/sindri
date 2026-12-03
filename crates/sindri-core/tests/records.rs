@@ -511,6 +511,7 @@ fn a_tool_call_and_its_result_are_two_entries_of_their_own_facts() {
         .wrote(&Turn {
             calls: vec![call.clone()],
             results: vec![Acted {
+                original_text: None,
                 text: String::from("exit 0\na.txt\n"),
                 bytes: 6,
                 elapsed: Duration::from_millis(12),
@@ -564,6 +565,7 @@ fn a_result_writes_the_verdict_its_call_settled_with() {
             .wrote(&Turn {
                 calls: vec![call.clone()],
                 results: vec![Acted {
+                    original_text: None,
                     text: String::from("exit 0\n"),
                     bytes: 7,
                     elapsed: Duration::from_millis(2),
@@ -727,6 +729,7 @@ fn a_call_and_the_entry_its_result_is_written_as_carry_the_identity_the_wire_gav
         .wrote(&Turn {
             calls: vec![call.clone()],
             results: vec![Acted {
+                original_text: None,
                 text: String::from("exit 0\na.txt\n"),
                 bytes: 6,
                 elapsed: Duration::from_millis(12),
@@ -767,6 +770,7 @@ fn a_turn_of_two_calls_writes_each_result_beside_the_call_it_answers() {
             calls: vec![first.clone(), second.clone()],
             results: ["a.txt\n", "b.txt\n"]
                 .map(|text| Acted {
+                    original_text: None,
                     text: String::from(text),
                     bytes: 6,
                     elapsed: Duration::from_millis(2),
@@ -825,6 +829,7 @@ fn the_assistant_entry_lands_when_the_turn_ends() {
         .wrote(&Turn {
             calls: vec![call.clone()],
             results: vec![Acted {
+                original_text: None,
                 text: String::from("a.txt\n"),
                 bytes: 6,
                 elapsed: Duration::from_millis(2),
@@ -870,12 +875,14 @@ fn a_turn_written_and_read_back_shows_every_entry_kind_a_turn_can_produce() {
             calls: vec![listing.clone(), counting.clone()],
             results: vec![
                 Acted {
+                    original_text: None,
                     text: String::from("a.txt\n"),
                     bytes: 6,
                     elapsed: Duration::from_millis(2),
                     exit: Exit::Code(0),
                 },
                 Acted {
+                    original_text: None,
                     text: String::from("12 b.txt\n"),
                     bytes: 9,
                     elapsed: Duration::from_millis(3),
@@ -1074,6 +1081,7 @@ fn a_call_the_run_never_answered_is_written_as_the_call_it_was() {
         .wrote(&Turn {
             calls: vec![listed.clone(), killed.clone()],
             results: vec![Acted {
+                original_text: None,
                 text: String::from("a.txt\n"),
                 bytes: 6,
                 elapsed: Duration::from_millis(2),
@@ -1137,6 +1145,7 @@ fn no_line_of_the_record_carries_a_secret() {
         .wrote(&Turn {
             calls: vec![call.clone()],
             results: vec![Acted {
+                original_text: None,
                 text: String::from("hunter2\n"),
                 bytes: 8,
                 elapsed: Duration::from_millis(1),
@@ -1803,6 +1812,7 @@ fn child_writes_entries_until_it_is_killed() {
     .expect("a record");
     let call = Call::new("toolu_1", "bash", r#"{"command": "echo hello"}"#);
     let acted = Acted {
+        original_text: None,
         text: String::from("exit 0\nhello\n"),
         bytes: 12,
         elapsed: Duration::from_millis(3),
@@ -1990,4 +2000,19 @@ fn published_status_carries_running_and_settled_jobs() {
     assert_eq!(ended["jobs"][0]["state"], "finished");
     assert_eq!(ended["jobs"][0]["exit"], 7);
     assert_eq!(ended["jobs"][0]["elapsed_ms"], 1250);
+}
+
+#[test]
+fn malformed_terminal_job_status_is_not_reported_as_a_finished_job() {
+    let ground = Ground::new();
+    let session = ground.session();
+    let job = session.directory().join("jobs/1");
+    std::fs::create_dir_all(&job).unwrap();
+    std::fs::write(job.join("cmd"), "sleep 1").unwrap();
+    std::fs::write(
+        job.join("status"),
+        r#"{"exit":"bad","elapsed_ms":"bad","promoted":true,"signal":null}"#,
+    )
+    .unwrap();
+    assert!(records::job_facts(session.directory()).is_empty());
 }

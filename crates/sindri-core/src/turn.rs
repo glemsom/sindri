@@ -82,6 +82,7 @@ impl Exit {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Acted {
+    pub original_text: Option<String>,
     pub text: String,
     pub bytes: u64,
     pub elapsed: Duration,

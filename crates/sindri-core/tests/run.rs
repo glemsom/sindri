@@ -144,6 +144,7 @@ impl Executor for Tools {
             return Err(SecretSet::default().redact("the command could not be run"));
         }
         Ok(Acted {
+            original_text: None,
             text: String::from("exit 0\n"),
             bytes: self.bytes,
             elapsed: self.elapsed,
@@ -538,6 +539,7 @@ fn a_responder_is_handed_the_very_turn_the_run_keeps() {
         text: String::from("running it"),
         calls: vec![Call::new("toolu_1", "bash", r#"{"command":"true"}"#)],
         results: vec![Acted {
+            original_text: None,
             text: String::from("exit 0\n"),
             bytes: 0,
             elapsed: Duration::ZERO,
@@ -608,6 +610,7 @@ fn a_run_keeps_the_very_turn_it_took() {
         text: String::from("let me list them"),
         calls: vec![Call::new("toolu_1", "bash", r#"{"command":"true"}"#)],
         results: vec![Acted {
+            original_text: None,
             text: String::from("exit 0\n"),
             bytes: 0,
             elapsed: Duration::ZERO,
@@ -2385,4 +2388,53 @@ fn a_completed_jobs_later_output_is_reconciled_without_rebilling_its_promotion()
     );
     assert_eq!(run.spent(), reconciled);
     assert_eq!(run.history()[0], promoting);
+}
+
+#[test]
+fn calls_returned_after_background_budget_exhaustion_receive_terminal_results() {
+    struct SlowReply;
+    impl Responder for SlowReply {
+        fn respond(&self, _: &Request, _: &mut dyn Deltas) -> Result<Reply, Failure> {
+            std::thread::sleep(Duration::from_millis(800));
+            Ok(Reply::asking(
+                "too late",
+                [command("true"), command("false")],
+            ))
+        }
+    }
+    let root = tempfile::tempdir().unwrap();
+    let boundary =
+        Boundary::from_config(&Config::default(), root.path(), Enforcement::Unsafe).unwrap();
+    let shell = Shell::new(boundary, root.path(), Catalog::default())
+        .jobs(root.path().join("jobs"))
+        .unwrap();
+    let mut run = Run::new(
+        "start",
+        Scripted::answering([Reply::asking(
+            "start",
+            [Call::new(
+                "start",
+                "bash",
+                r#"{"command":"sleep 30","background":true}"#,
+            )],
+        )]),
+        shell.clone(),
+    );
+    run.turn(&mut (), &mut ());
+    let mut next = Run::new("next", SlowReply, shell).limits(Limits::new(
+        10,
+        Duration::from_millis(500),
+        1024,
+    ));
+    assert_eq!(
+        next.turn(&mut (), &mut ()),
+        State::Stopped(Stop::Budget(Budget::Clock))
+    );
+    let turn = &next.history()[0];
+    assert_eq!(turn.results.len(), turn.calls.len());
+    assert!(
+        turn.results
+            .iter()
+            .all(|result| !result.exit.is_ok() && result.text.contains("not executed"))
+    );
 }

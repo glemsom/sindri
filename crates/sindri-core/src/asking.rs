@@ -128,13 +128,8 @@ impl From<Answer> for Reply {
 pub(crate) fn replay(turn: &crate::turn::Turn) -> crate::turn::Turn {
     let mut turn = turn.clone();
     for result in &mut turn.results {
-        if let Some((original, _)) = result.text.split_once("\n\njobs:\n") {
-            result.text = original.to_owned();
-        }
-        if result.exit == crate::turn::Exit::Promoted
-            && let Some((original, _)) = result.text.split_once("\noutput preview:\n")
-        {
-            result.text = original.to_owned();
+        if let Some(original) = result.original_text.take() {
+            result.text = original;
         }
     }
     turn
