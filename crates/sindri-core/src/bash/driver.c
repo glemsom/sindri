@@ -1,6 +1,9 @@
 #include <config.h>
 #include <builtins.h>
 #include <variables.h>
+#include <shell.h>
+#include <version.h>
+#include <string.h>
 #include <builtins/common.h>
 #include <errno.h>
 #include <stdint.h>
@@ -25,6 +28,10 @@ static void receive(void *buffer, size_t size)
 static int drive(WORD_LIST *args)
 {
     (void)args;
+    if (strcmp(dist_version, DISTVERSION) != 0 || build_version != BUILDVERSION) {
+        builtin_error("Bash development headers do not match runtime version/build");
+        return 125;
+    }
     if (write(3, "ready\n", 6) != 6)
         _exit(125);
     for (;;) {

@@ -60,6 +60,11 @@ impl Persistent {
             program: SHELL.into(),
             reason: reason.into(),
         };
+        if !cfg!(feature = "experimental-native-bash") {
+            return Err(error(
+                "persistent Bash foundation is unavailable: experimental-native-bash is not enabled; release compatibility remains unresolved",
+            ));
+        }
         if command.contains('\0') {
             return Err(error("Bash commands cannot contain NUL bytes"));
         }
@@ -103,7 +108,8 @@ impl Persistent {
             .map_err(|e| error(&e.to_string()))?;
             let quote = |path: &Path| path.display().to_string().replace('\'', "'\\''");
             let bootstrap = format!(
-                "exec 3<&0; exec 0</dev/null; exec 4<'{}'; enable -f '{}' sindri_driver && sindri_driver",
+                "[[ $BASH_VERSION == '{}' ]] || {{ printf 'unsupported Bash version\\n' >&2; exit 125; }}; exec 3<&0; exec 0</dev/null; exec 4<'{}'; enable -f '{}' sindri_driver && sindri_driver",
+                env!("SINDRI_BASH_VERSION"),
                 quote(&path),
                 quote(&driver)
             );

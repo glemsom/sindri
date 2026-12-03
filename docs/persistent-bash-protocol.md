@@ -15,22 +15,45 @@ writing to them or replacing them; those commands can damage their own session.
 
 ## Build and compatibility constraints
 
-Building requires a C compiler and GNU Bash development headers, by default in
-`/usr/include/bash`. Set `CC` and `BASH_INCLUDE_DIR` to override these locations.
-The resulting shared object is embedded in sindri-core and extracted into the
-launch temp directory before loading. Failure to compile or load is fatal, not a
-fallback to a different shell execution mode.
+The native evaluator is disabled by default. Default builds need no Bash headers
+or driver compiler; Bash execution returns an explicit unavailable-foundation
+error. This is a migration gate, not a working release or a legacy execution
+fallback. Do not ship this branch as a completed replacement.
 
-This uses Bash's internal `parse_and_execute` ABI. The build headers, target
-architecture, runtime Bash and dynamic C runtime must be compatible. Automatic
-ABI/version validation, distributable musl/cross builds, and a supported Bash
-version matrix remain unresolved; the current build targets the native host.
-This is migration work, not a release-ready portable protocol.
+For native Linux GNU development, enable sindri-core's
+`experimental-native-bash` Cargo feature. This requires a C compiler and GNU Bash
+development headers (`CC`, `BASH_INCLUDE_DIR`, default `/usr/include/bash`).
+`BASH_DRIVER_BASH` selects the build-time Bash (default `/bin/bash`). Runtime
+Bash must have the identical full BASH_VERSION, checked before loading the
+embedded library. The builtin also checks header distribution/build versions
+before evaluating commands. Cross and musl feature builds fail explicitly.
 
-The evaluator is a native builtin, not Bash's top-level script reader. Diagnostic
-source names and builtin call-stack introspection therefore differ from a script.
-No claim is made that every introspective shell variable or top-level `return`
-has identical semantics to Bash reading a script directly.
+These checks reject known mismatches; they do not prove ABI compatibility.
+Bash exposes no stable ABI fingerprint for its internal structs, configure
+options, vendor patches or `parse_and_execute`. Matching version strings cannot
+validate those properties. Use only a trusted matching Bash/header/toolchain
+installation for development. The library still depends on that host's libc.
+
+The existing release probe builds a static x86_64-unknown-linux-musl executable
+with cargo-zigbuild and rejects dynamic loaders and store paths. CI uses devbox
+without Bash development headers. A host-compiled shared library is not a
+portable extension of that release contract, even when embedded in a static
+Rust executable. Full release and default execution suites remain blocked.
+
+A maintainer decision is required before enabling production execution:
+- Own and distribute a pinned Bash plus matching driver/configuration and libc
+  strategy, accepting packaging, licensing and security-update responsibility.
+- Redesign around a supported external evaluator/protocol, proving persistent
+  state and completion semantics without internal Bash ABI dependencies.
+- Explicitly change the supported release/runtime contract to managed native
+  Bash installations with matching headers; version checks alone are not enough.
+
+On the tested Bash 5.3.20(1)-release, function return preserves its status;
+top-level return reports status 2 and leaves readiness intact. DEBUG runs for
+submitted commands, not completion reporting; ERR runs on failure and `$?`
+survives between submissions. Unhandled errexit terminates readiness rather
+than continuing or restarting. These are launch-seam regressions, not a claim
+of identical diagnostic source names or call-stack introspection to a script.
 
 Asynchronous output attribution, background budget accounting, recoverable
 foreground cancellation and complete descendant ownership are outside this

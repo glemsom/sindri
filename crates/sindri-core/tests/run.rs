@@ -2979,3 +2979,33 @@ fn incomplete_syntax_cannot_consume_the_next_call_or_completion() {
         );
     }
 }
+
+#[test]
+fn native_evaluator_preserves_debug_err_return_and_errexit_behavior() {
+    let (_root, workspace, boundary) = ground();
+    let shell = Shell::new(boundary, &workspace, Catalog::default());
+    let call = |line: &str| {
+        shell
+            .execute(
+                &Call::new(
+                    "state",
+                    "bash",
+                    serde_json::json!({"command": line}).to_string(),
+                ),
+                &Loaded::default(),
+            )
+            .unwrap()
+    };
+    assert_eq!(call("f() { return 7; }; f").exit, Exit::Code(7));
+    assert_eq!(call("return 9").exit, Exit::Code(2));
+    assert_eq!(call("printf alive").text, "alive");
+    call("trap 'printf \"debug:%s\\n\" \"$BASH_COMMAND\"' DEBUG");
+    assert_eq!(call("printf body").text, "debug:printf body\nbody");
+    call("trap - DEBUG; trap 'printf err' ERR");
+    assert_eq!(call("false").text, "err");
+    assert_eq!(call("printf '%s' $?").text, "1");
+    let ended = call("set -e; false; printf unreachable");
+    assert_eq!(ended.exit, Exit::Code(1));
+    assert!(!ended.text.contains("unreachable"));
+    assert!(call("printf restarted").text.contains("unavailable"));
+}
