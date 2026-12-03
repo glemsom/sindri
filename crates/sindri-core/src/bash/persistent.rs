@@ -14,6 +14,7 @@ struct Session {
     child: Child,
     control: UnixStream,
     shell_pid: u32,
+    identity: Vec<u8>,
     stdout: std::process::ChildStdout,
     stderr: std::process::ChildStderr,
 }
@@ -56,6 +57,9 @@ impl Persistent {
             program: SHELL.into(),
             reason: reason.into(),
         };
+        if command.contains('\0') {
+            return Err(error("Bash commands cannot contain NUL bytes"));
+        }
         if self.lost {
             return Ok(Outcome {
                 enforcement: boundary.enforcement(),
@@ -72,7 +76,7 @@ impl Persistent {
             control
                 .set_nonblocking(true)
                 .map_err(|e| error(&e.to_string()))?;
-            let bootstrap = "exec 3<&0; exec 0</dev/null; builtin printf 'ready\\n' >&3; while IFS= builtin read -r __sindri_command <&3; do builtin eval -- \"$__sindri_command\"; builtin printf '%s\\n' \"$?\" >&3; done";
+            let bootstrap = "exec 3<&0; exec 0</dev/null; builtin printf 'ready\\n' >&3; while IFS= builtin read -r -d '' __sindri_command <&3; do builtin eval -- \"$__sindri_command\"; builtin printf '%s\\n' \"$?\" >&3; done";
             let mut child = spawn_shell(
                 boundary,
                 temp,
@@ -110,7 +114,10 @@ impl Persistent {
                     return Err(error("cannot locate persistent Bash"));
                 }
             };
+            let identity = std::fs::read(format!("/proc/{shell_pid}/cmdline"))
+                .map_err(|e| error(&e.to_string()))?;
             self.state = Some(Session {
+                identity,
                 shell_pid,
                 stdout: child.stdout.take().unwrap(),
                 stderr: child.stderr.take().unwrap(),
@@ -119,19 +126,8 @@ impl Persistent {
             });
         }
         let session = self.state.as_mut().unwrap();
-        // Quoting keeps multiline commands a single transport record without a subshell.
-        let quoted = format!(
-            "$'{}'",
-            command
-                .replace('\\', "\\\\")
-                .replace('\'', "\\'")
-                .replace('\n', "\\n")
-                .replace('\r', "\\r")
-        );
-        if writeln!(session.control, "builtin eval -- {quoted}").is_err() {
-            self.stop();
-            return Err(error("persistent shell lost command readiness"));
-        }
+        let record = format!("{command}\0");
+        let mut pending = record.as_bytes();
         let started = Instant::now();
         let mut status = Vec::new();
         let mut stdout = Vec::new();
@@ -141,6 +137,21 @@ impl Persistent {
         let code = loop {
             drain(&mut session.stdout, &mut stdout);
             drain(&mut session.stderr, &mut stderr);
+            if !pending.is_empty() {
+                match session.control.write(pending) {
+                    Ok(0) => {
+                        self.lost = true;
+                        break None;
+                    }
+                    Ok(count) => pending = &pending[count..],
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                    Err(_) => {
+                        self.lost = true;
+                        break None;
+                    }
+                }
+            }
             let mut byte = [0];
             match session.control.read(&mut byte) {
                 Ok(1) if byte[0] == b'\n' => break String::from_utf8_lossy(&status).parse().ok(),
@@ -155,7 +166,10 @@ impl Persistent {
                     break None;
                 }
             }
-            if !is_bash(session.shell_pid) {
+            if !is_bash(session.shell_pid)
+                || std::fs::read(format!("/proc/{}/cmdline", session.shell_pid))
+                    .is_ok_and(|identity| identity != session.identity)
+            {
                 self.lost = true;
                 if std::fs::read_link(format!("/proc/{}/exe", session.shell_pid)).is_err() {
                     break session.child.wait().ok().and_then(|status| status.code());

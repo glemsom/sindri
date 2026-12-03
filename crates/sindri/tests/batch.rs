@@ -2014,34 +2014,21 @@ fn a_real_child_provider_failure_keeps_the_successful_sibling_answer() {
 }
 
 #[test]
-fn batch_refuses_explicit_background_before_starting_any_work() {
+fn batch_rejects_removed_background_argument_and_allows_model_recovery() {
     let ground = Ground::new();
-    let wire = Wire::answering(vec![bash_arguments_reply(serde_json::json!({
-        "command": "touch started; sleep 30",
-        "background": true
-    }))]);
-    let output = ground
-        .asking(&wire, "start a server")
-        .args(["--format", "json"])
-        .output()
-        .expect("a real batch launch");
-
-    assert_eq!(output.status.code(), Some(1));
-    let stdout = text(&output.stdout);
-    let (value, _) = object(&stdout);
-    assert_eq!(value["stopped"], "error");
-    assert!(value.get("answer").is_none());
-    let reason = text(&output.stderr);
-    assert!(reason.contains("background promotion refused"), "{reason}");
-    assert!(
-        reason.contains("batch"),
-        "the refusal names its reason: {reason}"
-    );
+    let wire = Wire::answering(vec![
+        bash_arguments_reply(serde_json::json!({
+            "command": "touch started",
+            "background": true
+        })),
+        Reply::stream(ANTHROPIC),
+    ]);
+    let output = ground.asking(&wire, "start a server").output().unwrap();
+    assert!(output.status.success(), "{}", text(&output.stderr));
     assert!(!ground.workspace.join("started").exists());
-    assert!(!ground.session().join("jobs").exists());
-    assert_eq!(wire.requests().len(), 1);
+    assert_eq!(wire.requests().len(), 2);
     let transcript = std::fs::read_to_string(ground.session().join("transcript.jsonl")).unwrap();
-    assert!(transcript.contains("background promotion refused"));
+    assert!(transcript.contains("no longer supported"));
 }
 
 #[test]

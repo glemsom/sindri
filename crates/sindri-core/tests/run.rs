@@ -2632,3 +2632,88 @@ fn dropping_the_launch_shell_reaps_detached_and_disowned_descendants() {
         "descendant survived launch shutdown"
     );
 }
+
+#[test]
+fn replacing_the_shell_with_bash_reports_loss_without_waiting_for_timeout() {
+    let (_root, workspace, boundary) = ground();
+    let shell = Shell::new(boundary, &workspace, Catalog::default());
+    let started = std::time::Instant::now();
+    let result = shell
+        .execute(&command("exec bash -c 'sleep 2; :'"), &Loaded::default())
+        .unwrap();
+    assert!(started.elapsed() < Duration::from_secs(1));
+    assert!(result.text.contains("lost command readiness"));
+    assert!(
+        shell
+            .execute(&command("true"), &Loaded::default())
+            .unwrap()
+            .text
+            .contains("unavailable")
+    );
+}
+
+#[test]
+fn large_commands_are_delivered_completely_without_losing_state() {
+    let (_root, workspace, _) = ground();
+    let config = Config {
+        timeout: Some(2),
+        ..Config::default()
+    };
+    let boundary = Boundary::from_config(&config, &workspace, Enforcement::Unsafe).unwrap();
+    let shell = Shell::new(boundary, &workspace, Catalog::default());
+    let payload = "x".repeat(2 * 1024 * 1024);
+    let call = Call::new(
+        "large",
+        "bash",
+        serde_json::json!({"command": format!("value='{payload}'; printf %s ${{#value}}")})
+            .to_string(),
+    );
+    let result = shell.execute(&call, &Loaded::default()).unwrap();
+    assert_eq!(result.text, "2097152");
+    assert_eq!(
+        shell
+            .execute(&command("printf %s ${#value}"), &Loaded::default())
+            .unwrap()
+            .text,
+        "2097152"
+    );
+}
+
+#[test]
+fn err_traps_expose_the_single_eval_boundary() {
+    let (_root, workspace, boundary) = ground();
+    let shell = Shell::new(boundary, &workspace, Catalog::default());
+    let call = |line: &str| {
+        shell
+            .execute(
+                &Call::new(
+                    "trap",
+                    "bash",
+                    serde_json::json!({"command": line}).to_string(),
+                ),
+                &Loaded::default(),
+            )
+            .unwrap()
+    };
+    call("set -E; trap 'printf error >> errors' ERR");
+    assert_eq!(call("false").exit, Exit::Code(1));
+    assert_eq!(
+        std::fs::read_to_string(workspace.join("errors")).unwrap(),
+        "errorerror"
+    );
+    assert_eq!(call("return 7").exit, Exit::Code(2));
+}
+
+#[test]
+fn nul_commands_are_rejected_without_executing_a_prefix() {
+    let (_root, workspace, boundary) = ground();
+    let shell = Shell::new(boundary, &workspace, Catalog::default());
+    let call = Call::new(
+        "nul",
+        "bash",
+        serde_json::json!({"command": "touch started\0printf forged"}).to_string(),
+    );
+    let result = shell.execute(&call, &Loaded::default());
+    assert!(result.is_err() || result.unwrap().exit == Exit::Code(1));
+    assert!(!workspace.join("started").exists());
+}
