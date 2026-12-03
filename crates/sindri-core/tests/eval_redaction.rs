@@ -138,6 +138,7 @@ fn written(ground: &Ground) -> Vec<String> {
         .wrote(&Turn {
             calls: vec![call],
             results: vec![Acted {
+                original_text: None,
                 text: format!("{SECRET}\n"),
                 bytes: 7,
                 elapsed: Duration::from_millis(3),

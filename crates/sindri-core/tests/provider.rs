@@ -404,6 +404,7 @@ fn failed_tool_outcomes_are_explicit_on_chat_and_responses() {
             arguments: r#"{"command":"exit 1"}"#.into(),
         });
         turn.results.push(Acted {
+            original_text: None,
             text: "plausible success prefix".into(),
             bytes: 0,
             elapsed: std::time::Duration::ZERO,
@@ -550,4 +551,45 @@ fn injected_jobs_spend_reserved_headroom_without_causing_admission_refusal() {
         let injected = base.clone().capacity(Some(window), 32, 4096).jobs(jobs);
         assert!(injected.guard_capacity().is_ok());
     }
+}
+
+#[test]
+fn combined_escaped_job_injection_never_prevents_admission() {
+    use sindri_core::turn::{Acted, Call, Exit, Turn};
+    let mut turn = Turn::answered(1, "work", "started");
+    for id in 0..8 {
+        turn.calls.push(Call::new(id.to_string(), "bash", "{}"));
+        turn.results.push(Acted {
+            original_text: Some("not finished; log: journal".into()),
+            text: format!(
+                "not finished; log: journal\noutput preview:\n{}\n\njobs:\n{}",
+                "\"\\\n".repeat(256),
+                "\"\\\n".repeat(256)
+            ),
+            bytes: 0,
+            elapsed: std::time::Duration::ZERO,
+            exit: Exit::Promoted,
+        });
+    }
+    let mut original = turn.clone();
+    for result in &mut original.results {
+        result.text = result.original_text.take().unwrap();
+    }
+    let base = Ask::new(Wire::Anthropic, "claude-sonnet-4-6")
+        .prompt("hi")
+        .turns([original]);
+    let window = (1..20000)
+        .find(|window| {
+            base.clone()
+                .capacity(Some(*window), 32, 128)
+                .guard_capacity()
+                .is_ok()
+        })
+        .unwrap();
+    let injected = Ask::new(Wire::Anthropic, "claude-sonnet-4-6")
+        .prompt("hi")
+        .turns([turn])
+        .capacity(Some(window), 32, 128)
+        .jobs("jobs: running");
+    assert!(injected.guard_capacity().is_ok());
 }

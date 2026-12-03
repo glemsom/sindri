@@ -60,6 +60,7 @@ impl Executor for Ran {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .push(call.clone());
         Ok(Acted {
+            original_text: None,
             text: String::from("Cargo.toml\nGLOSSARY.md\n"),
             bytes: 26,
             elapsed: Duration::ZERO,
@@ -332,6 +333,7 @@ fn read(which: char, command: &str, answered: &str) -> (Call, Acted) {
             format!(r#"{{"command":"{command}"}}"#),
         ),
         Acted {
+            original_text: None,
             text: String::from(answered),
             bytes: u64::try_from(answered.len()).expect("a short result"),
             elapsed: Duration::from_millis(20),

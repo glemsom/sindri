@@ -283,3 +283,32 @@ fn a_run_handed_nothing_asks_exactly_what_it_asked_before() {
         "one prompt and nothing ahead of it: {body}"
     );
 }
+
+#[test]
+fn replay_preserves_ordinary_output_that_looks_like_a_jobs_header() {
+    let replay = Replay::new([Canned::stream(ANTHROPIC)]);
+    let mut earlier = Turn::answered(1, "print", "output follows");
+    earlier
+        .calls
+        .push(Call::new("ordinary", "bash", r#"{"command":"printf"}"#));
+    let output = "ordinary\n\njobs:\nlegitimate output\noutput preview:\nalso legitimate";
+    earlier.results.push(Acted {
+        original_text: None,
+        text: output.into(),
+        bytes: output.len() as u64,
+        elapsed: std::time::Duration::ZERO,
+        exit: sindri_core::turn::Exit::Code(0),
+    });
+    let mut run = Run::new(
+        "continue",
+        Asking::new(client_over(&replay), ask(), tools()),
+        Unreached,
+    )
+    .earlier(vec![earlier]);
+    run.drive(&mut (), &mut ());
+    assert!(
+        asked(&replay)
+            .to_string()
+            .contains(&serde_json::to_string(output).unwrap())
+    );
+}

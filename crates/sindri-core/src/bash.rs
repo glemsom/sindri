@@ -6,7 +6,7 @@ use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::pipe::Stream;
 use crate::policy::{Boundary, BoundaryError, Enforcement, Network, SYSTEM_SSH_CONFIG_D};
@@ -89,12 +89,24 @@ struct Job {
     writer: thread::JoinHandle<std::io::Result<()>>,
 }
 
-#[derive(Serialize)]
-struct Status {
-    exit: Option<i32>,
-    elapsed_ms: u64,
+#[derive(Deserialize, Serialize)]
+pub(crate) struct Status {
+    pub(crate) exit: Option<i32>,
+    pub(crate) elapsed_ms: u64,
     promoted: bool,
-    signal: Option<i32>,
+    pub(crate) signal: Option<i32>,
+}
+
+impl Status {
+    pub(crate) fn read(job: &Path) -> std::io::Result<Option<Self>> {
+        match std::fs::read(job.join("status")) {
+            Ok(bytes) => serde_json::from_slice(&bytes)
+                .map(Some)
+                .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
 }
 
 impl Jobs {
@@ -116,16 +128,21 @@ impl Jobs {
             String::from("jobs:\nid state elapsed_ms exit bytes output (tail in journal)\n");
         notices.sort_by_key(|(_, _, collected)| *collected);
         for (path, started, collected) in notices.iter_mut().take(MAX_RUNNING_JOBS) {
-            let status = std::fs::read(path.join("status"))
-                .ok()
-                .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok());
+            let status = match Status::read(path) {
+                Ok(status) => status,
+                Err(_) => continue,
+            };
             let elapsed = status
                 .as_ref()
-                .and_then(|s| s["elapsed_ms"].as_u64())
+                .map(|s| s.elapsed_ms)
                 .unwrap_or_else(|| started.elapsed().as_millis() as u64);
             let exit = status
                 .as_ref()
-                .map(|s| s["exit"].to_string())
+                .map(|s| {
+                    s.exit
+                        .map(|exit| exit.to_string())
+                        .unwrap_or_else(|| "null".into())
+                })
                 .unwrap_or_else(|| "-".into());
             let state = if *collected {
                 "collected"

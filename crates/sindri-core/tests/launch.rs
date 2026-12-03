@@ -2207,6 +2207,7 @@ fn near_capacity_launch_requests_a_model_summary_before_continuing() {
         r#"{"command":"printf evidence"}"#,
     ));
     evidence.results.push(sindri_core::turn::Acted {
+        original_text: None,
         text: "EXACT_EVIDENCE_616".into(),
         bytes: 18,
         elapsed: std::time::Duration::ZERO,
@@ -2293,6 +2294,7 @@ fn failed_model_summary_retains_material_and_sends_no_continuation() {
         r#"{"command":"printf evidence"}"#,
     ));
     evidence.results.push(sindri_core::turn::Acted {
+        original_text: None,
         text: "EXACT_EVIDENCE_616".into(),
         bytes: 18,
         elapsed: std::time::Duration::ZERO,
@@ -3303,6 +3305,7 @@ fn successful_summary_usage_is_reported_when_continuation_fails() {
         r#"{"command":"printf evidence"}"#,
     ));
     evidence.results.push(sindri_core::turn::Acted {
+        original_text: None,
         text: "EXACT_EVIDENCE_616".into(),
         bytes: 18,
         elapsed: std::time::Duration::ZERO,
@@ -3452,6 +3455,7 @@ fn oversized_summary_is_charged_without_replacing_original_material() {
         r#"{"command":"printf evidence"}"#,
     ));
     evidence.results.push(sindri_core::turn::Acted {
+        original_text: None,
         text: "EXACT_EVIDENCE_616".into(),
         bytes: 18,
         elapsed: std::time::Duration::ZERO,
