@@ -67,7 +67,7 @@ impl ToolSet {
                     "background": {
                         "type": "boolean",
                         "default": false,
-                        "description": "Request promotion without waiting for the call timeout for a long-lived server, watcher or log follower. Leave false or omit for ordinary commands expected to finish: a plain call waits for the result and promotes only at its timeout. An immediately finished command still returns its real result and creates no job. Batch launches refuse explicit background promotion."
+                        "description": "Promote a long-lived server, watcher or log follower without waiting for timeout. Leave false or omit for ordinary commands: a plain call waits for completion, promoting only at timeout. Immediately finished commands return their real result without creating a job. Batch launches refuse explicit background promotion."
                     }
                 },
                 "required": ["command"],
