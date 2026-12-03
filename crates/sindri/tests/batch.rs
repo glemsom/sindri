@@ -1357,7 +1357,11 @@ fn a_launch_asked_for_network_isolation_commands_no_network_and_its_child_launch
 }
 
 fn bash_reply(command: &str) -> Reply {
-    let input = serde_json::json!({"command": command}).to_string();
+    bash_arguments_reply(serde_json::json!({"command": command}))
+}
+
+fn bash_arguments_reply(arguments: serde_json::Value) -> Reply {
+    let input = arguments.to_string();
     let body = TOOL_USE.replace(
         "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"command\\\":\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\" \\\"ls\\\"}\"}}",
         &format!("data: {}", serde_json::json!({"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":input}})),
@@ -2004,4 +2008,93 @@ fn a_real_child_provider_failure_keeps_the_successful_sibling_answer() {
     assert!(request.contains("status=success"), "{request}");
     assert!(request.contains(ANSWER));
     assert!(!request.contains("unknown model"));
+}
+
+#[test]
+fn batch_refuses_explicit_background_before_starting_any_work() {
+    let ground = Ground::new();
+    let wire = Wire::answering(vec![bash_arguments_reply(serde_json::json!({
+        "command": "touch started; sleep 30",
+        "background": true
+    }))]);
+    let output = ground
+        .asking(&wire, "start a server")
+        .args(["--format", "json"])
+        .output()
+        .expect("a real batch launch");
+
+    assert_eq!(output.status.code(), Some(1));
+    let stdout = text(&output.stdout);
+    let (value, _) = object(&stdout);
+    assert_eq!(value["stopped"], "error");
+    assert!(value.get("answer").is_none());
+    let reason = text(&output.stderr);
+    assert!(reason.contains("background promotion refused"), "{reason}");
+    assert!(
+        reason.contains("batch"),
+        "the refusal names its reason: {reason}"
+    );
+    assert!(!ground.workspace.join("started").exists());
+    assert!(!ground.session().join("jobs").exists());
+    assert_eq!(wire.requests().len(), 1);
+    let transcript = std::fs::read_to_string(ground.session().join("transcript.jsonl")).unwrap();
+    assert!(transcript.contains("background promotion refused"));
+}
+
+#[test]
+fn batch_timeout_kills_work_instead_of_promoting_it() {
+    let ground = Ground::new();
+    let wire = Wire::answering(vec![
+        bash_reply("echo $$ > leader; sleep 30 & echo $! > descendant; wait"),
+        Reply::stream(ANTHROPIC),
+    ]);
+    let started = std::time::Instant::now();
+    let mut command = ground.asking(&wire, "run slow work");
+    if sandbox_refusal().is_none() {
+        command.arg("--yolo-unsafe");
+    }
+    let output = command
+        .env("SINDRI_TIMEOUT", "1")
+        .args(["--format", "json"])
+        .output()
+        .expect("a real batch launch");
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert!(started.elapsed() < Duration::from_secs(15));
+    let transcript = std::fs::read_to_string(ground.session().join("transcript.jsonl")).unwrap();
+    assert!(transcript.contains("timed_out"), "{transcript}");
+    assert!(!transcript.contains("\"exit\":\"promoted\""));
+    assert!(!ground.session().join("jobs").exists());
+    for name in ["leader", "descendant"] {
+        let pid = std::fs::read_to_string(ground.workspace.join(name)).unwrap();
+        let status = Command::new("kill")
+            .args(["-0", pid.trim()])
+            .status()
+            .unwrap();
+        assert!(!status.success(), "{name} must not outlive the batch call");
+    }
+}
+
+#[test]
+fn ordinary_batch_json_keeps_its_exact_byte_contract() {
+    let ground = Ground::new();
+    let wire = Wire::answering(vec![Reply::stream(ANTHROPIC)]);
+    let output = ground
+        .asking(&wire, "answer without tools")
+        .args(["--format", "json"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = text(&output.stdout);
+    let (value, _) = object(&stdout);
+    let expected = format!(
+        "{{\"answer\":\"Hello world\",\"session\":\"{}\",\"turns\":1,\"stopped\":\"final\",\"model\":\"claude-sonnet-4-6\",\"duration_ms\":{},\"tool_calls\":0,\"usage\":{},\"enforcement\":\"{}\",\"command_ms\":0,\"output_bytes\":0}}\n",
+        ground.session().file_name().unwrap().to_string_lossy(),
+        value["duration_ms"],
+        format!(
+            "{{\"input\":11,\"output\":7,\"total\":18,\"request_ms\":{}}}",
+            value["usage"]["request_ms"]
+        ),
+        ground.enforcement(),
+    );
+    assert_eq!(stdout, expected);
 }
