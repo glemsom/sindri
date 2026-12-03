@@ -329,6 +329,9 @@ pub trait Responder {
 }
 
 pub trait Executor {
+    fn background_spending(&self) -> Spent {
+        Spent::default()
+    }
     fn execute(&self, call: &Call, loaded: &Loaded) -> Result<Acted, Redacted>;
 }
 
@@ -510,6 +513,7 @@ pub struct Run<R, A> {
     tools: Vec<String>,
     cancel: Cancel,
     spent: Spent,
+    background_spent: Spent,
     turns: u32,
     loaded: Loaded,
     earlier: Vec<Turn>,
@@ -520,7 +524,9 @@ pub struct Run<R, A> {
 
 impl<R: Responder, A: Executor> Run<R, A> {
     pub fn new(prompt: impl Into<String>, responder: R, executor: A) -> Run<R, A> {
+        let background_spent = executor.background_spending();
         Run {
+            background_spent,
             prompt: prompt.into(),
             responder,
             executor,
@@ -614,10 +620,20 @@ impl<R: Responder, A: Executor> Run<R, A> {
         self.loaded.clear();
     }
 
+    fn reconcile_jobs(&mut self) {
+        let current = self.executor.background_spending();
+        self.spent.charge(
+            current.clock.saturating_sub(self.background_spent.clock),
+            current.output.saturating_sub(self.background_spent.output),
+        );
+        self.background_spent = current;
+    }
+
     pub fn turn(&mut self, deltas: &mut dyn Deltas, witness: &mut dyn Witness) -> State {
         if !self.state.is_running() {
             return self.state();
         }
+        self.reconcile_jobs();
         if self.cancel.is_set() {
             self.settle(Stop::Cancelled);
             return self.state();
@@ -683,11 +699,18 @@ impl<R: Responder, A: Executor> Run<R, A> {
         if self.responder.compacted() {
             witness.told(Told::Compacted { turn: self.turns });
         }
+        self.reconcile_jobs();
+        if let Some(budget) = self.spent.exhausted(&self.limits) {
+            self.settle(Stop::Budget(budget));
+        }
         let mut results = Vec::with_capacity(reply.calls.len());
         if !reply.calls.is_empty() {
             witness.told(Told::Waiting { turn: self.turns });
         }
         for call in &reply.calls {
+            if !self.state.is_running() {
+                break;
+            }
             let acted = match self.executor.execute(call, &self.loaded) {
                 Ok(acted) => acted,
                 Err(message) => {
@@ -702,6 +725,7 @@ impl<R: Responder, A: Executor> Run<R, A> {
                 }
             };
             self.spent.charge(acted.elapsed, acted.bytes);
+            self.reconcile_jobs();
             results.push(acted);
             if self.cancel.is_set() {
                 self.settle(Stop::Cancelled);
@@ -999,6 +1023,15 @@ impl Arm {
 }
 
 impl Executor for Shell {
+    fn background_spending(&self) -> Spent {
+        let (clock, output) = self
+            .jobs
+            .as_ref()
+            .map(|jobs| jobs.spending())
+            .unwrap_or_default();
+        Spent { clock, output }
+    }
+
     fn execute(&self, call: &Call, loaded: &Loaded) -> Result<Acted, Redacted> {
         match Arm::of(&call.name) {
             Some(Arm::Bash) => self.bash(&call.arguments),

@@ -79,6 +79,11 @@ pub struct Jobs {
 
 #[derive(Debug)]
 struct Job {
+    started: Instant,
+    charged: Duration,
+    path: PathBuf,
+    bytes: u64,
+    ended: std::sync::Arc<std::sync::Mutex<Option<Duration>>>,
     stopping: std::sync::Arc<std::sync::atomic::AtomicBool>,
     writer: thread::JoinHandle<std::io::Result<()>>,
 }
@@ -115,6 +120,27 @@ impl Jobs {
         children.clear();
     }
 
+    pub fn spending(&self) -> (Duration, u64) {
+        let children = self.children.lock().expect("jobs lock");
+        children
+            .iter()
+            .fold((Duration::ZERO, 0), |(clock, bytes), job| {
+                let elapsed = job
+                    .ended
+                    .lock()
+                    .expect("job ending lock")
+                    .unwrap_or_else(|| job.started.elapsed());
+                let written = ["out", "err"]
+                    .iter()
+                    .filter_map(|name| std::fs::metadata(job.path.join(name)).ok().map(|m| m.len()))
+                    .sum::<u64>();
+                (
+                    clock + elapsed.saturating_sub(job.charged),
+                    bytes + written.saturating_sub(job.bytes),
+                )
+            })
+    }
+
     fn promote(
         &self,
         command: &str,
@@ -122,21 +148,15 @@ impl Jobs {
         stdout: Stream,
         stderr: Stream,
         started: Instant,
+        budget: Duration,
     ) -> std::io::Result<Option<Promotion>> {
         let mut children = self.children.lock().expect("jobs lock");
-        let mut index = 0;
-        while index < children.len() {
-            if children[index].writer.is_finished() {
-                children
-                    .remove(index)
-                    .writer
-                    .join()
-                    .expect("job writer panicked")?;
-            } else {
-                index += 1;
-            }
-        }
-        if children.len() >= MAX_RUNNING_JOBS {
+        if children
+            .iter()
+            .filter(|job| !job.writer.is_finished())
+            .count()
+            >= MAX_RUNNING_JOBS
+        {
             stop(&mut child);
             let _ = child.wait();
             return Ok(None);
@@ -162,21 +182,29 @@ impl Jobs {
             stop(&mut child);
             let _ = child.wait();
         }
-        if recorded.is_ok() {
+        if let Ok(promotion) = &recorded {
             let stopping = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
             let requested = std::sync::Arc::clone(&stopping);
+            let charged = started.elapsed();
+            let bytes = promotion.bytes;
+            let job_path = path.clone();
+            let ended = std::sync::Arc::new(std::sync::Mutex::new(None));
+            let finished = ended.clone();
             let writer = thread::spawn(move || {
                 use std::os::unix::process::ExitStatusExt;
                 let ending = loop {
                     if let Some(ending) = child.try_wait()? {
                         break ending;
                     }
-                    if requested.load(std::sync::atomic::Ordering::Acquire) {
+                    if requested.load(std::sync::atomic::Ordering::Acquire)
+                        || started.elapsed() >= budget
+                    {
                         stop(&mut child);
                         break child.wait()?;
                     }
                     thread::sleep(MAX_NAP);
                 };
+                *finished.lock().expect("job ending lock") = Some(started.elapsed());
                 while !stdout.finished() || !stderr.finished() {
                     thread::sleep(Duration::from_millis(1));
                 }
@@ -194,7 +222,15 @@ impl Jobs {
                 serde_json::to_writer(file, &status)?;
                 std::fs::rename(temporary, path.join("status"))
             });
-            children.push(Job { stopping, writer });
+            children.push(Job {
+                started,
+                charged,
+                path: job_path,
+                bytes,
+                ended,
+                stopping,
+                writer,
+            });
         }
         recorded.map(Some)
     }
@@ -611,7 +647,14 @@ fn run_supervised(
         if Instant::now() >= deadline {
             if let Some(jobs) = jobs {
                 let promoted = jobs
-                    .promote(command_line, child, stdout, stderr, started)
+                    .promote(
+                        command_line,
+                        child,
+                        stdout,
+                        stderr,
+                        started,
+                        Duration::from_millis(boundary.command_budget_ms()),
+                    )
                     .map_err(|error| BashError::Process {
                         program: program.clone(),
                         reason: error.to_string(),

@@ -2268,3 +2268,121 @@ fn background_defaults_to_false_and_rejects_non_booleans_and_unsupported_launche
         }));
     }
 }
+
+#[test]
+fn background_wall_clock_stops_the_run_without_mutating_the_promoting_turn() {
+    let root = tempfile::tempdir().unwrap();
+    let config = Config {
+        timeout: Some(1),
+        command_budget_ms: Some(500),
+        ..Config::default()
+    };
+    let boundary = Boundary::from_config(&config, root.path(), Enforcement::Unsafe).unwrap();
+    let limits = Limits::from_config(&config, &boundary);
+    let shell = Shell::new(boundary, root.path(), Catalog::default())
+        .jobs(root.path().join("jobs"))
+        .unwrap();
+    let scripted = Scripted::answering([
+        Reply::asking(
+            "working",
+            [Call::new(
+                "1",
+                "bash",
+                r#"{"command":"sleep 30", "background":true}"#,
+            )],
+        ),
+        Reply::answer("done"),
+    ]);
+    let mut run = Run::new("work", scripted, shell).limits(limits);
+    let mut transcript = Transcript::default();
+    let mut witness = ();
+    assert!(run.turn(&mut transcript, &mut witness).is_running());
+    let promoting = run.history()[0].clone();
+    std::thread::sleep(Duration::from_millis(800));
+    assert_eq!(
+        run.turn(&mut transcript, &mut witness),
+        State::Stopped(Stop::Budget(Budget::Clock))
+    );
+    assert_eq!(run.history()[0], promoting);
+    assert_eq!(run.turns(), 1);
+}
+
+#[test]
+fn a_job_ending_between_runs_does_not_bill_the_later_run() {
+    let root = tempfile::tempdir().unwrap();
+    let config = Config {
+        timeout: Some(1),
+        ..Config::default()
+    };
+    let boundary = Boundary::from_config(&config, root.path(), Enforcement::Unsafe).unwrap();
+    let shell = Shell::new(boundary, root.path(), Catalog::default())
+        .jobs(root.path().join("jobs"))
+        .unwrap();
+    let mut first = Run::new(
+        "start",
+        Scripted::answering([
+            Reply::asking(
+                "working",
+                [Call::new(
+                    "1",
+                    "bash",
+                    r#"{"command":"sleep 0.6", "background":true}"#,
+                )],
+            ),
+            Reply::answer("started"),
+        ]),
+        shell.clone(),
+    );
+    first.drive(&mut Transcript::default(), &mut ());
+    let recorded = first.history().to_vec();
+    std::thread::sleep(Duration::from_secs(1));
+    let mut later = Run::new("next", Scripted::answering([Reply::answer("ready")]), shell)
+        .limits(Limits::new(10, Duration::from_millis(100), 1024));
+    assert_eq!(
+        later.drive(&mut Transcript::default(), &mut ()),
+        State::Stopped(Stop::Final)
+    );
+    assert_eq!(later.spent().clock(), Duration::ZERO);
+    assert_eq!(first.history(), recorded);
+}
+
+#[test]
+fn a_completed_jobs_later_output_is_reconciled_without_rebilling_its_promotion() {
+    let root = tempfile::tempdir().unwrap();
+    let boundary =
+        Boundary::from_config(&Config::default(), root.path(), Enforcement::Unsafe).unwrap();
+    let shell = Shell::new(boundary, root.path(), Catalog::default())
+        .jobs(root.path().join("jobs"))
+        .unwrap();
+    let mut run = Run::new(
+        "work",
+        Scripted::answering([
+            Reply::asking(
+                "starting",
+                [Call::new(
+                    "1",
+                    "bash",
+                    r#"{"command":"printf abc; sleep 0.5; printf defgh", "background":true}"#,
+                )],
+            ),
+            Reply::asking("collecting", [command("true")]),
+            Reply::answer("done"),
+        ]),
+        shell,
+    );
+    assert!(run.turn(&mut Transcript::default(), &mut ()).is_running());
+    assert_eq!(run.spent().output(), 3);
+    let promoting = run.history()[0].clone();
+    std::thread::sleep(Duration::from_secs(1));
+    assert!(run.turn(&mut Transcript::default(), &mut ()).is_running());
+    assert_eq!(run.spent().output(), 8);
+    assert!(run.spent().clock() >= Duration::from_millis(450));
+    assert!(run.spent().clock() < Duration::from_millis(950));
+    let reconciled = run.spent();
+    assert_eq!(
+        run.drive(&mut Transcript::default(), &mut ()),
+        State::Stopped(Stop::Final)
+    );
+    assert_eq!(run.spent(), reconciled);
+    assert_eq!(run.history()[0], promoting);
+}
