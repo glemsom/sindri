@@ -56,7 +56,10 @@ temp. No broader write mount, sandbox bypass or permission weakening is introduc
 
 The canonical skill recipe uses a Bash array of selected briefs and one background child per
 element; a singleton works unchanged. The parent chooses group size, then waits and collects in
-that same bash call. Each child has separate JSON and stderr artifacts. The runner appends the group artifact directory
+that same bash call. A subagent is a job whose command is a nested batch launch; terminal
+launches can promote the containing call and collect its ending in a later turn through the journal.
+The nested batch launch still waits for its own work or refuses promotion.
+Each child has separate JSON and stderr artifacts. The runner appends the group artifact directory
 to each explicit prompt, giving every child a shared accessible location outside child scratch. Collection prints a stable
 array-index brief identifier, exit status, artifact path, stop and complete answer when available.
 Answers are not hard-truncated; briefs request brevity or file-based bulky deliverables instead.
@@ -64,9 +67,11 @@ Answers are not hard-truncated; briefs request brevity or file-based bulky deliv
 Missing/invalid JSON, launch refusal, nonzero exit or a non-final `stopped` value is not success.
 Keep completed sibling answers identifiable; inspect failure stderr selectively rather than dumping
 it. The parent decides retries or inline completion. Traps stop/wait children on runner exit; existing
-bash process-group timeout/cancellation and bubblewrap parent-death semantics bind execution to
-the tool call. A per-call Linux subreaper retains orphaned descendants, including separate process groups. There is no asynchronous
-collection across calls or automatic retry policy.
+bash process-group cancellation and bubblewrap parent-death semantics still apply. A promoted
+call retains its per-call Linux subreaper and descendants under launch ownership, with the same
+boundary, writable paths and network policy. No descendant outlives its launch.
+Batch timeouts still kill and report `timed_out`; promotion does not make batch asynchronous.
+There is no automatic retry policy.
 
 ## Verified single-child slice
 
@@ -115,7 +120,8 @@ All 38 batch tests passed, including actual nested sandbox execution.
 Batch regressions attempt to overwrite the handoff before both unsafe and sandboxed child
 launches and reject writable-file substitutions. Real bash regressions observe delayed survivor
 files after root-shell exit, retained pipes under timeout, and cancellation during detached forks.
-A per-call subreaper waits for the root, then stops descendants before preserving its exit status.
+For unpromoted calls, a per-call subreaper waits for the root, then stops descendants before
+preserving its exit status.
 The supervisor opens its own Linux children descriptor before launching the runner and retains it
 outside the runner's sandbox. Timeout/cancellation requests cleanup through a blocked signal;
 the supervisor remains alive to adopt and reap descendants. Cleanup repeatedly kills direct
@@ -142,12 +148,14 @@ uses Rust filesystem APIs or sleeps through Rust's thread runtime. Cleanup has n
 command execution intent, not synchronous cleanup duration: SIGKILL cannot force a task out of
 kernel-uninterruptible sleep immediately. Waiting for exit/adoption/reaping can therefore exceed
 the timeout indefinitely; hostile sustained resource exhaustion can also delay convergence.
-These are OS limits, not permission to return with known children still running. Bubblewrap's
+These are OS limits, not permission to finish synchronous cleanup with known children still running. Bubblewrap's
 PID namespace and parent-death lifecycle remain the sandbox boundary; host-side adoption does
 not broaden permissions or require unsafe mode. Setup refuses if subreaper/proc setup fails.
 
-The synchronous guarantee covers normal return, unexpected runner exit, timeout and cancellation
-while the per-call supervisor and calling launch remain alive. Forced SIGKILL of the supervisor
+For unpromoted calls, the synchronous guarantee covers normal return, unexpected runner exit,
+timeout and cancellation while the per-call supervisor and calling launch remain alive.
+Promoted calls may return with descendants running; normal launch cleanup stops and reaps them
+and records their terminal status before exiting. Forced SIGKILL of the supervisor
 or launch, hostile same-user unsafe code killing the supervisor, external reparenting through
 ptrace, and machine failure are outside that guarantee. Parent-death signals remain defense in
 depth, not a claim that an abruptly killed reaper can finish host-side cleanup.
@@ -162,6 +170,6 @@ Timeout/cancellation
 may interrupt collection before completed sibling answers are printed. Artifacts last only until
 parent session cleanup. The recipe cannot guarantee model brevity, coordination or non-recursion.
 
-Out of scope: a scheduling service, recursive delegation, detached work, automatic retries,
+Out of scope: a scheduling service, recursive delegation, work that outlives its launch, automatic retries,
 answer-length enforcement, child-only read restrictions, worktree/branch management, locks,
 merge automation, conflict resolution, implicit history forwarding, or new artifact retention.
