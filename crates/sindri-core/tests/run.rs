@@ -2921,7 +2921,7 @@ fn background_output_drains_between_runs_and_counts_discarded_bytes() {
             Reply::asking(
                 "start",
                 [command(
-                    "(while [ ! -e release ]; do :; done; head -c 9437184 /dev/zero; touch drained) & saved=$!",
+                    "exec 2>shell-stderr; (while [ ! -e release ]; do :; done; head -c 9437184 /dev/zero; touch drained) & saved=$!",
                 )],
             ),
             Reply::answer("done"),
@@ -3266,7 +3266,7 @@ fn captured_background_bytes_cross_runs_once_without_charging_preview_labels() {
     shell
         .execute(
             &command(
-                "(while [ ! -e release ]; do :; done; printf 1234567; touch written) & saved=$!",
+                "exec 2>shell-stderr; (while [ ! -e release ]; do :; done; printf 1234567; touch written) & saved=$!",
             ),
             &Loaded::default(),
         )
