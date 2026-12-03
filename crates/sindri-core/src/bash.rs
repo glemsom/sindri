@@ -168,6 +168,54 @@ pub fn invocation(
     })
 }
 
+/// Owns adopted descendants; drop it only after all command calls have returned.
+/// Terminal job records belong to the launch, never the syscall-only forked supervisor.
+pub struct LaunchCleanup {
+    children: std::fs::File,
+    previous: i32,
+    thread: std::marker::PhantomData<std::rc::Rc<()>>,
+}
+
+impl LaunchCleanup {
+    pub fn new() -> std::io::Result<Self> {
+        let children =
+            std::fs::File::open(format!("/proc/self/task/{}/children", std::process::id()))?;
+        let mut previous = 0i32;
+        unsafe {
+            if libc::prctl(libc::PR_GET_CHILD_SUBREAPER, &mut previous) != 0
+                || prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) != 0
+            {
+                return Err(std::io::Error::last_os_error());
+            }
+        }
+        Ok(Self {
+            children,
+            previous,
+            thread: std::marker::PhantomData,
+        })
+    }
+
+    pub fn run_retaining_group(
+        &mut self,
+        boundary: &Boundary,
+        session_temp: &Path,
+        command: &str,
+        cancel: &Cancel,
+    ) -> Result<Outcome, BashError> {
+        run_supervised(boundary, session_temp, command, cancel, None, true)
+    }
+}
+
+impl Drop for LaunchCleanup {
+    fn drop(&mut self) {
+        use std::os::fd::AsRawFd;
+        unsafe {
+            supervise_cleanup(self.children.as_raw_fd(), 0);
+            prctl(PR_SET_CHILD_SUBREAPER, self.previous, 0, 0, 0);
+        }
+    }
+}
+
 pub fn run(
     boundary: &Boundary,
     session_temp: &Path,
@@ -183,6 +231,17 @@ pub fn run_with_handoff(
     command: &str,
     cancel: &Cancel,
     descriptor: Option<i32>,
+) -> Result<Outcome, BashError> {
+    run_supervised(boundary, session_temp, command, cancel, descriptor, false)
+}
+
+fn run_supervised(
+    boundary: &Boundary,
+    session_temp: &Path,
+    command: &str,
+    cancel: &Cancel,
+    descriptor: Option<i32>,
+    retain_group: bool,
 ) -> Result<Outcome, BashError> {
     use std::os::fd::AsRawFd;
     let inherited = descriptor
@@ -270,7 +329,7 @@ pub fn run_with_handoff(
                     }
                 }
                 // A reap exposes the next generation to `/proc/thread-self/children` on this thread.
-                supervise_cleanup(199);
+                supervise_cleanup(199, if retain_group { supervisor } else { 0 });
                 if status & 127 != 0 {
                     let terminating = status & 127;
                     signal(terminating, 0);
@@ -373,7 +432,7 @@ fn stop(child: &mut Child) {
 }
 
 // In the forked child: stack storage and async-signal-safe syscalls only.
-unsafe fn supervise_cleanup(fd: i32) {
+unsafe fn supervise_cleanup(fd: i32, retained_group: i32) {
     unsafe {
         loop {
             if libc::lseek(fd, 0, libc::SEEK_SET) < 0 {
@@ -381,6 +440,7 @@ unsafe fn supervise_cleanup(fd: i32) {
             }
             let mut bytes = [0u8; 4096];
             let mut pid = 0i32;
+            let mut swept = false;
             loop {
                 let count = libc::read(fd, bytes.as_mut_ptr().cast(), bytes.len());
                 if count < 0 {
@@ -391,7 +451,7 @@ unsafe fn supervise_cleanup(fd: i32) {
                 }
                 if count == 0 {
                     if pid > 0 {
-                        kill(pid, SIGKILL);
+                        swept |= sweep_child(pid, retained_group);
                     }
                     break;
                 }
@@ -401,20 +461,32 @@ unsafe fn supervise_cleanup(fd: i32) {
                             .saturating_mul(10)
                             .saturating_add(i32::from(byte - b'0'));
                     } else if pid > 0 {
-                        kill(pid, SIGKILL);
+                        swept |= sweep_child(pid, retained_group);
                         pid = 0;
                     }
                 }
             }
-            let mut status = 0;
-            if waitpid(-1, &mut status, 0) < 0 {
-                match *libc::__errno_location() {
-                    libc::ECHILD => return,
-                    libc::EINTR => continue,
-                    _ => _exit(127),
-                }
+            if !swept {
+                return;
             }
         }
+    }
+}
+
+unsafe fn sweep_child(pid: i32, retained_group: i32) -> bool {
+    unsafe {
+        if retained_group > 0 && libc::getpgid(pid) == retained_group {
+            return false;
+        }
+        kill(pid, SIGKILL);
+        while waitpid(pid, std::ptr::null_mut(), 0) < 0 {
+            match *libc::__errno_location() {
+                libc::EINTR => continue,
+                libc::ECHILD => break,
+                _ => _exit(127),
+            }
+        }
+        true
     }
 }
 
@@ -457,6 +529,57 @@ mod lifecycle_tests {
         );
         let outcome = run(&boundary, temp.path(), &command, &cancel).unwrap();
         (outcome, temp)
+    }
+
+    #[test]
+    fn retained_group_belongs_to_launch_until_launch_cleanup() {
+        const CHILD: &str = "SINDRI_RETAINED_GROUP_TEST";
+        if std::env::var_os(CHILD).is_none() {
+            let temp = tempfile::tempdir().unwrap();
+            let status = Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "bash::lifecycle_tests::retained_group_belongs_to_launch_until_launch_cleanup",
+                    "--nocapture",
+                ])
+                .env(CHILD, temp.path())
+                .status()
+                .unwrap();
+            assert!(status.success());
+            let pid = std::fs::read_to_string(temp.path().join("pid")).unwrap();
+            assert!(!Path::new(&format!("/proc/{}", pid.trim())).exists());
+            return;
+        }
+        let temp = PathBuf::from(std::env::var_os(CHILD).unwrap());
+        let config = Config {
+            timeout: Some(5),
+            ..Config::default()
+        };
+        let boundary = Boundary::from_config(&config, &temp, Enforcement::Unsafe).unwrap();
+        let mut launch = LaunchCleanup::new().unwrap();
+        let outcome = launch.run_retaining_group(
+            &boundary, &temp,
+            &format!("sleep 30 >/dev/null 2>&1 & echo $! > {}/pid; setsid sleep 30 >/dev/null 2>&1 & echo $! > {}/sibling; sleep 0.1; exit 7", temp.display(), temp.display()),
+            &Cancel::default(),
+        ).unwrap();
+        assert_eq!(outcome.code, Some(7));
+        assert!(!outcome.timed_out);
+        let pid: i32 = std::fs::read_to_string(temp.join("pid"))
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        let sibling = std::fs::read_to_string(temp.join("sibling")).unwrap();
+        assert!(!Path::new(&format!("/proc/{}", sibling.trim())).exists());
+        let status = std::fs::read_to_string(format!("/proc/{pid}/status")).unwrap();
+        assert!(
+            status
+                .lines()
+                .any(|line| line == format!("PPid:\t{}", std::process::id()))
+        );
+        assert_eq!(unsafe { libc::kill(pid, 0) }, 0);
+        drop(launch);
+        assert!(!Path::new(&format!("/proc/{pid}")).exists());
     }
 
     #[test]
