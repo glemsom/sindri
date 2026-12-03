@@ -82,5 +82,23 @@ The total remains observable after shell loss or shutdown. The budget slice
 must charge deltas from a launch-owned watermark, including between calls and
 across runs, rather than charging preview lengths or adding this total to them.
 This observation is not yet enforcement between calls. Active-work clock
-tracking, recoverable foreground cancellation and complete descendant ownership
+tracking and complete descendant ownership
 remain requirements of the migration; this slice adds no replacement jobs table.
+
+## Foreground interruption
+
+The native driver enables Bash process-group job control without a terminal.
+Host supervision snapshots existing descendants before submission and protects
+those process groups during interruption. Cancellation and per-call timeout
+send INT to new descendant groups, escalate to KILL after 250 ms, and allow
+at most one second for Bash to report completion. Neither outcome promotes work.
+No signal handler or cancellation trap is installed in the user's shell.
+
+If readiness cannot be recovered (for example a busy shell builtin, disabled
+job control, a partial command delivery, or foreground work sharing a protected
+process group), the call explicitly reports shell loss and launch-owned cleanup
+terminates the session. A later call never silently starts a replacement.
+Recovery preserves earlier background groups, not arbitrary detached foreground
+work or terminal semantics. Run cancellation is not launch shutdown when
+recovery succeeds. The existing run stop remains cancelled; timeout remains a
+timed-out tool result.
