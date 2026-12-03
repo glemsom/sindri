@@ -1952,6 +1952,22 @@ fn interrupted_sequential_work_replays_truthful_outcomes_without_reexecution() {
                 }
             );
             let earlier = retaining.0.turns().to_vec();
+            if stop == "budget" {
+                let requests_before = replay.requests().len();
+                let retry = launch
+                    .drive(
+                        "Budget exhaustion is fatal",
+                        &earlier,
+                        &mut Quiet,
+                        &mut retaining,
+                        Cancel::new(),
+                    )
+                    .unwrap_or_else(|refusal| panic!("{}", refusal.message()));
+                assert_eq!(retry.stopped().word(), "budget");
+                assert_eq!(replay.requests().len(), requests_before);
+                launch.close();
+                continue;
+            }
             launch
                 .drive(
                     "Recover without repeating work",

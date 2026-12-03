@@ -3030,7 +3030,16 @@ fn late_background_output_is_not_a_later_commands_foreground_result() {
 
 #[test]
 fn background_output_drains_between_runs_and_counts_discarded_bytes() {
-    let (_root, workspace, boundary) = ground();
+    let (_root, workspace, _) = ground();
+    let boundary = Boundary::from_config(
+        &Config {
+            output_budget_bytes: Some(32 * 1024 * 1024),
+            ..Config::default()
+        },
+        &workspace,
+        Enforcement::Unsafe,
+    )
+    .unwrap();
     let shell = Shell::new(boundary, &workspace, Catalog::default());
     let mut run = Run::new(
         "start",
@@ -3045,6 +3054,7 @@ fn background_output_drains_between_runs_and_counts_discarded_bytes() {
         ]),
         shell.clone(),
     );
+    run = run.limits(Limits::new(10, Duration::from_secs(60), 32 * 1024 * 1024));
     run.drive(&mut Transcript::default(), &mut ());
     std::fs::write(workspace.join("release"), "").unwrap();
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
@@ -3063,7 +3073,8 @@ fn background_output_drains_between_runs_and_counts_discarded_bytes() {
             Reply::answer("done"),
         ]),
         shell.clone(),
-    );
+    )
+    .limits(Limits::new(10, Duration::from_secs(60), 32 * 1024 * 1024));
     next.drive(&mut Transcript::default(), &mut ());
     let result = &next.history()[0].results[0];
     assert_eq!(result.exit, Exit::Code(0));
@@ -3135,4 +3146,147 @@ while True:
     assert_eq!(call("python3 - <<'PY'\nimport socket, pathlib\npayload = b'0123456789' * 5 + b'abcde'\ns = socket.create_connection(('127.0.0.1', int(pathlib.Path('port').read_text())), timeout=3)\ns.sendall(payload)\ns.shutdown(socket.SHUT_WR)\nassert s.recv(2) == b'ok'\nassert pathlib.Path('received').read_bytes() == payload\nPY").exit, Exit::Code(0));
     assert_eq!(call("kill $listener; wait $listener").exit, Exit::Code(143));
     assert_eq!(call("python3 - <<'PY'\nimport socket, pathlib\ns = socket.socket()\ns.settimeout(1)\nassert s.connect_ex(('127.0.0.1', int(pathlib.Path('port').read_text()))) != 0\nPY\nvalue=alive; test $value = alive").exit, Exit::Code(0));
+}
+
+#[test]
+fn native_background_clock_is_enforced_between_calls() {
+    let (_root, workspace, _) = ground();
+    let boundary = Boundary::from_config(
+        &Config {
+            command_budget_ms: Some(150),
+            ..Config::default()
+        },
+        &workspace,
+        Enforcement::Unsafe,
+    )
+    .unwrap();
+    let shell = Shell::new(boundary, &workspace, Catalog::default());
+    shell
+        .execute(&command("sleep 30 & echo $! > child"), &Loaded::default())
+        .unwrap();
+    let pid = std::fs::read_to_string(workspace.join("child")).unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    while Path::new(&format!("/proc/{}", pid.trim())).exists()
+        && std::time::Instant::now() < deadline
+    {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(
+        !Path::new(&format!("/proc/{}", pid.trim())).exists(),
+        "background work bypassed command clock"
+    );
+    assert!(
+        shell
+            .execute(&command("true"), &Loaded::default())
+            .unwrap()
+            .text
+            .contains("unavailable")
+    );
+}
+
+#[test]
+fn native_background_output_is_fatal_between_runs_and_counts_raw_bytes_once() {
+    let (_root, workspace, _) = ground();
+    let boundary = Boundary::from_config(
+        &Config {
+            output_budget_bytes: Some(4096),
+            ..Config::default()
+        },
+        &workspace,
+        Enforcement::Unsafe,
+    )
+    .unwrap();
+    let shell = Shell::new(boundary, &workspace, Catalog::default());
+    shell
+        .execute(
+            &command("(sleep 0.1; head -c 8192 /dev/zero; sleep 30) & echo $! > child"),
+            &Loaded::default(),
+        )
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(400));
+    assert_eq!(shell.captured_bytes(), 8192);
+    let mut run = Run::new(
+        "next",
+        Scripted::answering([Reply::answer("done")]),
+        shell.clone(),
+    );
+    run.drive(&mut Transcript::default(), &mut Watching::default());
+    assert_eq!(run.state(), State::Stopped(Stop::Budget(Budget::Output)));
+    let pid = std::fs::read_to_string(workspace.join("child")).unwrap();
+    assert!(!Path::new(&format!("/proc/{}", pid.trim())).exists());
+}
+
+#[test]
+fn idle_persistent_shell_does_not_spend_command_clock() {
+    let (_root, workspace, _) = ground();
+    let boundary = Boundary::from_config(
+        &Config {
+            command_budget_ms: Some(100),
+            ..Config::default()
+        },
+        &workspace,
+        Enforcement::Unsafe,
+    )
+    .unwrap();
+    let shell = Shell::new(boundary, &workspace, Catalog::default());
+    shell.execute(&command("true"), &Loaded::default()).unwrap();
+    std::thread::sleep(Duration::from_millis(250));
+    assert_eq!(
+        shell
+            .execute(&command("printf alive"), &Loaded::default())
+            .unwrap()
+            .exit,
+        Exit::Code(0)
+    );
+}
+
+#[test]
+fn persistent_launch_shutdown_reaps_disowned_and_detached_descendants() {
+    let (_root, workspace, boundary) = ground();
+    let shell = Shell::new(boundary, &workspace, Catalog::default());
+    shell
+        .execute(
+            &command("sleep 30 & echo $! > disowned; disown; setsid sleep 30 & echo $! > detached"),
+            &Loaded::default(),
+        )
+        .unwrap();
+    shell.stop_jobs();
+    for name in ["disowned", "detached"] {
+        let pid = std::fs::read_to_string(workspace.join(name)).unwrap();
+        assert!(!Path::new(&format!("/proc/{}", pid.trim())).exists());
+    }
+}
+
+#[test]
+fn captured_background_bytes_cross_runs_once_without_charging_preview_labels() {
+    let (_root, workspace, boundary) = ground();
+    let shell = Shell::new(boundary, &workspace, Catalog::default());
+    shell
+        .execute(
+            &command(
+                "(while [ ! -e release ]; do :; done; printf 1234567; touch written) & saved=$!",
+            ),
+            &Loaded::default(),
+        )
+        .unwrap();
+    std::fs::write(workspace.join("release"), "").unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    while !workspace.join("written").exists() && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let mut first = Run::new(
+        "collect",
+        Scripted::answering([
+            Reply::asking("collect", [command("wait $saved")]),
+            Reply::answer("done"),
+        ]),
+        shell.clone(),
+    )
+    .limits(Limits::new(10, Duration::from_secs(60), 8));
+    first.drive(&mut Transcript::default(), &mut ());
+    assert_eq!(first.state(), State::Stopped(Stop::Final));
+    assert_eq!(first.spent().output(), 7);
+    let mut next = Run::new("next", Scripted::answering([Reply::answer("done")]), shell);
+    next.drive(&mut Transcript::default(), &mut ());
+    assert_eq!(next.spent().output(), 0);
 }

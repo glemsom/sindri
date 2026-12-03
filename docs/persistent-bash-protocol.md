@@ -80,6 +80,17 @@ Reading the total does not consume it; taking a preview does not increment it.
 The total remains observable after shell loss or shutdown. The budget slice
 must charge deltas from a launch-owned watermark, including between calls and
 across runs, rather than charging preview lengths or adding this total to them.
-This observation is not yet enforcement between calls. Active-work clock
-tracking, recoverable foreground cancellation and complete descendant ownership
-remain requirements of the migration; this slice adds no replacement jobs table.
+A host supervisor checks limits every 5 ms, including between calls and runs.
+The command clock charges wall time once while a foreground submission is active
+or the launch supervisor has descendants other than its persistent Bash. Sleeping,
+stopped, detached and disowned work counts; an idle Bash alone does not. This is
+sampled wall time, not CPU time, and concurrent children do not multiply it.
+
+Each run gets its configured allowance. A launch-owned watermark carries all
+unreconciled clock/output spending into the next run, including work after a final
+answer; it never charges a rendered preview. Until another run starts, background
+work remains subject to the previous run's remaining allowance. Direct shell use
+starts with the boundary's allowance. Detection has polling and pipe-drain latency,
+so these are not exact byte/rate caps. A budget breach is launch-fatal: the existing
+supervisor terminates and reaps all descendants, and readiness is never restarted.
+There is no jobs registry. Foreground cancellation remains a separate concern.
