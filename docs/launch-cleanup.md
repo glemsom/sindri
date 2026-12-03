@@ -45,5 +45,16 @@ not finished and not ok, with the directory and written byte count, never stream
 content. Journal creation failures stop and wait for the command before returning
 an error. Short calls create no journal and keep their original result.
 
-Terminal status, bounded tails for collection, notifications, job budgets and
-admission limits are separate layers; this owner does not yet publish them.
+Each promoted job has a launch-owned writer that waits for its supervisor and
+stream readers. It writes `status.tmp` with create-new semantics, then renames it
+to `status` exactly once. The JSON contains `exit` (integer or null), `signal`
+(integer or null), `elapsed_ms` (since the command began), and `promoted: true`.
+Absence of `status` is the only running representation. A later command can read
+that file directly; no reader probes a process to infer an ending.
+
+Signalling the recorded process group ends the job normally through the same
+writer. Normal shutdown requests every job's termination before joining all
+writers, so all terminal states are on disk before ownership is released. An
+abruptly killed launch cannot publish an ending; a later launch never adopts,
+sweeps or repairs its journals. Bounded tails, notifications, job budgets and
+admission limits remain separate layers.
