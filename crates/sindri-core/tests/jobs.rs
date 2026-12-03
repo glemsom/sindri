@@ -291,3 +291,178 @@ fn a_journal_failure_stops_the_process_before_returning_an_error() {
     let pid = std::fs::read_to_string(pid_path).unwrap();
     assert!(!std::path::Path::new(&format!("/proc/{}", pid.trim())).exists());
 }
+
+#[test]
+fn a_later_call_collects_an_atomic_nonzero_ending_once() {
+    let root = tempfile::tempdir().unwrap();
+    let config = Config {
+        timeout: Some(1),
+        ..Config::default()
+    };
+    let boundary = Boundary::from_config(&config, root.path(), Enforcement::Unsafe).unwrap();
+    let shell = Shell::new(boundary, root.path(), Catalog::default())
+        .jobs(root.path().join("jobs"))
+        .unwrap();
+    let result = shell
+        .execute(
+            &Call::new("1", "bash", r#"{"command":"sleep 2; exit 7"}"#),
+            &Loaded::default(),
+        )
+        .unwrap();
+    assert_eq!(result.exit, Exit::Promoted);
+    let status = root.path().join("jobs/1/status");
+    assert!(!status.exists());
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while !status.exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let bytes = std::fs::read(&status).expect("the launch records an ending without another call");
+    let ending: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(ending["exit"], 7);
+    assert_eq!(ending["signal"], serde_json::Value::Null);
+    assert_eq!(ending["promoted"], true);
+    assert!(ending["elapsed_ms"].as_u64().unwrap() >= 2000);
+    let metadata = std::fs::metadata(&status).unwrap();
+    let command = format!("cat '{}'", status.display());
+    let result = shell
+        .execute(
+            &Call::new(
+                "2",
+                "bash",
+                serde_json::json!({"command":command}).to_string(),
+            ),
+            &Loaded::default(),
+        )
+        .unwrap();
+    assert!(result.exit.is_ok());
+    assert!(result.text.contains("elapsed_ms"));
+    shell.stop_jobs();
+    assert_eq!(std::fs::read(&status).unwrap(), bytes);
+    assert_eq!(
+        std::fs::metadata(&status).unwrap().modified().unwrap(),
+        metadata.modified().unwrap()
+    );
+}
+
+#[test]
+fn signalling_the_recorded_group_records_a_signal_and_shutdown_closes_every_job() {
+    let root = tempfile::tempdir().unwrap();
+    let config = Config {
+        timeout: Some(1),
+        ..Config::default()
+    };
+    let boundary = Boundary::from_config(&config, root.path(), Enforcement::Unsafe).unwrap();
+    let shell = Shell::new(boundary, root.path(), Catalog::default())
+        .jobs(root.path().join("jobs"))
+        .unwrap();
+    let marker = root.path().join("descendant");
+    for id in 1..=2 {
+        let command = format!("sleep 30 & echo $! > '{}'; wait", marker.display());
+        let result = shell
+            .execute(
+                &Call::new(
+                    id.to_string(),
+                    "bash",
+                    serde_json::json!({"command":command}).to_string(),
+                ),
+                &Loaded::default(),
+            )
+            .unwrap();
+        assert_eq!(result.exit, Exit::Promoted);
+    }
+    let pgid = std::fs::read_to_string(root.path().join("jobs/1/pgid")).unwrap();
+    let result = shell
+        .execute(
+            &Call::new(
+                "kill",
+                "bash",
+                serde_json::json!({"command":format!("kill -TERM -- -{}", pgid.trim())})
+                    .to_string(),
+            ),
+            &Loaded::default(),
+        )
+        .unwrap();
+    assert!(result.exit.is_ok());
+    let status = root.path().join("jobs/1/status");
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while !status.exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let ending: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(status).unwrap()).unwrap();
+    assert_eq!(ending["exit"], serde_json::Value::Null);
+    assert_eq!(ending["signal"], 15);
+    drop(shell);
+    for id in 1..=2 {
+        let job = root.path().join(format!("jobs/{id}"));
+        let ending: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(job.join("status")).unwrap()).unwrap();
+        assert_eq!(ending["signal"], 15);
+        let pid = std::fs::read_to_string(job.join("pid")).unwrap();
+        assert!(!std::path::Path::new(&format!("/proc/{}", pid.trim())).exists());
+    }
+    let descendant = std::fs::read_to_string(marker).unwrap();
+    assert!(!std::path::Path::new(&format!("/proc/{}", descendant.trim())).exists());
+}
+
+#[test]
+fn an_abrupt_launch_leaves_an_unclosed_journal_that_later_calls_never_repair() {
+    const CHILD: &str = "SINDRI_UNCLOSED_JOURNAL_TEST";
+    if let Some(root) = std::env::var_os(CHILD) {
+        let root = std::path::PathBuf::from(root);
+        let config = Config {
+            timeout: Some(1),
+            ..Config::default()
+        };
+        let boundary = Boundary::from_config(&config, &root, Enforcement::Unsafe).unwrap();
+        let shell = Shell::new(boundary, &root, Catalog::default())
+            .jobs(root.join("jobs"))
+            .unwrap();
+        let result = shell
+            .execute(
+                &Call::new("1", "bash", r#"{"command":"sleep 30"}"#),
+                &Loaded::default(),
+            )
+            .unwrap();
+        assert_eq!(result.exit, Exit::Promoted);
+        std::fs::write(root.join("ready"), "").unwrap();
+        std::thread::sleep(Duration::from_secs(30));
+        return;
+    }
+    let root = tempfile::tempdir().unwrap();
+    let mut launch = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "an_abrupt_launch_leaves_an_unclosed_journal_that_later_calls_never_repair",
+            "--nocapture",
+        ])
+        .env(CHILD, root.path())
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while !root.path().join("ready").exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(root.path().join("ready").exists());
+    launch.kill().unwrap();
+    launch.wait().unwrap();
+    let boundary =
+        Boundary::from_config(&Config::default(), root.path(), Enforcement::Unsafe).unwrap();
+    let shell = Shell::new(boundary, root.path(), Catalog::default())
+        .jobs(root.path().join("jobs"))
+        .unwrap();
+    let command = format!("test ! -e '{}/jobs/1/status'", root.path().display());
+    let result = shell
+        .execute(
+            &Call::new(
+                "read",
+                "bash",
+                serde_json::json!({"command":command}).to_string(),
+            ),
+            &Loaded::default(),
+        )
+        .unwrap();
+    assert!(result.exit.is_ok());
+    drop(shell);
+    assert!(!root.path().join("jobs/1/status").exists());
+}

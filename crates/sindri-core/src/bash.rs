@@ -71,8 +71,22 @@ pub struct Promotion {
 #[derive(Debug)]
 pub struct Jobs {
     root: PathBuf,
-    children: std::sync::Mutex<Vec<Child>>,
+    children: std::sync::Mutex<Vec<Job>>,
     next_id: std::sync::atomic::AtomicU64,
+}
+
+#[derive(Debug)]
+struct Job {
+    stopping: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    writer: thread::JoinHandle<std::io::Result<()>>,
+}
+
+#[derive(Serialize)]
+struct Status {
+    exit: Option<i32>,
+    elapsed_ms: u64,
+    promoted: bool,
+    signal: Option<i32>,
 }
 
 impl Jobs {
@@ -86,9 +100,15 @@ impl Jobs {
 
     pub fn stop(&self) {
         let mut children = self.children.lock().expect("jobs lock");
-        for child in children.iter_mut() {
-            stop(child);
-            let _ = child.wait();
+        for job in children.iter() {
+            job.stopping
+                .store(true, std::sync::atomic::Ordering::Release);
+        }
+        for job in children.drain(..) {
+            job.writer
+                .join()
+                .expect("job writer panicked")
+                .expect("writing job status");
         }
         children.clear();
     }
@@ -96,30 +116,66 @@ impl Jobs {
     fn promote(
         &self,
         command: &str,
-        child: Child,
-        stdout: &Stream,
-        stderr: &Stream,
+        mut child: Child,
+        stdout: Stream,
+        stderr: Stream,
+        started: Instant,
     ) -> std::io::Result<Promotion> {
         let mut children = self.children.lock().expect("jobs lock");
         let id = self
             .next_id
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let path = self.root.join(id.to_string());
-        children.push(child);
         let recorded = (|| {
             std::fs::create_dir_all(&self.root)?;
             std::fs::create_dir(&path)?;
-            let pid = children.last().expect("promoted process").id().to_string();
+            let pid = child.id().to_string();
             std::fs::write(path.join("cmd"), command)?;
             std::fs::write(path.join("pid"), &pid)?;
             std::fs::write(path.join("pgid"), &pid)?;
             let bytes = stdout.journal(&path.join("out"))? + stderr.journal(&path.join("err"))?;
-            Ok(Promotion { path, bytes })
+            Ok(Promotion {
+                path: path.clone(),
+                bytes,
+            })
         })();
         if recorded.is_err() {
-            let mut child = children.pop().expect("failed promotion process");
             stop(&mut child);
             let _ = child.wait();
+        }
+        if recorded.is_ok() {
+            let stopping = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let requested = std::sync::Arc::clone(&stopping);
+            let writer = thread::spawn(move || {
+                use std::os::unix::process::ExitStatusExt;
+                let ending = loop {
+                    if let Some(ending) = child.try_wait()? {
+                        break ending;
+                    }
+                    if requested.load(std::sync::atomic::Ordering::Acquire) {
+                        stop(&mut child);
+                        break child.wait()?;
+                    }
+                    thread::sleep(MAX_NAP);
+                };
+                while !stdout.finished() || !stderr.finished() {
+                    thread::sleep(Duration::from_millis(1));
+                }
+                let status = Status {
+                    exit: ending.code(),
+                    elapsed_ms: started.elapsed().as_millis().try_into().unwrap_or(u64::MAX),
+                    promoted: true,
+                    signal: ending.signal(),
+                };
+                let temporary = path.join("status.tmp");
+                let file = std::fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&temporary)?;
+                serde_json::to_writer(file, &status)?;
+                std::fs::rename(temporary, path.join("status"))
+            });
+            children.push(Job { stopping, writer });
         }
         recorded
     }
@@ -473,7 +529,8 @@ fn run_supervised(
     let stdout = Stream::drain(child.stdout.take());
     let stderr = Stream::drain(child.stderr.take());
 
-    let deadline = Instant::now() + Duration::from_secs(boundary.timeout_seconds());
+    let started = Instant::now();
+    let deadline = started + Duration::from_secs(boundary.timeout_seconds());
     let mut nap = Duration::from_millis(1);
     let mut timed_out = false;
     let mut cancelled = false;
@@ -498,7 +555,7 @@ fn run_supervised(
         if Instant::now() >= deadline {
             if let Some(jobs) = jobs {
                 let promoted = jobs
-                    .promote(command_line, child, &stdout, &stderr)
+                    .promote(command_line, child, stdout, stderr, started)
                     .map_err(|error| BashError::Process {
                         program: program.clone(),
                         reason: error.to_string(),
