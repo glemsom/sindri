@@ -2091,27 +2091,88 @@ fn ordinary_batch_json_keeps_its_exact_byte_contract() {
 
 #[test]
 fn batch_calls_share_one_shell_and_shutdown_reaps_its_background_child() {
+    batch_shutdown_reaps_child(false, false);
+}
+
+#[test]
+fn unsafe_batch_shutdown_reaps_detached_disowned_work() {
+    batch_shutdown_reaps_child(true, true);
+}
+
+#[test]
+fn sandbox_batch_shutdown_reaps_detached_disowned_work() {
+    if sandbox_refusal().is_some() {
+        eprintln!("SKIP: bubblewrap namespaces unavailable");
+        return;
+    }
+    batch_shutdown_reaps_child(false, true);
+}
+
+fn batch_shutdown_reaps_child(unsafe_mode: bool, detached: bool) {
     let ground = Ground::new();
-    let wire = Wire::answering(vec![
-        bash_reply("value=retained; saved=$$; sleep 30 & child=$!; echo $child > child.pid"),
-        bash_reply(
-            "test $$ = $saved && test $value = retained && jobs && kill -0 $child && kill $child && wait $child; result=$?; test $result = 143 && printf shell-retained; sleep 30 & echo $! > child.pid",
-        ),
+    let token = format!("sindri-cleanup-{}", ground.workspace.display());
+    let start = format!(
+        "value=retained; saved=$$; {}bash -c 'exec -a \"$0\" sleep 30' '{}' >/dev/null 2>&1 & {}",
+        if detached { "setsid " } else { "" },
+        token,
+        if detached { "disown; " } else { "" },
+    );
+    let (wire, release) = Wire::holding(vec![
+        bash_reply(&start),
+        bash_reply("test $$ = $saved && test $value = retained && printf shell-retained"),
         Reply::stream(ANTHROPIC),
     ]);
-    let output = ground
-        .asking(&wire, "keep state")
-        .arg("--yolo-unsafe")
-        .output()
+    let mut command = ground.asking(&wire, "keep state");
+    if unsafe_mode {
+        command.arg("--yolo-unsafe");
+    }
+    let mut batch = command
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .unwrap();
+    wire.wait_for_request();
+    release.send(()).unwrap();
+    wire.wait_for_request();
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let pid = loop {
+        let found = std::fs::read_dir("/proc")
+            .unwrap()
+            .filter_map(Result::ok)
+            .find_map(|entry| {
+                let pid = entry.file_name().to_string_lossy().parse::<u32>().ok()?;
+                let argv = std::fs::read(entry.path().join("cmdline")).ok()?;
+                (argv.split(|&byte| byte == 0).next() == Some(token.as_bytes())).then_some(pid)
+            });
+        if let Some(pid) = found {
+            break pid;
+        }
+        if std::time::Instant::now() >= deadline {
+            let _ = batch.kill();
+            let _ = batch.wait();
+            panic!("background child did not become ready");
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    };
+    release.send(()).unwrap();
+    wire.wait_for_request();
+    release.send(()).unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while batch.try_wait().unwrap().is_none() {
+        if std::time::Instant::now() >= deadline {
+            let _ = batch.kill();
+            let _ = batch.wait();
+            panic!("batch shutdown exceeded five seconds");
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let output = batch.wait_with_output().unwrap();
     assert!(output.status.success(), "{}", text(&output.stderr));
     let requests = wire.requests();
     assert_eq!(requests.len(), 3);
     assert!(requests[2].contains("shell-retained"));
-    let pid: u32 = std::fs::read_to_string(ground.workspace.join("child.pid"))
-        .unwrap()
-        .trim()
-        .parse()
-        .unwrap();
-    assert!(!std::path::Path::new(&format!("/proc/{pid}")).exists());
+    assert!(
+        !std::path::Path::new(&format!("/proc/{pid}")).exists(),
+        "host process {pid} survived batch shutdown"
+    );
 }
