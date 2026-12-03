@@ -909,7 +909,7 @@ impl Shell {
         };
         if background && self.jobs.is_none() {
             return Err(SecretSet::default().redact(
-                "explicit background promotion refused: this launch does not support promotion",
+                "explicit background promotion refused: batch and other launches without a job journal cannot leave work running",
             ));
         }
         let command = if let Some(launch) = &self.handoff {
