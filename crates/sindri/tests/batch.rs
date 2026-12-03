@@ -2123,7 +2123,7 @@ fn batch_shutdown_reaps_child(unsafe_mode: bool, detached: bool) {
         Reply::stream(ANTHROPIC),
     ]);
     let mut command = ground.asking(&wire, "keep state");
-    if unsafe_mode {
+    if unsafe_mode && sandbox_refusal().is_none() {
         command.arg("--yolo-unsafe");
     }
     let mut batch = command
