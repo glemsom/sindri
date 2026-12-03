@@ -2764,7 +2764,7 @@ fn separate_launch_shells_start_in_the_workspace_without_shared_state() {
 }
 
 #[test]
-fn syntax_errors_report_native_bash_exit_and_never_restart() {
+fn syntax_errors_report_status_without_fabricating_shell_loss() {
     let (_root, workspace, boundary) = ground();
     let shell = Shell::new(boundary, &workspace, Catalog::default());
     let result = shell
@@ -2772,13 +2772,12 @@ fn syntax_errors_report_native_bash_exit_and_never_restart() {
         .unwrap();
     assert_eq!(result.exit, Exit::Code(2));
     assert!(result.text.contains("syntax error"));
-    assert!(result.text.contains("lost command readiness"));
-    assert!(
+    assert_eq!(
         shell
-            .execute(&command("true"), &Loaded::default())
+            .execute(&command("printf alive"), &Loaded::default())
             .unwrap()
-            .text
-            .contains("unavailable")
+            .text,
+        "alive"
     );
 }
 
@@ -2890,4 +2889,93 @@ fn explicit_exit_preserves_its_status_and_never_restarts() {
             .text
             .contains("unavailable")
     );
+}
+
+#[test]
+fn a_completed_call_preserves_its_status_for_the_next_command() {
+    let (_root, workspace, boundary) = ground();
+    let shell = Shell::new(boundary, &workspace, Catalog::default());
+    assert_eq!(
+        shell
+            .execute(&command("false"), &Loaded::default())
+            .unwrap()
+            .exit,
+        Exit::Code(1)
+    );
+    assert_eq!(
+        shell
+            .execute(&command("printf %s $?"), &Loaded::default())
+            .unwrap()
+            .text,
+        "1"
+    );
+}
+
+#[test]
+fn debug_traps_observe_user_commands_without_protocol_commands() {
+    let (_root, workspace, boundary) = ground();
+    let shell = Shell::new(boundary, &workspace, Catalog::default());
+    let call = |line: &str| {
+        shell
+            .execute(
+                &Call::new(
+                    "debug",
+                    "bash",
+                    serde_json::json!({"command": line}).to_string(),
+                ),
+                &Loaded::default(),
+            )
+            .unwrap()
+    };
+    assert_eq!(
+        call("trap 'printf \"debug:%s\\n\" \"$BASH_COMMAND\"' DEBUG").text,
+        ""
+    );
+    assert_eq!(call("false").text, "debug:false\n");
+    assert_eq!(
+        call("printf '%s' \"$?\"").text,
+        "debug:printf '%s' \"$?\"\n1"
+    );
+}
+
+#[test]
+fn incomplete_syntax_cannot_consume_the_next_call_or_completion() {
+    for input in [
+        "printf 'unfinished",
+        "if true; then",
+        "cat <<EOF\nunfinished",
+        "echo $(true",
+    ] {
+        let (_root, workspace, boundary) = ground();
+        let shell = Shell::new(boundary, &workspace, Catalog::default());
+        let started = std::time::Instant::now();
+        let result = shell
+            .execute(
+                &Call::new(
+                    "syntax",
+                    "bash",
+                    serde_json::json!({"command": input}).to_string(),
+                ),
+                &Loaded::default(),
+            )
+            .unwrap();
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "{input}: {}",
+            result.text
+        );
+        if input.starts_with("cat") {
+            assert_eq!(result.exit, Exit::Code(0));
+            assert!(result.text.contains("unfinished"));
+        } else {
+            assert_eq!(result.exit, Exit::Code(2), "{input}: {}", result.text);
+        }
+        assert_eq!(
+            shell
+                .execute(&command("printf alive"), &Loaded::default())
+                .unwrap()
+                .text,
+            "alive"
+        );
+    }
 }

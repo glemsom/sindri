@@ -89,15 +89,23 @@ impl Persistent {
                 return Err(error(&std::io::Error::last_os_error().to_string()));
             }
             use std::os::unix::fs::OpenOptionsExt;
-            let mut commands = std::fs::OpenOptions::new()
+            let commands = std::fs::OpenOptions::new()
                 .read(true)
                 .write(true)
                 .custom_flags(libc::O_NONBLOCK)
                 .open(&path)
                 .map_err(|e| error(&e.to_string()))?;
-            let quoted = path.display().to_string().replace('\'', "'\\''");
+            let driver = delivery.path().join("driver.so");
+            std::fs::write(
+                &driver,
+                include_bytes!(concat!(env!("OUT_DIR"), "/sindri-bash.so")),
+            )
+            .map_err(|e| error(&e.to_string()))?;
+            let quote = |path: &Path| path.display().to_string().replace('\'', "'\\''");
             let bootstrap = format!(
-                "exec 3<&0; exec 0</dev/null; exec /bin/bash --noprofile --norc '{quoted}'"
+                "exec 3<&0; exec 0</dev/null; exec 4<'{}'; enable -f '{}' sindri_driver && sindri_driver",
+                quote(&path),
+                quote(&driver)
             );
             let mut child = spawn_shell(
                 boundary,
@@ -107,9 +115,6 @@ impl Persistent {
                 false,
                 Some(remote.as_raw_fd()),
             )?;
-            commands
-                .write_all(b"builtin printf 'ready\\n' >&3\n")
-                .map_err(|e| error(&e.to_string()))?;
             let mut ready = Vec::new();
             let deadline = Instant::now() + Duration::from_secs(5);
             while ready.len() < 6 && !ready.ends_with(b"\n") {
@@ -162,8 +167,10 @@ impl Persistent {
             });
         }
         let session = self.state.as_mut().unwrap();
-        let record = format!("{command}\nbuiltin printf '%s\\n' \"$?\" >&3\n");
-        let mut pending = record.as_bytes();
+        let size = u32::try_from(command.len()).map_err(|_| error("Bash command is too large"))?;
+        let mut record = size.to_ne_bytes().to_vec();
+        record.extend_from_slice(command.as_bytes());
+        let mut pending = record.as_slice();
         let started = Instant::now();
         let mut status = Vec::new();
         let mut stdout = Vec::new();
