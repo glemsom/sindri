@@ -4,6 +4,7 @@
 #include <shell.h>
 #include <version.h>
 #include <string.h>
+#include <jobs.h>
 #include <builtins/common.h>
 #include <errno.h>
 #include <stdint.h>
@@ -44,7 +45,7 @@ static int drive(WORD_LIST *args)
         command[size] = '\0';
         int result = parse_and_execute(command, "sindri",
             SEVAL_NONINT | SEVAL_NOHIST | SEVAL_NOOPTIMIZE);
-        if (dprintf(3, "%d\n", result) < 0)
+        if (dprintf(3, "%s%d\n", last_asynchronous_pid > 0 ? "a" : "", result) < 0)
             _exit(125);
     }
 }

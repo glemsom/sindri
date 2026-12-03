@@ -2093,11 +2093,17 @@ fn ordinary_batch_json_keeps_its_exact_byte_contract() {
 fn batch_calls_share_one_shell_and_shutdown_reaps_its_background_child() {
     let ground = Ground::new();
     let wire = Wire::answering(vec![
-        bash_reply("value=retained; saved=$$; sleep 30 >/dev/null 2>&1 & echo $! > child.pid"),
-        bash_reply("test $$ = $saved && test $value = retained && printf shell-retained"),
+        bash_reply("value=retained; saved=$$; sleep 30 & child=$!; echo $child > child.pid"),
+        bash_reply(
+            "test $$ = $saved && test $value = retained && jobs && kill -0 $child && kill $child && wait $child; result=$?; test $result = 143 && printf shell-retained; sleep 30 & echo $! > child.pid",
+        ),
         Reply::stream(ANTHROPIC),
     ]);
-    let output = ground.asking(&wire, "keep state").output().unwrap();
+    let output = ground
+        .asking(&wire, "keep state")
+        .arg("--yolo-unsafe")
+        .output()
+        .unwrap();
     assert!(output.status.success(), "{}", text(&output.stderr));
     let requests = wire.requests();
     assert_eq!(requests.len(), 3);

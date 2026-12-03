@@ -4593,8 +4593,10 @@ fn slash_new_preserves_bash_state_and_launch_exit_reaps_background_work() {
             )
     }
     let ground = Ground::new();
-    let setup = bash("value=retained; saved=$$; sleep 30 >/dev/null 2>&1 & echo $! > child.pid");
-    let check = bash("test $$ = $saved && test $value = retained && printf shell-retained");
+    let setup = bash("value=retained; saved=$$; sleep 30 & child=$!; echo $child > child.pid");
+    let check = bash(
+        "test $$ = $saved && test $value = retained && jobs && kill -0 $child && kill $child && wait $child; result=$?; test $result = 143 && printf shell-retained; sleep 30 & echo $! > child.pid",
+    );
     let wire = Wire::scripted([setup.as_str(), ANSWER, check.as_str(), ANSWER]);
     let mut launch = ground.command();
     launch

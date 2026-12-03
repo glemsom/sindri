@@ -933,6 +933,10 @@ impl Shell {
             .collect()
     }
 
+    pub fn captured_bytes(&self) -> u64 {
+        self.persistent.lock().unwrap().captured_bytes()
+    }
+
     pub fn stop_jobs(&self) {
         self.persistent.lock().unwrap().stop();
         if let Some(jobs) = &self.jobs {

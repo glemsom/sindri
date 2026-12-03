@@ -2531,13 +2531,11 @@ fn native_background_children_can_be_signalled_and_waited_without_losing_the_she
         .unwrap();
     assert_eq!(waited.exit, Exit::Code(143));
     assert!(waited.text.contains("sleep 30"));
-    assert_eq!(
-        shell
-            .execute(&command("printf alive"), &Loaded::default())
-            .unwrap()
-            .text,
-        "alive"
-    );
+    let alive = shell
+        .execute(&command("printf alive"), &Loaded::default())
+        .unwrap();
+    assert!(alive.text.ends_with("alive"));
+    assert!(alive.text.contains("unassigned asynchronous shell output"));
 }
 
 #[test]
@@ -3008,4 +3006,133 @@ fn native_evaluator_preserves_debug_err_return_and_errexit_behavior() {
     assert_eq!(ended.exit, Exit::Code(1));
     assert!(!ended.text.contains("unreachable"));
     assert!(call("printf restarted").text.contains("unavailable"));
+}
+
+#[test]
+fn late_background_output_is_not_a_later_commands_foreground_result() {
+    let (_root, workspace, boundary) = ground();
+    let shell = Shell::new(boundary, &workspace, Catalog::default());
+    let call = |line: &str| shell.execute(&command(line), &Loaded::default()).unwrap();
+    assert_eq!(
+        call("(while [ ! -e release ]; do :; done; printf late-output) & saved=$!").exit,
+        Exit::Code(0)
+    );
+    let result = call("touch release; wait $saved; printf foreground");
+    assert_eq!(result.exit, Exit::Code(0));
+    assert!(result.text.contains("foreground"), "{}", result.text);
+    assert!(
+        result.text.contains("unassigned asynchronous shell output"),
+        "{}",
+        result.text
+    );
+    assert!(result.text.contains("late-output"));
+}
+
+#[test]
+fn background_output_drains_between_runs_and_counts_discarded_bytes() {
+    let (_root, workspace, boundary) = ground();
+    let shell = Shell::new(boundary, &workspace, Catalog::default());
+    let mut run = Run::new(
+        "start",
+        Scripted::answering([
+            Reply::asking(
+                "start",
+                [command(
+                    "(while [ ! -e release ]; do :; done; head -c 9437184 /dev/zero; touch drained) & saved=$!",
+                )],
+            ),
+            Reply::answer("done"),
+        ]),
+        shell.clone(),
+    );
+    run.drive(&mut Transcript::default(), &mut ());
+    std::fs::write(workspace.join("release"), "").unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while !workspace.join("drained").exists() && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert!(
+        workspace.join("drained").exists(),
+        "background writer blocked between calls"
+    );
+    assert_eq!(shell.captured_bytes(), 9_437_184);
+    let mut next = Run::new(
+        "collect",
+        Scripted::answering([
+            Reply::asking("collect", [command("wait $saved")]),
+            Reply::answer("done"),
+        ]),
+        shell.clone(),
+    );
+    next.drive(&mut Transcript::default(), &mut ());
+    let result = &next.history()[0].results[0];
+    assert_eq!(result.exit, Exit::Code(0));
+    assert!(result.text.len() <= 4 * 1024 * 1024 + 256);
+    assert!(result.text.contains("unassigned asynchronous shell output"));
+    assert_eq!(shell.captured_bytes(), 9_437_184);
+}
+
+#[test]
+fn sandbox_listener_uses_native_pid_and_ephemeral_port_across_calls() {
+    if std::process::Command::new("bwrap")
+        .args(["--unshare-all", "--ro-bind", "/", "/", "--", "true"])
+        .status()
+        .map_or(true, |s| !s.success())
+    {
+        eprintln!("SKIP: bubblewrap namespaces unavailable");
+        return;
+    }
+    let (_root, workspace, _) = ground();
+    std::fs::write(
+        workspace.join("listener.py"),
+        r#"import socket
+s = socket.socket()
+s.bind(('127.0.0.1', 0))
+s.listen()
+with open('port', 'w') as f:
+    f.write(str(s.getsockname()[1]))
+with open('ready', 'w') as f:
+    f.write('ready')
+c, _ = s.accept()
+data = b''
+while True:
+    chunk = c.recv(4096)
+    if not chunk:
+        break
+    data += chunk
+with open('received', 'wb') as f:
+    f.write(data)
+c.sendall(b'ok')
+c.close()
+while True:
+    c, _ = s.accept()
+    c.close()
+"#,
+    )
+    .unwrap();
+    let boundary =
+        Boundary::from_config(&Config::default(), &workspace, Enforcement::Bubblewrap).unwrap();
+    let shell = Shell::new(boundary, &workspace, Catalog::default());
+    let call = |line: &str| {
+        shell
+            .execute(
+                &Call::new(
+                    "listener",
+                    "bash",
+                    serde_json::json!({"command": line}).to_string(),
+                ),
+                &Loaded::default(),
+            )
+            .unwrap()
+    };
+    let started = std::time::Instant::now();
+    assert_eq!(
+        call("python3 listener.py >listener.log 2>&1 & listener=$!").exit,
+        Exit::Code(0)
+    );
+    assert!(started.elapsed() < Duration::from_secs(3));
+    assert_eq!(call("python3 - <<'PY'\nimport pathlib, time\nend = time.monotonic() + 5\nwhile not pathlib.Path('ready').exists():\n    assert time.monotonic() < end, 'listener readiness deadline'\n    time.sleep(.001)\nPY\njobs; kill -0 $listener").exit, Exit::Code(0));
+    assert_eq!(call("python3 - <<'PY'\nimport socket, pathlib\npayload = b'0123456789' * 5 + b'abcde'\ns = socket.create_connection(('127.0.0.1', int(pathlib.Path('port').read_text())), timeout=3)\ns.sendall(payload)\ns.shutdown(socket.SHUT_WR)\nassert s.recv(2) == b'ok'\nassert pathlib.Path('received').read_bytes() == payload\nPY").exit, Exit::Code(0));
+    assert_eq!(call("kill $listener; wait $listener").exit, Exit::Code(143));
+    assert_eq!(call("python3 - <<'PY'\nimport socket, pathlib\ns = socket.socket()\ns.settimeout(1)\nassert s.connect_ex(('127.0.0.1', int(pathlib.Path('port').read_text()))) != 0\nPY\nvalue=alive; test $value = alive").exit, Exit::Code(0));
 }
