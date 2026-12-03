@@ -11,6 +11,10 @@ pub struct Persistent {
     lost: bool,
     captured: Arc<AtomicU64>,
     asynchronous: bool,
+    clock: Arc<AtomicU64>,
+    fatal: Arc<AtomicBool>,
+    clock_limit: Arc<AtomicU64>,
+    output_limit: Arc<AtomicU64>,
 }
 
 #[derive(Debug)]
@@ -24,6 +28,7 @@ struct Session {
     control_identity: std::path::PathBuf,
     stdout: Capture,
     stderr: Capture,
+    supervision: Supervision,
 }
 
 #[derive(Debug)]
@@ -104,7 +109,61 @@ impl Drop for Capture {
     }
 }
 
+#[derive(Debug)]
+struct Supervision {
+    stopped: Arc<AtomicBool>,
+    foreground: Arc<AtomicBool>,
+    worker: Option<thread::JoinHandle<()>>,
+}
+
+impl Drop for Supervision {
+    fn drop(&mut self) {
+        self.stopped.store(true, Ordering::Release);
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
+fn active_descendants(pid: u32, shell: u32) -> bool {
+    let children =
+        std::fs::read_to_string(format!("/proc/{pid}/task/{pid}/children")).unwrap_or_default();
+    children
+        .split_whitespace()
+        .filter_map(|pid| pid.parse::<u32>().ok())
+        .any(|pid| {
+            if pid == shell || find_bash(pid) == Some(shell) {
+                active_descendants(pid, shell)
+            } else {
+                true
+            }
+        })
+}
+
 impl Persistent {
+    pub fn allowance(&self, clock: Duration, output: u64) {
+        if self.fatal.load(Ordering::Acquire) {
+            return;
+        }
+        self.clock_limit.store(
+            clock.as_nanos().min(u64::MAX as u128) as u64,
+            Ordering::Release,
+        );
+        self.output_limit.store(output, Ordering::Release);
+    }
+
+    pub fn spending(&self) -> (Duration, u64) {
+        (
+            Duration::from_nanos(self.clock.load(Ordering::Acquire)),
+            self.captured_bytes(),
+        )
+    }
+
+    pub fn budget_exhausted(&self) -> Option<bool> {
+        self.fatal
+            .load(Ordering::Acquire)
+            .then(|| self.clock.load(Ordering::Acquire) >= self.clock_limit.load(Ordering::Acquire))
+    }
     pub fn captured_bytes(&self) -> u64 {
         self.captured.load(Ordering::Acquire)
     }
@@ -132,7 +191,7 @@ impl Persistent {
         if command.contains('\0') {
             return Err(error("Bash commands cannot contain NUL bytes"));
         }
-        if self.lost {
+        if self.lost || self.fatal.load(Ordering::Acquire) {
             return Ok(Outcome {
                 enforcement: boundary.enforcement(),
                 code: Some(1),
@@ -224,7 +283,57 @@ impl Persistent {
                 .map_err(|e| error(&e.to_string()))?;
             let control_identity = std::fs::read_link(format!("/proc/{shell_pid}/fd/3"))
                 .map_err(|e| error(&e.to_string()))?;
+            let stopped = Arc::new(AtomicBool::new(false));
+            let foreground = Arc::new(AtomicBool::new(false));
+            let supervision = Supervision {
+                stopped: stopped.clone(),
+                foreground: foreground.clone(),
+                worker: Some(thread::spawn({
+                    let clock = self.clock.clone();
+                    let captured = self.captured.clone();
+                    let fatal = self.fatal.clone();
+                    let pid = child.id();
+                    if self.clock_limit.load(Ordering::Acquire) == 0 {
+                        self.allowance(
+                            Duration::from_millis(boundary.command_budget_ms()),
+                            boundary.output_budget_bytes(),
+                        );
+                    }
+                    let clock_limit = self.clock_limit.clone();
+                    let output_limit = self.output_limit.clone();
+                    move || {
+                        let mut previous = Instant::now();
+                        while !stopped.load(Ordering::Acquire) {
+                            thread::sleep(Duration::from_millis(5));
+                            let now = Instant::now();
+                            if foreground.load(Ordering::Acquire)
+                                || active_descendants(pid, shell_pid)
+                            {
+                                clock.fetch_add(
+                                    now.duration_since(previous)
+                                        .as_nanos()
+                                        .min(u64::MAX as u128)
+                                        as u64,
+                                    Ordering::AcqRel,
+                                );
+                            }
+                            previous = now;
+                            if clock.load(Ordering::Acquire) >= clock_limit.load(Ordering::Acquire)
+                                || captured.load(Ordering::Acquire)
+                                    >= output_limit.load(Ordering::Acquire)
+                            {
+                                fatal.store(true, Ordering::Release);
+                                unsafe {
+                                    libc::kill(pid as i32, libc::SIGTERM);
+                                }
+                                break;
+                            }
+                        }
+                    }
+                })),
+            };
             self.state = Some(Session {
+                supervision,
                 commands,
                 _delivery: delivery,
                 identity,
@@ -237,6 +346,10 @@ impl Persistent {
             });
         }
         let session = self.state.as_mut().unwrap();
+        session
+            .supervision
+            .foreground
+            .store(true, Ordering::Release);
         let size = u32::try_from(command.len()).map_err(|_| error("Bash command is too large"))?;
         let mut record = size.to_ne_bytes().to_vec();
         record.extend_from_slice(command.as_bytes());
@@ -328,6 +441,10 @@ impl Persistent {
             }
             thread::sleep(Duration::from_millis(1));
         };
+        session
+            .supervision
+            .foreground
+            .store(false, Ordering::Release);
         session.stdout.flush();
         session.stderr.flush();
         let stdout = session.stdout.take();

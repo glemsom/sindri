@@ -345,6 +345,19 @@ pub trait Responder {
 }
 
 pub trait Executor {
+    fn allowance(&self, _baseline: Spent, _limits: &Limits) {}
+    fn meters_call(&self, _call: &Call) -> bool {
+        false
+    }
+    fn stop_for_budget(&self) {}
+    fn spending_baseline(&self) -> Spent {
+        self.background_spending()
+    }
+    fn checkpoint_spending(&self, _spent: Spent) {}
+    fn fatal_budget(&self) -> Option<Budget> {
+        None
+    }
+
     fn pending_completions(&self) -> Vec<bash::Completion> {
         Vec::new()
     }
@@ -549,7 +562,8 @@ pub struct Run<R, A> {
 
 impl<R: Responder, A: Executor> Run<R, A> {
     pub fn new(prompt: impl Into<String>, responder: R, executor: A) -> Run<R, A> {
-        let background_spent = executor.background_spending();
+        let background_spent = executor.spending_baseline();
+        executor.allowance(background_spent, &Limits::default());
         Run {
             background_spent,
             prompt: prompt.into(),
@@ -570,6 +584,7 @@ impl<R: Responder, A: Executor> Run<R, A> {
     }
 
     pub fn limits(mut self, limits: Limits) -> Self {
+        self.executor.allowance(self.background_spent, &limits);
         self.limits = limits;
         self
     }
@@ -653,6 +668,7 @@ impl<R: Responder, A: Executor> Run<R, A> {
             current.output.saturating_sub(self.background_spent.output),
         );
         self.background_spent = current;
+        self.executor.checkpoint_spending(current);
     }
 
     pub fn turn(&mut self, deltas: &mut dyn Deltas, witness: &mut dyn Witness) -> State {
@@ -664,7 +680,11 @@ impl<R: Responder, A: Executor> Run<R, A> {
             self.settle(Stop::Cancelled);
             return self.state();
         }
-        if let Some(budget) = self.spent.exhausted(&self.limits) {
+        if let Some(budget) = self
+            .executor
+            .fatal_budget()
+            .or_else(|| self.spent.exhausted(&self.limits))
+        {
             self.settle(Stop::Budget(budget));
             return self.state();
         }
@@ -726,7 +746,11 @@ impl<R: Responder, A: Executor> Run<R, A> {
             witness.told(Told::Compacted { turn: self.turns });
         }
         self.reconcile_jobs();
-        if let Some(budget) = self.spent.exhausted(&self.limits) {
+        if let Some(budget) = self
+            .executor
+            .fatal_budget()
+            .or_else(|| self.spent.exhausted(&self.limits))
+        {
             self.settle(Stop::Budget(budget));
         }
         self.length_finishes = if reply.length_limited {
@@ -756,14 +780,20 @@ impl<R: Responder, A: Executor> Run<R, A> {
                     break;
                 }
             };
-            self.spent.charge(acted.elapsed, acted.bytes);
+            if !self.executor.meters_call(call) {
+                self.spent.charge(acted.elapsed, acted.bytes);
+            }
             self.reconcile_jobs();
             results.push(acted);
             if self.cancel.is_set() {
                 self.settle(Stop::Cancelled);
                 break;
             }
-            if let Some(budget) = self.spent.exhausted(&self.limits) {
+            if let Some(budget) = self
+                .executor
+                .fatal_budget()
+                .or_else(|| self.spent.exhausted(&self.limits))
+            {
                 self.settle(Stop::Budget(budget));
                 break;
             }
@@ -870,6 +900,9 @@ impl<R: Responder, A: Executor> Run<R, A> {
     }
 
     fn settle(&mut self, stop: Stop) {
+        if matches!(stop, Stop::Budget(_)) {
+            self.executor.stop_for_budget();
+        }
         if self.cancel.is_set() {
             self.state = State::Stopped(Stop::Cancelled);
             return;
@@ -892,6 +925,7 @@ pub struct Shell {
     jobs: Option<Arc<bash::Jobs>>,
     secrets: SecretSet,
     persistent: Arc<Mutex<bash::Persistent>>,
+    spending_watermark: Arc<Mutex<Spent>>,
 }
 
 impl Shell {
@@ -907,6 +941,7 @@ impl Shell {
             jobs: None,
             secrets: SecretSet::default(),
             persistent: Arc::new(Mutex::new(bash::Persistent::default())),
+            spending_watermark: Arc::new(Mutex::new(Spent::default())),
         }
     }
 
@@ -1013,13 +1048,7 @@ impl Shell {
                 )
             }),
             text: rendered(&outcome),
-            bytes: outcome
-                .promoted
-                .as_ref()
-                .map(|job| job.bytes)
-                .unwrap_or_else(|| {
-                    u64::try_from(outcome.stdout.len() + outcome.stderr.len()).unwrap_or(u64::MAX)
-                }),
+            bytes: (outcome.stdout.len() + outcome.stderr.len()) as u64,
             elapsed: started.elapsed(),
             exit: exit_of(&outcome),
         })
@@ -1109,6 +1138,33 @@ impl Arm {
 }
 
 impl Executor for Shell {
+    fn allowance(&self, baseline: Spent, limits: &Limits) {
+        self.persistent.lock().unwrap().allowance(
+            baseline.clock.saturating_add(limits.clock()),
+            baseline.output.saturating_add(limits.output()),
+        );
+    }
+    fn meters_call(&self, call: &Call) -> bool {
+        call.name == BASH
+    }
+    fn stop_for_budget(&self) {
+        self.stop_jobs();
+    }
+    fn spending_baseline(&self) -> Spent {
+        *self.spending_watermark.lock().unwrap()
+    }
+
+    fn checkpoint_spending(&self, spent: Spent) {
+        *self.spending_watermark.lock().unwrap() = spent;
+    }
+
+    fn fatal_budget(&self) -> Option<Budget> {
+        let shell = self.persistent.lock().unwrap();
+        shell
+            .budget_exhausted()
+            .map(|clock| if clock { Budget::Clock } else { Budget::Output })
+    }
+
     fn pending_completions(&self) -> Vec<bash::Completion> {
         Shell::pending_completions(self)
     }
@@ -1127,11 +1183,7 @@ impl Executor for Shell {
     }
 
     fn background_spending(&self) -> Spent {
-        let (clock, output) = self
-            .jobs
-            .as_ref()
-            .map(|jobs| jobs.spending())
-            .unwrap_or_default();
+        let (clock, output) = self.persistent.lock().unwrap().spending();
         Spent { clock, output }
     }
 
