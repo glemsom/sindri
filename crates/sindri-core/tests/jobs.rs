@@ -466,3 +466,68 @@ fn an_abrupt_launch_leaves_an_unclosed_journal_that_later_calls_never_repair() {
     drop(shell);
     assert!(!root.path().join("jobs/1/status").exists());
 }
+
+#[test]
+fn a_launch_refuses_a_ninth_running_job_and_reuses_an_ended_slot() {
+    let root = tempfile::tempdir().unwrap();
+    let boundary = Boundary::from_config(
+        &Config {
+            timeout: Some(1),
+            ..Config::default()
+        },
+        root.path(),
+        Enforcement::Unsafe,
+    )
+    .unwrap();
+    let shell = Shell::new(boundary, root.path(), Catalog::default())
+        .jobs(root.path().join("jobs"))
+        .unwrap();
+    let execute = |command: &str| {
+        shell
+            .execute(
+                &Call::new(
+                    "capacity",
+                    "bash",
+                    serde_json::json!({"command": command}).to_string(),
+                ),
+                &Loaded::default(),
+            )
+            .unwrap()
+    };
+    for _ in 0..8 {
+        assert_eq!(execute("sleep 60").exit, Exit::Promoted);
+    }
+    let refused = execute("sleep 60");
+    assert_eq!(refused.exit, Exit::Code(1));
+    assert!(refused.text.contains("8 running jobs"), "{}", refused.text);
+    assert!(!root.path().join("jobs/9").exists());
+    assert_eq!(execute("printf continuing").text, "continuing");
+    let pid = std::fs::read_to_string(root.path().join("jobs/1/pid")).unwrap();
+    assert_eq!(execute(&format!("kill -TERM {pid}")).exit, Exit::Code(0));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let state = std::fs::read_to_string(format!("/proc/{pid}/stat"));
+        if state.is_err() || state.unwrap().split_whitespace().nth(2) == Some("Z") {
+            break;
+        }
+        assert!(Instant::now() < deadline, "stopped job did not end");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(execute("sleep 60").exit, Exit::Promoted);
+}
+
+#[test]
+fn the_terminal_boundary_names_its_running_job_ceiling() {
+    use sindri_core::tools::{BASH, FrontEnd, ToolSet};
+    let root = tempfile::tempdir().unwrap();
+    let boundary =
+        Boundary::from_config(&Config::default(), root.path(), Enforcement::Unsafe).unwrap();
+    let tools = ToolSet::new(&boundary, &Catalog::default(), FrontEnd::Terminal);
+    assert!(
+        tools
+            .get(BASH)
+            .unwrap()
+            .description()
+            .contains("8 running jobs")
+    );
+}
