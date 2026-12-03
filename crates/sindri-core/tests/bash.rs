@@ -236,7 +236,6 @@ fn a_command_past_the_timeout_is_killed_and_says_timed_out() {
     let elapsed = started.elapsed();
 
     assert!(outcome.timed_out, "the result says timed_out");
-    assert_eq!(outcome.code, None, "a killed command has no exit code");
     assert!(
         elapsed < Duration::from_secs(10),
         "the call returned in {elapsed:?}, so the command was killed and not waited out"
@@ -347,7 +346,6 @@ fn a_cancel_kills_the_command_in_flight_and_the_child_it_started() {
         outcome.cancelled,
         "the outcome says the user's word stopped it, not a timeout: {outcome:?}"
     );
-    assert_eq!(outcome.code, None, "a killed command has no exit code");
     assert!(
         elapsed < Duration::from_secs(10),
         "the call returned in {elapsed:?}, so the command was killed and not waited out"

@@ -12,7 +12,12 @@ writes.
   output).
 - **Turn** — one exchange with the model: the prompt, the answer, the tool calls it asked for and
   what they actually returned.
-- **Shell** — the launch's persistent Bash environment, shared across calls and runs.
+- **Shell** — the launch's one persistent Bash environment, shared across sequential calls and
+  runs, including conversation reset and compaction. A separate launch has independent state.
+- **Shell loss** — the shell can no longer accept commands; its state is unavailable, not silently
+  replaced with a fresh environment.
+- **Command clock** — wall time spent with foreground or background work active, counted once
+  regardless of concurrency. An idle shell alone spends none.
 - **Background work** — commands started with native Bash `&`, controlled through that shell.
 - **Conversation** — the turns a request replays as context. `/new` resets it, and the loaded-skill
   set with it.

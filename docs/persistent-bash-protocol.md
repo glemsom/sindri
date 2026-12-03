@@ -1,5 +1,12 @@
 # Persistent Bash command protocol
 
+Both front ends share one launch-owned Bash, initially in the workspace, and one
+persistent confinement environment. Calls execute sequentially in model-declared
+order with matching results, never parallel foreground submissions. Bash state
+persists honestly across calls, final answers, subsequent runs, conversation reset
+and compaction, including mutations before a command fails. A child launch owns
+an independent shell. Native `&` supplies concurrency within a shell.
+
 The launch loads an embedded native Bash builtin once. That builtin receives
 length-delimited command strings on descriptor 4, evaluates each in the owning
 Bash process, and writes status on descriptor 3. No shell command runs between
@@ -78,9 +85,9 @@ no per-job registry or output ownership is inferred.
 `Shell::captured_bytes()` and `Persistent::captured_bytes()` expose a monotonic
 launch total of raw bytes read from both streams, including discarded overflow.
 Reading the total does not consume it; taking a preview does not increment it.
-The total remains observable after shell loss or shutdown. The budget slice
-must charge deltas from a launch-owned watermark, including between calls and
-across runs, rather than charging preview lengths or adding this total to them.
+The total remains observable after shell loss or shutdown. Run accounting
+charges deltas from a launch-owned watermark, including between calls and across
+runs, rather than charging preview lengths or adding this total to them.
 A host supervisor checks limits every 5 ms, including between calls and runs.
 The command clock charges wall time once while a foreground submission is active
 or the launch supervisor has descendants other than its persistent Bash. Sleeping,
@@ -113,3 +120,9 @@ Recovery preserves earlier background groups, not arbitrary detached foreground
 work or terminal semantics. Run cancellation is not launch shutdown when
 recovery succeeds. The existing run stop remains cancelled; timeout remains a
 timed-out tool result.
+
+`exit`, `exec` (including replacement by a long-lived command), killed Bash and
+control-readiness loss are explicit shell loss, not successful preservation of an
+environment. Subsequent calls report unavailable shell. Launch teardown, fatal
+budgets and unrecoverable loss stop and reap descendants before session resources
+are released; see [launch cleanup](launch-cleanup.md) for supervision and OS limits.

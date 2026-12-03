@@ -1,60 +1,82 @@
-# Descendant handoff
+# Launch-owned Bash and descendant cleanup
 
-`bash::LaunchCleanup` is an opt-in launch owner. Existing `run` and
-`run_with_handoff` calls still kill all descendants. Terminal launches instead keep
-an unfinished call's supervisor alive when its timeout expires; batch calls retain
-their existing kill-and-`timed_out` behavior. No descendant outlives its launch.
-The owner must live until all its calls have returned and must be the launch's
-only child-reaping owner. It changes the process-wide Linux subreaper setting,
-restores that setting on drop, and kills and reaps adopted descendants on drop.
-Do not nest owners or use it in a process with unrelated child processes.
+Both front ends use one persistent scripting Bash per launch, created on first
+use in the launch workspace. Under bubblewrap it lives in one persistent sandbox
+and PID namespace. Unsafe enforcement preserves that lifetime but provides no
+confinement or network isolation. Managed native Linux GNU Bash is the only
+supported execution contract; see [the protocol](persistent-bash-protocol.md)
+for the matching Bash/header/compiler/runtime requirements. There is no alternate
+per-call execution mode.
 
-`run_retaining_group` excludes the command's original host process group from
-the per-call sweep. Detached sibling groups are still killed and reaped, without
-a scan budget, depth limit or grace sleep. When the supervisor exits, the launch
-subreaper adopts the retained processes. Output that must survive a call must
-already be redirected away from its capture pipes. This primitive does not
-implement promotion, journal files, stream persistence or budget accounting.
+## Calls, runs and shutdown
 
-The launch writes terminal job status, including shutdown endings, before it
-releases ownership. The forked supervisor cannot record terminal status: it runs
-only async-signal-safe syscalls with stack storage, without allocation or opening
-journal files. A future journal owner must collect exit status before the final
-cleanup sweep; the sweep itself deliberately discards statuses.
+Bash submissions execute sequentially in model-declared order. Directory,
+variables, exports, functions, options, traps and redirects follow Bash semantics;
+failed commands do not roll mutations back. Final answers, later prompts, `/new`
+and compaction do not reset the shell. Child launches own independent shells.
 
-Normal launch teardown kills and reaps retained descendants. Abrupt launch death
-and sandboxed retention are not newly claimed by this prefactor: bubblewrap's
-existing parent-death and namespace teardown rules remain unchanged. The new
-real-process regression exercises explicit unsafe enforcement, while the existing
-sandbox regressions continue to exercise unchanged call cleanup.
+Start background work with `&`, retain `$!`, and use `jobs`, `kill` and `wait` in
+later calls. Redirect logs to files explicitly. Foreground completion does not
+wait for background output descriptors to close. Once asynchronous work has
+started, shared output is conservatively labelled unassigned asynchronous shell
+output, not attributed to a later command. There are no harness job IDs,
+collection notices, live job journals or jobs rail. Historical session records
+remain historical evidence, not work a new launch adopts.
 
-## Promoted calls
+A run stop is not launch shutdown. Normal terminal exit, batch exit, explicit
+launch close and failure teardown stop the shell and reap its descendants before
+session resources are released. Final answers can leave background work alive
+only while the launch remains alive and within its allowance.
 
-`Shell::jobs` enables promotion for a launch, sharing one `bash::Jobs` owner across
-executor clones. `Launch::close` stops its jobs before closing the record; dropping
-the final executor owner also stops and waits for every retained supervisor. Each
-supervisor keeps its original parent-death signal, boundary, process group and
-adoption sweep. No supervisor is reparented or restarted at promotion. The launch
-can move between front-end worker threads without transferring subreaper state.
+## Interruption and shell loss
 
-Promotion creates `<session>/jobs/<id>/` only when a call reaches its timeout.
-`cmd` holds the executed command; `pid` and `pgid` name the host supervisor and its
-process group. `out` and `err` are raw bytes, each capped at 4 MiB. Their readers
-continue draining after the cap. The terminal result reports `promoted`, explicitly
-not finished and not ok, with the directory and written byte count, never stream
-content. Journal creation failures stop and wait for the command before returning
-an error. Short calls create no journal and keep their original result.
+Cancellation and call timeout target new foreground descendant groups while
+protecting groups present before submission. Host supervision sends INT, then
+KILL after 250 ms, allowing at most one second for completion. A recoverable
+interruption preserves the shell and earlier background groups. Timeout reports
+`timed_out`; it never hands work off or promotes it. Run cancellation retains its
+cancelled stop and is not itself a request to close a healthy launch.
 
-Each promoted job has a launch-owned writer that waits for its supervisor and
-stream readers. It writes `status.tmp` with create-new semantics, then renames it
-to `status` exactly once. The JSON contains `exit` (integer or null), `signal`
-(integer or null), `elapsed_ms` (since the command began), and `promoted: true`.
-Absence of `status` is the only running representation. A later command can read
-that file directly; no reader probes a process to infer an ending.
+Recovery is not guaranteed for busy shell builtins, disabled job control, partial
+command delivery or foreground work sharing a protected group. Unsafe recovery,
+`exit`, `exec`, killed Bash or lost command readiness explicitly reports shell
+loss and triggers cleanup. Later calls report unavailable shell; there is no
+silent restart. This is not a PTY or interactive `fg`/`bg` contract.
 
-Signalling the recorded process group ends the job normally through the same
-writer. Normal shutdown requests every job's termination before joining all
-writers, so all terminal states are on disk before ownership is released. An
-abruptly killed launch cannot publish an ending; a later launch never adopts,
-sweeps or repairs its journals. Bounded tails, notifications, job budgets and
-admission limits remain separate layers.
+## Accounting and confinement
+
+A host supervisor checks limits every 5 ms, even between calls and runs. Command
+clock is sampled wall time charged once while a foreground submission is active
+or shell-owned descendants other than Bash remain. Sleeping, stopped, detached
+and disowned descendants count; concurrent children do not multiply spending.
+An idle Bash alone is free.
+
+Continuous bounded stdout/stderr readers count every captured raw byte, including
+discarded overflow, exactly once. Rendering or consuming previews does not charge
+again. Each run gets its configured allowance; a launch-owned watermark carries
+unreconciled spending across runs. Until the next run starts, background work
+uses the previous run's remaining allowance. Direct shell use starts with the
+boundary allowance. Limits have sampling and pipe-drain latency, not exact byte
+or rate caps. A budget breach is launch-fatal and stops all owned work.
+
+Every descendant retains the resolved writable paths, temp, environment policy
+and network boundary. Shell-mutated state cannot broaden host-side grants.
+Sealed child-launch handoff and independent child shells remain unchanged.
+
+## Reaping and operating-system limits
+
+The host supervisor is a Linux subreaper outside the sandbox. It retains its
+children descriptor, adopts orphaned descendants, kills direct children and
+repeats reaping and adoption until none remain. This includes detached and
+disowned descendants; Bash's job table is not the cleanup inventory. A launch
+pidfd lets supervision notice process death independently of front-end worker
+thread lifetime. Bubblewrap namespace teardown and parent-death signals remain
+defense in depth, not substitutes for reaping.
+
+Interruption has bounded escalation, but synchronous cleanup cannot promise a
+hard wall-clock bound: SIGKILL cannot immediately end kernel-uninterruptible
+sleep, and resource exhaustion can delay adoption or reaping. Cleanup must not
+claim success with known descendants remaining. Linux `/proc`, pidfd and
+subreaper setup are required; setup failure refuses execution. Forced supervisor
+death, hostile same-user unsafe interference and machine failure are outside the
+normal teardown guarantee. No portability or unsafe fallback is implied.

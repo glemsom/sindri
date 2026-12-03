@@ -46,17 +46,6 @@ impl Asking {
     fn ask(&self, request: &Request) -> Ask {
         self.ask
             .clone()
-            .completions(
-                request
-                    .completions()
-                    .iter()
-                    .cloned()
-                    .map(|mut completion| {
-                        completion.text = self.client.secrets().redact(completion.text).to_string();
-                        completion
-                    })
-                    .collect(),
-            )
             .earlier(
                 request
                     .earlier()

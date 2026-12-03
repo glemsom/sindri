@@ -1058,3 +1058,42 @@ fn every_editor_the_settings_screen_opens_is_drawn_with_no_reversed_plate() {
     settings.key(Key::Char('?'));
     assert_no_plate(&settings.frame(80, 24), 80);
 }
+
+#[test]
+fn limit_help_explains_persistent_shell_interruption_and_background_charging() {
+    let mut settings = Settings::of(&Config::default());
+    for (key, required) in [
+        (
+            "timeout",
+            vec![
+                "foreground",
+                "Ctrl-C cancels the run and interrupts foreground work",
+                "earlier background work survive",
+                "shell loss is explicit",
+            ],
+        ),
+        (
+            "command_budget_ms",
+            vec![
+                "live background descendants",
+                "between calls and prompts",
+                "idle Bash is free",
+                "Spending carries across prompts",
+            ],
+        ),
+        (
+            "output_budget_bytes",
+            vec![
+                "background output between calls and prompts",
+                "count once",
+                "not a later call's result",
+            ],
+        ),
+    ] {
+        at(&mut settings, key);
+        let help = text(&settings.help(500));
+        for words in required {
+            assert!(help.contains(words), "{key}: {help}");
+        }
+    }
+}

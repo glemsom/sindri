@@ -264,17 +264,6 @@ impl Boundary {
         boundary
     }
 
-    pub fn promotion_description(&self) -> String {
-        format!(
-            "{}\nThe launch's ceiling is {} running jobs; further promotion is refused as an ordinary tool result. Wait, collect or stop running work to free a slot.",
-            self.description().replace(
-                "a longer call is killed and reports `timed_out`.",
-                "a longer call is promoted, not killed, and reports `promoted` (not finished, not ok), with a journal path and bytes written and a short output tail. No descendant outlives its launch.",
-            ),
-            crate::bash::MAX_RUNNING_JOBS,
-        )
-    }
-
     pub fn description(&self) -> String {
         let mut lines: Vec<String> = vec![
             String::from(
@@ -312,11 +301,11 @@ impl Boundary {
         }
 
         lines.push(format!(
-            "The per-call timeout is {}s; a longer call is killed and reports `timed_out`.",
+            "The per-call timeout is {}s; timeout interrupts foreground work as `timed_out`, never promotion. Cancellation interrupts foreground work too; a healthy shell and earlier background work survive where recovery is safe, otherwise shell loss is explicit.",
             self.timeout_seconds
         ));
         lines.push(format!(
-            "The run's budgets are {}ms of command wall clock and {} bytes of command output.",
+            "The run's budgets are {}ms of command wall clock and {} bytes of command output. Active foreground/background wall time counts once, including between prompts; idle Bash is free. All captured bytes count once, including between calls and discarded overflow. Budget exhaustion terminates launch-owned work.",
             self.command_budget_ms, self.output_budget_bytes
         ));
 

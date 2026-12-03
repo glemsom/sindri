@@ -2112,7 +2112,7 @@ fn batch_shutdown_reaps_child(unsafe_mode: bool, detached: bool) {
     let ground = Ground::new();
     let token = format!("sindri-cleanup-{}", ground.workspace.display());
     let start = format!(
-        "value=retained; saved=$$; {}bash -c 'exec -a \"$0\" sleep 30' '{}' >/dev/null 2>&1 & {}",
+        "value=retained; saved=$$; {}bash -c 'exec -a \"$0\" /bin/sleep 30' '{}' >/dev/null 2>&1 & {}",
         if detached { "setsid " } else { "" },
         token,
         if detached { "disown; " } else { "" },
