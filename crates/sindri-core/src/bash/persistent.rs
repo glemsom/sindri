@@ -2,11 +2,15 @@ use super::*;
 use std::io::{Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 #[derive(Debug, Default)]
 pub struct Persistent {
     state: Option<Session>,
     lost: bool,
+    captured: Arc<AtomicU64>,
+    asynchronous: bool,
 }
 
 #[derive(Debug)]
@@ -18,28 +22,93 @@ struct Session {
     shell_pid: u32,
     identity: Vec<u8>,
     control_identity: std::path::PathBuf,
-    stdout: std::process::ChildStdout,
-    stderr: std::process::ChildStderr,
+    stdout: Capture,
+    stderr: Capture,
 }
 
-fn drain(pipe: &mut (impl Read + AsRawFd), bytes: &mut Vec<u8>) {
-    unsafe {
-        libc::fcntl(pipe.as_raw_fd(), libc::F_SETFL, libc::O_NONBLOCK);
-    }
-    let mut chunk = [0; 8192];
-    // Bound each sweep so a continuous writer cannot starve supervision.
-    for _ in 0..128 {
-        match pipe.read(&mut chunk) {
-            Ok(0) | Err(_) => break,
-            Ok(count) => {
-                let keep = count.min(crate::pipe::JOURNAL_STREAM_CAP.saturating_sub(bytes.len()));
-                bytes.extend_from_slice(&chunk[..keep]);
+#[derive(Debug)]
+struct Capture {
+    bytes: Arc<Mutex<Vec<u8>>>,
+    stopped: Arc<AtomicBool>,
+    worker: Option<thread::JoinHandle<()>>,
+    fd: i32,
+}
+
+impl Capture {
+    fn start(mut pipe: impl Read + AsRawFd + Send + 'static, total: Arc<AtomicU64>) -> Self {
+        unsafe {
+            libc::fcntl(pipe.as_raw_fd(), libc::F_SETFL, libc::O_NONBLOCK);
+        }
+        let bytes = Arc::new(Mutex::new(Vec::new()));
+        let stopped = Arc::new(AtomicBool::new(false));
+        let buffer = bytes.clone();
+        let stop = stopped.clone();
+        let fd = pipe.as_raw_fd();
+        let worker = thread::spawn(move || {
+            let mut chunk = [0; 8192];
+            while !stop.load(Ordering::Acquire) {
+                let mut bytes = buffer.lock().unwrap();
+                match pipe.read(&mut chunk) {
+                    Ok(0) => {
+                        drop(bytes);
+                        thread::sleep(Duration::from_millis(1));
+                    }
+                    Ok(count) => {
+                        total.fetch_add(count as u64, Ordering::AcqRel);
+                        let keep =
+                            count.min(crate::pipe::JOURNAL_STREAM_CAP.saturating_sub(bytes.len()));
+                        bytes.extend_from_slice(&chunk[..keep]);
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        drop(bytes);
+                        thread::sleep(Duration::from_millis(1));
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                    Err(_) => break,
+                }
             }
+        });
+        Self {
+            bytes,
+            stopped,
+            worker: Some(worker),
+            fd,
+        }
+    }
+
+    fn take(&self) -> Vec<u8> {
+        std::mem::take(&mut *self.bytes.lock().unwrap())
+    }
+
+    fn flush(&self) {
+        // A live writer must not delay foreground completion indefinitely.
+        for _ in 0..128 {
+            let bytes = self.bytes.lock().unwrap();
+            let mut pending: libc::c_int = 0;
+            let result = unsafe { libc::ioctl(self.fd, libc::FIONREAD, &mut pending) };
+            drop(bytes);
+            if result != 0 || pending == 0 {
+                break;
+            }
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
+}
+
+impl Drop for Capture {
+    fn drop(&mut self) {
+        self.stopped.store(true, Ordering::Release);
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
         }
     }
 }
 
 impl Persistent {
+    pub fn captured_bytes(&self) -> u64 {
+        self.captured.load(Ordering::Acquire)
+    }
+
     pub fn is_new(&self) -> bool {
         self.state.is_none() && !self.lost
     }
@@ -160,8 +229,8 @@ impl Persistent {
                 identity,
                 control_identity,
                 shell_pid,
-                stdout: child.stdout.take().unwrap(),
-                stderr: child.stderr.take().unwrap(),
+                stdout: Capture::start(child.stdout.take().unwrap(), self.captured.clone()),
+                stderr: Capture::start(child.stderr.take().unwrap(), self.captured.clone()),
                 child,
                 control,
             });
@@ -173,13 +242,9 @@ impl Persistent {
         let mut pending = record.as_slice();
         let started = Instant::now();
         let mut status = Vec::new();
-        let mut stdout = Vec::new();
-        let mut stderr = Vec::new();
         let mut timed_out = false;
         let mut cancelled = false;
         let code = loop {
-            drain(&mut session.stdout, &mut stdout);
-            drain(&mut session.stderr, &mut stderr);
             if !pending.is_empty() {
                 match session.commands.write(pending) {
                     Ok(0) => {
@@ -197,6 +262,7 @@ impl Persistent {
             }
             let mut byte = [0];
             match session.control.read(&mut byte) {
+                Ok(1) if byte[0] == b'a' && status.is_empty() => self.asynchronous = true,
                 Ok(1) if byte[0] == b'\n' => break String::from_utf8_lossy(&status).parse().ok(),
                 Ok(1) if status.len() < 3 && byte[0].is_ascii_digit() => status.push(byte[0]),
                 Ok(1) => {
@@ -242,10 +308,20 @@ impl Persistent {
             }
             thread::sleep(Duration::from_millis(1));
         };
-        drain(&mut session.stdout, &mut stdout);
-        drain(&mut session.stderr, &mut stderr);
-        let stdout = String::from_utf8_lossy(&stdout).into_owned();
+        session.stdout.flush();
+        session.stderr.flush();
+        let stdout = session.stdout.take();
+        let stderr = session.stderr.take();
+        let capped = stdout.len() == crate::pipe::JOURNAL_STREAM_CAP
+            || stderr.len() == crate::pipe::JOURNAL_STREAM_CAP;
+        let mut stdout = String::from_utf8_lossy(&stdout).into_owned();
         let mut stderr = String::from_utf8_lossy(&stderr).into_owned();
+        if self.asynchronous && (!stdout.is_empty() || !stderr.is_empty()) {
+            stdout.insert_str(0, "[unassigned asynchronous shell output; shared stdout/stderr, not attributable to this command]\n");
+        }
+        if capped {
+            stderr.push_str("\n[shell output preview reached its retention limit; additional captured bytes may have been discarded]\n");
+        }
         if self.lost {
             stderr.push_str("\npersistent shell lost command readiness; subsequent Bash calls are unavailable\n");
             self.state.take();
