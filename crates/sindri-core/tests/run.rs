@@ -3248,7 +3248,7 @@ fn persistent_launch_shutdown_reaps_disowned_and_detached_descendants() {
             &Loaded::default(),
         )
         .unwrap();
-    shell.stop_jobs();
+    shell.stop_shell();
     for name in ["disowned", "detached"] {
         let pid = std::fs::read_to_string(workspace.join(name)).unwrap();
         assert!(!Path::new(&format!("/proc/{}", pid.trim())).exists());
@@ -3287,4 +3287,125 @@ fn captured_background_bytes_cross_runs_once_without_charging_preview_labels() {
     let mut next = Run::new("next", Scripted::answering([Reply::answer("done")]), shell);
     next.drive(&mut Transcript::default(), &mut ());
     assert_eq!(next.spent().output(), 0);
+}
+
+#[test]
+fn foreground_double_fork_workers_are_stopped_on_cancel_and_timeout() {
+    for cancellation in [false, true] {
+        let (_root, workspace, _) = ground();
+        std::fs::write(
+            workspace.join("detach.py"),
+            r#"import os, signal, time
+if os.fork() == 0:
+    os.setsid()
+    if os.fork() != 0:
+        os._exit(0)
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    with open('worker', 'w') as f:
+        f.write(str(os.getpid()))
+    while True:
+        time.sleep(1)
+os.wait()
+while not os.path.exists('worker'):
+    time.sleep(.001)
+open('ready', 'w').close()
+while True:
+    time.sleep(1)
+"#,
+        )
+        .unwrap();
+        let boundary = Boundary::from_config(
+            &Config {
+                timeout: Some(2),
+                ..Config::default()
+            },
+            &workspace,
+            Enforcement::Unsafe,
+        )
+        .unwrap();
+        let cancel = Cancel::new();
+        let shell = Shell::new(boundary, &workspace, Catalog::default()).cancel(cancel.clone());
+        shell
+            .execute(
+                &command("saved=forged; sleep 60 >/dev/null 2>&1 & earlier=$!"),
+                &Loaded::default(),
+            )
+            .unwrap();
+        let ready = workspace.join("ready");
+        let trigger = cancellation.then(|| {
+            std::thread::spawn(move || {
+                let deadline = std::time::Instant::now() + Duration::from_secs(5);
+                while !ready.exists() {
+                    assert!(std::time::Instant::now() < deadline);
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                cancel.now();
+            })
+        });
+        let started = std::time::Instant::now();
+        let ended = shell
+            .execute(&command("python3 detach.py"), &Loaded::default())
+            .unwrap();
+        if let Some(trigger) = trigger {
+            trigger.join().unwrap();
+        }
+        assert!(started.elapsed() < Duration::from_secs(5));
+        assert_eq!(
+            ended.exit,
+            if cancellation {
+                Exit::Cancelled
+            } else {
+                Exit::TimedOut
+            }
+        );
+        let pid: i32 = std::fs::read_to_string(workspace.join("worker"))
+            .unwrap()
+            .parse()
+            .unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(1);
+        while unsafe { libc::kill(pid, 0) } == 0 && std::time::Instant::now() < deadline {
+            let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+            if stat.split(") ").nth(1).is_some_and(|s| s.starts_with('Z')) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+        assert!(
+            stat.is_empty() || stat.split(") ").nth(1).is_some_and(|s| s.starts_with('Z')),
+            "detached worker survived: {stat}"
+        );
+        let shell = shell.cancel(Cancel::new());
+        let next = shell
+            .execute(
+                &command(
+                    "test $saved = forged && kill -0 $earlier && kill $earlier; printf recovered",
+                ),
+                &Loaded::default(),
+            )
+            .unwrap();
+        assert_eq!(next.exit, Exit::Code(0), "{ended:?} {next:?}");
+        assert!(next.text.contains("recovered"));
+    }
+}
+
+#[test]
+fn subshell_background_output_is_labelled_in_later_results() {
+    let (_root, workspace, boundary) = ground();
+    let shell = Shell::new(boundary, &workspace, Catalog::default());
+    let call = |line: &str| shell.execute(&command(line), &Loaded::default()).unwrap();
+    assert_eq!(
+        call("( (while [ ! -e release ]; do :; done; printf late; touch emitted) & )").exit,
+        Exit::Code(0)
+    );
+    let result = call("touch release; while [ ! -e emitted ]; do :; done; printf next");
+    assert_eq!(result.exit, Exit::Code(0));
+    assert!(result.text.contains("late"), "{result:?}");
+    assert!(result.text.contains("next"), "{result:?}");
+    assert!(
+        result.text.contains("unassigned asynchronous shell output"),
+        "{result:?}"
+    );
+    assert!(workspace.join("emitted").exists());
 }

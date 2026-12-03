@@ -372,7 +372,7 @@ impl<R> Launch<R> {
     }
 
     pub fn close(&mut self) {
-        self.shell.stop_jobs();
+        self.shell.stop_shell();
         note(self.record.finish());
     }
 

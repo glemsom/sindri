@@ -654,6 +654,12 @@ impl<R: Responder, A: Executor> Run<R, A> {
         self.executor.checkpoint_spending(current);
     }
 
+    fn exhausted_budget(&self) -> Option<Budget> {
+        self.executor
+            .fatal_budget()
+            .or_else(|| self.spent.exhausted(&self.limits))
+    }
+
     pub fn turn(&mut self, deltas: &mut dyn Deltas, witness: &mut dyn Witness) -> State {
         if !self.state.is_running() {
             return self.state();
@@ -663,11 +669,7 @@ impl<R: Responder, A: Executor> Run<R, A> {
             self.settle(Stop::Cancelled);
             return self.state();
         }
-        if let Some(budget) = self
-            .executor
-            .fatal_budget()
-            .or_else(|| self.spent.exhausted(&self.limits))
-        {
+        if let Some(budget) = self.exhausted_budget() {
             self.settle(Stop::Budget(budget));
             return self.state();
         }
@@ -729,11 +731,7 @@ impl<R: Responder, A: Executor> Run<R, A> {
             witness.told(Told::Compacted { turn: self.turns });
         }
         self.reconcile_jobs();
-        if let Some(budget) = self
-            .executor
-            .fatal_budget()
-            .or_else(|| self.spent.exhausted(&self.limits))
-        {
+        if let Some(budget) = self.exhausted_budget() {
             self.settle(Stop::Budget(budget));
         }
         self.length_finishes = if reply.length_limited {
@@ -772,11 +770,7 @@ impl<R: Responder, A: Executor> Run<R, A> {
                 self.settle(Stop::Cancelled);
                 break;
             }
-            if let Some(budget) = self
-                .executor
-                .fatal_budget()
-                .or_else(|| self.spent.exhausted(&self.limits))
-            {
+            if let Some(budget) = self.exhausted_budget() {
                 self.settle(Stop::Budget(budget));
                 break;
             }
@@ -922,7 +916,7 @@ impl Shell {
         self.persistent.lock().unwrap().captured_bytes()
     }
 
-    pub fn stop_jobs(&self) {
+    pub fn stop_shell(&self) {
         self.persistent.lock().unwrap().stop();
     }
 
@@ -1089,7 +1083,7 @@ impl Executor for Shell {
         call.name == BASH
     }
     fn stop_for_budget(&self) {
-        self.stop_jobs();
+        self.stop_shell();
     }
     fn spending_baseline(&self) -> Spent {
         *self.spending_watermark.lock().unwrap()
@@ -1101,9 +1095,10 @@ impl Executor for Shell {
 
     fn fatal_budget(&self) -> Option<Budget> {
         let shell = self.persistent.lock().unwrap();
-        shell
-            .budget_exhausted()
-            .map(|clock| if clock { Budget::Clock } else { Budget::Output })
+        shell.budget_exhausted().map(|exhaustion| match exhaustion {
+            crate::bash::Exhaustion::Clock => Budget::Clock,
+            crate::bash::Exhaustion::Output => Budget::Output,
+        })
     }
 
     fn background_spending(&self) -> Spent {

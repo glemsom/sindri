@@ -6,6 +6,12 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+#[derive(Debug, Clone, Copy)]
+pub enum Exhaustion {
+    Clock,
+    Output,
+}
+
 #[derive(Debug, Default)]
 pub struct Persistent {
     state: Option<Session>,
@@ -159,10 +165,14 @@ impl Persistent {
         )
     }
 
-    pub fn budget_exhausted(&self) -> Option<bool> {
-        self.fatal
-            .load(Ordering::Acquire)
-            .then(|| self.clock.load(Ordering::Acquire) >= self.clock_limit.load(Ordering::Acquire))
+    pub fn budget_exhausted(&self) -> Option<Exhaustion> {
+        self.fatal.load(Ordering::Acquire).then(|| {
+            if self.clock.load(Ordering::Acquire) >= self.clock_limit.load(Ordering::Acquire) {
+                Exhaustion::Clock
+            } else {
+                Exhaustion::Output
+            }
+        })
     }
     pub fn captured_bytes(&self) -> u64 {
         self.captured.load(Ordering::Acquire)
@@ -353,7 +363,7 @@ impl Persistent {
         record.extend_from_slice(command.as_bytes());
         let mut pending = record.as_slice();
         let started = Instant::now();
-        let earlier = descendants(session.shell_pid);
+        let earlier = descendants(session.child.id());
         let mut interruption = None;
         let mut status = Vec::new();
         let mut timed_out = false;
@@ -377,7 +387,24 @@ impl Persistent {
             let mut byte = [0];
             match session.control.read(&mut byte) {
                 Ok(1) if byte[0] == b'a' && status.is_empty() => self.asynchronous = true,
-                Ok(1) if byte[0] == b'\n' => break String::from_utf8_lossy(&status).parse().ok(),
+                Ok(1) if byte[0] == b'\n' => {
+                    if interruption.is_some() {
+                        let deadline = Instant::now() + Duration::from_millis(250);
+                        while interrupt_foreground(
+                            session.child.id(),
+                            session.shell_pid,
+                            &earlier,
+                            libc::SIGKILL,
+                        ) {
+                            if Instant::now() >= deadline {
+                                self.lost = true;
+                                break;
+                            }
+                            thread::sleep(Duration::from_millis(1));
+                        }
+                    }
+                    break String::from_utf8_lossy(&status).parse().ok();
+                }
                 Ok(1) if status.len() < 3 && byte[0].is_ascii_digit() => status.push(byte[0]),
                 Ok(1) => {
                     self.lost = true;
@@ -428,6 +455,7 @@ impl Persistent {
                     break None;
                 }
                 interrupt_foreground(
+                    session.child.id(),
                     session.shell_pid,
                     &earlier,
                     if elapsed < Duration::from_millis(250) {
@@ -443,6 +471,7 @@ impl Persistent {
             .supervision
             .foreground
             .store(false, Ordering::Release);
+        self.asynchronous |= active_descendants(session.child.id(), session.shell_pid);
         session.stdout.flush();
         session.stderr.flush();
         let stdout = session.stdout.take();
@@ -514,18 +543,29 @@ fn descendants(pid: u32) -> Vec<u32> {
     found
 }
 
-fn interrupt_foreground(shell: u32, earlier: &[u32], signal: i32) {
-    let shell_group = unsafe { libc::getpgid(shell as i32) };
-    let protected: Vec<_> = earlier
-        .iter()
-        .map(|pid| unsafe { libc::getpgid(*pid as i32) })
-        .collect();
-    for child in descendants(shell) {
-        let group = unsafe { libc::getpgid(child as i32) };
-        if group > 0 && group != shell_group && !protected.contains(&group) {
+fn interrupt_foreground(supervisor: u32, shell: u32, earlier: &[u32], signal: i32) -> bool {
+    let mut protected = earlier.to_vec();
+    for &pid in earlier {
+        if find_bash(pid) != Some(shell) {
+            protected.extend(descendants(pid));
+        }
+    }
+    let mut active = false;
+    for child in descendants(supervisor) {
+        if !protected.contains(&child) {
+            let stat = std::fs::read_to_string(format!("/proc/{child}/stat")).unwrap_or_default();
+            if stat.is_empty()
+                || stat
+                    .rsplit_once(") ")
+                    .is_some_and(|(_, fields)| fields.starts_with('Z'))
+            {
+                continue;
+            }
+            active = true;
             unsafe {
-                libc::kill(-group, signal);
+                libc::kill(child as i32, signal);
             }
         }
     }
+    active
 }
