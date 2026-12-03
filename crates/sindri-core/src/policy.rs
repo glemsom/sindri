@@ -250,6 +250,17 @@ impl Boundary {
         boundary
     }
 
+    pub fn promotion_description(&self) -> String {
+        format!(
+            "{}\nThe launch's ceiling is {} running jobs; further promotion is refused as an ordinary tool result. Wait, collect or stop running work to free a slot.",
+            self.description().replace(
+                "a longer call is killed and reports `timed_out`.",
+                "a longer call is promoted, not killed, and reports `promoted` (not finished, not ok), with a journal path and bytes written and a short output tail. No descendant outlives its launch.",
+            ),
+            crate::bash::MAX_RUNNING_JOBS,
+        )
+    }
+
     pub fn description(&self) -> String {
         let mut lines: Vec<String> =
             vec![String::from("Run a command with `bash`."), String::new()];

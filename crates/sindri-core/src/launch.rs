@@ -267,6 +267,7 @@ impl<R> Launch<R> {
             },
         )
         .map_err(|error| Refusal::new(error.to_string(), SETUP))?;
+        let secrets = client.secrets().clone();
         let asking = adapter(client, ask, tools.clone());
         let ground = Ground::new(&boundary, session.temp(), &workspace).ok();
         let handoff = crate::handoff::Handoff::write(
@@ -280,12 +281,21 @@ impl<R> Launch<R> {
         let executable = std::env::current_exe()
             .map_err(|_| Refusal::new("cannot locate child executable", SETUP))?;
         let shell = Shell::new(boundary.clone(), session.temp(), catalog.clone())
+            .secrets(secrets)
             .handoff(crate::handoff::ChildLaunch {
                 executable,
                 transport: handoff,
             })
             .ground(ground)
             .opener(opener);
+
+        let shell = if front_end == FrontEnd::Terminal {
+            shell
+                .jobs(session.directory().join("jobs"))
+                .map_err(|error| Refusal::new(error.to_string(), SETUP))?
+        } else {
+            shell
+        };
 
         Ok(Launch {
             session: session.clone(),
@@ -370,6 +380,8 @@ impl<R> Launch<R> {
     }
 
     pub fn close(&mut self) {
+        self.shell.stop_jobs();
+        note(crate::records::refresh_jobs(self.session.directory()));
         note(self.record.finish());
     }
 

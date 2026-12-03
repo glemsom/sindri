@@ -6,7 +6,7 @@ use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::pipe::Stream;
 use crate::policy::{Boundary, BoundaryError, Enforcement, Network, SYSTEM_SSH_CONFIG_D};
@@ -21,6 +21,8 @@ pub const BWRAP: &str = "bwrap";
 pub const TEMP_VARIABLE: &str = "TMPDIR";
 
 const MAX_NAP: Duration = Duration::from_millis(25);
+
+pub const MAX_RUNNING_JOBS: usize = 8;
 
 const SIGKILL: i32 = 9;
 const SIGTERM: i32 = 15;
@@ -56,8 +58,278 @@ pub struct Outcome {
     pub code: Option<i32>,
     pub timed_out: bool,
     pub cancelled: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub promoted: Option<Promotion>,
     pub stdout: String,
     pub stderr: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Promotion {
+    pub path: PathBuf,
+    pub bytes: u64,
+}
+
+#[derive(Debug)]
+pub struct Jobs {
+    root: PathBuf,
+    children: std::sync::Mutex<Vec<Job>>,
+    next_id: std::sync::atomic::AtomicU64,
+    notices: std::sync::Mutex<Vec<(PathBuf, Instant, bool)>>,
+}
+
+#[derive(Debug)]
+struct Job {
+    started: Instant,
+    charged: Duration,
+    path: PathBuf,
+    bytes: u64,
+    ended: std::sync::Arc<std::sync::Mutex<Option<Duration>>>,
+    stopping: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    writer: thread::JoinHandle<std::io::Result<()>>,
+}
+
+#[derive(Deserialize, Serialize)]
+pub(crate) struct Status {
+    pub(crate) exit: Option<i32>,
+    pub(crate) elapsed_ms: u64,
+    promoted: bool,
+    pub(crate) signal: Option<i32>,
+}
+
+impl Status {
+    pub(crate) fn read(job: &Path) -> std::io::Result<Option<Self>> {
+        match std::fs::read(job.join("status")) {
+            Ok(bytes) => serde_json::from_slice(&bytes)
+                .map(Some)
+                .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+}
+
+impl Jobs {
+    pub fn new(root: PathBuf) -> Self {
+        Self {
+            root,
+            notices: std::sync::Mutex::new(Vec::new()),
+            children: std::sync::Mutex::new(Vec::new()),
+            next_id: std::sync::atomic::AtomicU64::new(1),
+        }
+    }
+
+    pub fn table(&self, collect: bool) -> String {
+        let mut notices = self.notices.lock().expect("job notices lock");
+        if notices.is_empty() {
+            return String::new();
+        }
+        let mut table =
+            String::from("jobs:\nid state elapsed_ms exit bytes output (tail in journal)\n");
+        notices.sort_by_key(|(_, _, collected)| *collected);
+        for (path, started, collected) in notices.iter_mut().take(MAX_RUNNING_JOBS) {
+            let status = match Status::read(path) {
+                Ok(status) => status,
+                Err(_) => continue,
+            };
+            let elapsed = status
+                .as_ref()
+                .map(|s| s.elapsed_ms)
+                .unwrap_or_else(|| started.elapsed().as_millis() as u64);
+            let exit = status
+                .as_ref()
+                .map(|s| {
+                    s.exit
+                        .map(|exit| exit.to_string())
+                        .unwrap_or_else(|| "null".into())
+                })
+                .unwrap_or_else(|| "-".into());
+            let state = if *collected {
+                "collected"
+            } else if status.is_some() {
+                "completed"
+            } else {
+                "running"
+            };
+            let bytes: u64 = ["out", "err"]
+                .iter()
+                .filter_map(|name| std::fs::metadata(path.join(name)).ok())
+                .map(|m| m.len())
+                .sum();
+            let tail = if *collected {
+                String::new()
+            } else {
+                let tail = std::fs::read(path.join("tail")).unwrap_or_default();
+                String::from_utf8_lossy(&tail)
+                    .lines()
+                    .last()
+                    .unwrap_or("")
+                    .chars()
+                    .take(80)
+                    .map(|c| if c.is_control() { ' ' } else { c })
+                    .collect()
+            };
+            table.push_str(&format!(
+                "{} {state} {elapsed} exit={exit} {bytes} {tail}\n",
+                path.file_name().unwrap().to_string_lossy()
+            ));
+            if collect && status.is_some() {
+                *collected = true;
+            }
+        }
+        table
+    }
+
+    pub fn stop(&self) {
+        let mut children = self.children.lock().expect("jobs lock");
+        for job in children.iter() {
+            job.stopping
+                .store(true, std::sync::atomic::Ordering::Release);
+        }
+        for job in children.drain(..) {
+            job.writer
+                .join()
+                .expect("job writer panicked")
+                .expect("writing job status");
+        }
+        children.clear();
+    }
+
+    pub fn spending(&self) -> (Duration, u64) {
+        let children = self.children.lock().expect("jobs lock");
+        children
+            .iter()
+            .fold((Duration::ZERO, 0), |(clock, bytes), job| {
+                let elapsed = job
+                    .ended
+                    .lock()
+                    .expect("job ending lock")
+                    .unwrap_or_else(|| job.started.elapsed());
+                let written = ["out", "err"]
+                    .iter()
+                    .filter_map(|name| std::fs::metadata(job.path.join(name)).ok().map(|m| m.len()))
+                    .sum::<u64>();
+                (
+                    clock + elapsed.saturating_sub(job.charged),
+                    bytes + written.saturating_sub(job.bytes),
+                )
+            })
+    }
+
+    fn promote(
+        &self,
+        command: &str,
+        mut child: Child,
+        stdout: Stream,
+        stderr: Stream,
+        started: Instant,
+        budget: Duration,
+    ) -> std::io::Result<Option<Promotion>> {
+        let mut children = self.children.lock().expect("jobs lock");
+        if children
+            .iter()
+            .filter(|job| !job.writer.is_finished())
+            .count()
+            >= MAX_RUNNING_JOBS
+        {
+            stop(&mut child);
+            let _ = child.wait();
+            return Ok(None);
+        }
+        let id = self
+            .next_id
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let path = self.root.join(id.to_string());
+        let recorded = (|| {
+            std::fs::create_dir_all(&self.root)?;
+            std::fs::create_dir(&path)?;
+            let pid = child.id().to_string();
+            std::fs::write(path.join("cmd"), command)?;
+            let began = std::time::SystemTime::now()
+                .checked_sub(started.elapsed())
+                .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+            let began_ms = began
+                .duration_since(std::time::SystemTime::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis();
+            std::fs::write(path.join("started_ms"), began_ms.to_string())?;
+            std::fs::write(path.join("pid"), &pid)?;
+            std::fs::write(path.join("pgid"), &pid)?;
+            let bytes = stdout.journal(&path.join("out"))? + stderr.journal(&path.join("err"))?;
+            Ok(Promotion {
+                path: path.clone(),
+                bytes,
+            })
+        })();
+        if recorded.is_err() {
+            stop(&mut child);
+            let _ = child.wait();
+        }
+        if let Ok(promotion) = &recorded {
+            let stopping = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let requested = std::sync::Arc::clone(&stopping);
+            let charged = started.elapsed();
+            let bytes = promotion.bytes;
+            let job_path = path.clone();
+            let ended = std::sync::Arc::new(std::sync::Mutex::new(None));
+            let finished = ended.clone();
+            let writer = thread::spawn(move || {
+                use std::os::unix::process::ExitStatusExt;
+                let ending = loop {
+                    if let Some(ending) = child.try_wait()? {
+                        break ending;
+                    }
+                    if requested.load(std::sync::atomic::Ordering::Acquire)
+                        || started.elapsed() >= budget
+                    {
+                        stop(&mut child);
+                        break child.wait()?;
+                    }
+                    thread::sleep(MAX_NAP);
+                };
+                *finished.lock().expect("job ending lock") = Some(started.elapsed());
+                while !stdout.finished() || !stderr.finished() {
+                    thread::sleep(Duration::from_millis(1));
+                }
+                let status = Status {
+                    exit: ending.code(),
+                    elapsed_ms: started.elapsed().as_millis().try_into().unwrap_or(u64::MAX),
+                    promoted: true,
+                    signal: ending.signal(),
+                };
+                let temporary = path.join("status.tmp");
+                let file = std::fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&temporary)?;
+                serde_json::to_writer(file, &status)?;
+                std::fs::rename(temporary, path.join("status"))
+            });
+            children.push(Job {
+                started,
+                charged,
+                path: job_path,
+                bytes,
+                ended,
+                stopping,
+                writer,
+            });
+        }
+        if recorded.is_ok() {
+            self.notices.lock().expect("job notices lock").push((
+                self.root.join(id.to_string()),
+                started,
+                false,
+            ));
+        }
+        recorded.map(Some)
+    }
+}
+
+impl Drop for Jobs {
+    fn drop(&mut self) {
+        self.stop();
+    }
 }
 
 #[derive(Debug)]
@@ -168,6 +440,63 @@ pub fn invocation(
     })
 }
 
+/// Owns adopted descendants; drop it only after all command calls have returned.
+/// Terminal job records belong to the launch, never the syscall-only forked supervisor.
+pub struct LaunchCleanup {
+    children: std::fs::File,
+    previous: i32,
+    thread: std::marker::PhantomData<std::rc::Rc<()>>,
+}
+
+impl LaunchCleanup {
+    pub fn new() -> std::io::Result<Self> {
+        let children =
+            std::fs::File::open(format!("/proc/self/task/{}/children", std::process::id()))?;
+        let mut previous = 0i32;
+        unsafe {
+            if libc::prctl(libc::PR_GET_CHILD_SUBREAPER, &mut previous) != 0
+                || prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) != 0
+            {
+                return Err(std::io::Error::last_os_error());
+            }
+        }
+        Ok(Self {
+            children,
+            previous,
+            thread: std::marker::PhantomData,
+        })
+    }
+
+    pub fn run_retaining_group(
+        &mut self,
+        boundary: &Boundary,
+        session_temp: &Path,
+        command: &str,
+        cancel: &Cancel,
+    ) -> Result<Outcome, BashError> {
+        run_supervised(
+            boundary,
+            session_temp,
+            command,
+            cancel,
+            None,
+            true,
+            None,
+            false,
+        )
+    }
+}
+
+impl Drop for LaunchCleanup {
+    fn drop(&mut self) {
+        use std::os::fd::AsRawFd;
+        unsafe {
+            supervise_cleanup(self.children.as_raw_fd(), 0);
+            prctl(PR_SET_CHILD_SUBREAPER, self.previous, 0, 0, 0);
+        }
+    }
+}
+
 pub fn run(
     boundary: &Boundary,
     session_temp: &Path,
@@ -183,6 +512,69 @@ pub fn run_with_handoff(
     command: &str,
     cancel: &Cancel,
     descriptor: Option<i32>,
+) -> Result<Outcome, BashError> {
+    run_supervised(
+        boundary,
+        session_temp,
+        command,
+        cancel,
+        descriptor,
+        false,
+        None,
+        false,
+    )
+}
+
+pub fn run_with_jobs(
+    boundary: &Boundary,
+    session_temp: &Path,
+    command: &str,
+    cancel: &Cancel,
+    descriptor: Option<i32>,
+    jobs: &Jobs,
+) -> Result<Outcome, BashError> {
+    run_with_background(
+        boundary,
+        session_temp,
+        command,
+        cancel,
+        descriptor,
+        jobs,
+        false,
+    )
+}
+
+pub fn run_with_background(
+    boundary: &Boundary,
+    session_temp: &Path,
+    command: &str,
+    cancel: &Cancel,
+    descriptor: Option<i32>,
+    jobs: &Jobs,
+    background: bool,
+) -> Result<Outcome, BashError> {
+    run_supervised(
+        boundary,
+        session_temp,
+        command,
+        cancel,
+        descriptor,
+        false,
+        Some(jobs),
+        background,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_supervised(
+    boundary: &Boundary,
+    session_temp: &Path,
+    command: &str,
+    cancel: &Cancel,
+    descriptor: Option<i32>,
+    retain_group: bool,
+    jobs: Option<&Jobs>,
+    background: bool,
 ) -> Result<Outcome, BashError> {
     use std::os::fd::AsRawFd;
     let inherited = descriptor
@@ -210,6 +602,7 @@ pub fn run_with_handoff(
     // No stdin: a command that reads one would hang the run. A process group of its own means
     // one kill takes everything it started.
     let parent = std::process::id();
+    let command_line = command;
     let mut command = Command::new(&program);
     unsafe {
         command.pre_exec(move || {
@@ -270,7 +663,7 @@ pub fn run_with_handoff(
                     }
                 }
                 // A reap exposes the next generation to `/proc/thread-self/children` on this thread.
-                supervise_cleanup(199);
+                supervise_cleanup(199, if retain_group { supervisor } else { 0 });
                 if status & 127 != 0 {
                     let terminating = status & 127;
                     signal(terminating, 0);
@@ -313,7 +706,13 @@ pub fn run_with_handoff(
     let stdout = Stream::drain(child.stdout.take());
     let stderr = Stream::drain(child.stderr.take());
 
-    let deadline = Instant::now() + Duration::from_secs(boundary.timeout_seconds());
+    let started = Instant::now();
+    let wait = if background {
+        Duration::from_millis(100)
+    } else {
+        Duration::from_secs(boundary.timeout_seconds())
+    };
+    let deadline = started + wait;
     let mut nap = Duration::from_millis(1);
     let mut timed_out = false;
     let mut cancelled = false;
@@ -336,6 +735,36 @@ pub fn run_with_handoff(
             break child.wait().ok();
         }
         if Instant::now() >= deadline {
+            if let Some(jobs) = jobs {
+                let promoted = jobs
+                    .promote(
+                        command_line,
+                        child,
+                        stdout,
+                        stderr,
+                        started,
+                        Duration::from_millis(boundary.command_budget_ms()),
+                    )
+                    .map_err(|error| BashError::Process {
+                        program: program.clone(),
+                        reason: error.to_string(),
+                    })?;
+                return Ok(Outcome {
+                    enforcement: boundary.enforcement(),
+                    code: promoted.is_none().then_some(1),
+                    timed_out: false,
+                    cancelled: false,
+                    stdout: if promoted.is_none() {
+                        format!(
+                            "Promotion refused: the launch reached its ceiling of {MAX_RUNNING_JOBS} running jobs. Wait, collect or stop running work before promoting more."
+                        )
+                    } else {
+                        String::new()
+                    },
+                    promoted,
+                    stderr: String::new(),
+                });
+            }
             timed_out = true;
             stop(&mut child);
             break child.wait().ok();
@@ -361,6 +790,7 @@ pub fn run_with_handoff(
         code: status.and_then(|status| status.code()),
         timed_out,
         cancelled,
+        promoted: None,
         stdout: String::from_utf8_lossy(&stdout.collected()).into_owned(),
         stderr: String::from_utf8_lossy(&stderr.collected()).into_owned(),
     })
@@ -373,7 +803,7 @@ fn stop(child: &mut Child) {
 }
 
 // In the forked child: stack storage and async-signal-safe syscalls only.
-unsafe fn supervise_cleanup(fd: i32) {
+unsafe fn supervise_cleanup(fd: i32, retained_group: i32) {
     unsafe {
         loop {
             if libc::lseek(fd, 0, libc::SEEK_SET) < 0 {
@@ -381,6 +811,7 @@ unsafe fn supervise_cleanup(fd: i32) {
             }
             let mut bytes = [0u8; 4096];
             let mut pid = 0i32;
+            let mut swept = false;
             loop {
                 let count = libc::read(fd, bytes.as_mut_ptr().cast(), bytes.len());
                 if count < 0 {
@@ -391,7 +822,7 @@ unsafe fn supervise_cleanup(fd: i32) {
                 }
                 if count == 0 {
                     if pid > 0 {
-                        kill(pid, SIGKILL);
+                        swept |= sweep_child(pid, retained_group);
                     }
                     break;
                 }
@@ -401,20 +832,32 @@ unsafe fn supervise_cleanup(fd: i32) {
                             .saturating_mul(10)
                             .saturating_add(i32::from(byte - b'0'));
                     } else if pid > 0 {
-                        kill(pid, SIGKILL);
+                        swept |= sweep_child(pid, retained_group);
                         pid = 0;
                     }
                 }
             }
-            let mut status = 0;
-            if waitpid(-1, &mut status, 0) < 0 {
-                match *libc::__errno_location() {
-                    libc::ECHILD => return,
-                    libc::EINTR => continue,
-                    _ => _exit(127),
-                }
+            if !swept {
+                return;
             }
         }
+    }
+}
+
+unsafe fn sweep_child(pid: i32, retained_group: i32) -> bool {
+    unsafe {
+        if retained_group > 0 && libc::getpgid(pid) == retained_group {
+            return false;
+        }
+        kill(pid, SIGKILL);
+        while waitpid(pid, std::ptr::null_mut(), 0) < 0 {
+            match *libc::__errno_location() {
+                libc::EINTR => continue,
+                libc::ECHILD => break,
+                _ => _exit(127),
+            }
+        }
+        true
     }
 }
 
@@ -457,6 +900,57 @@ mod lifecycle_tests {
         );
         let outcome = run(&boundary, temp.path(), &command, &cancel).unwrap();
         (outcome, temp)
+    }
+
+    #[test]
+    fn retained_group_belongs_to_launch_until_launch_cleanup() {
+        const CHILD: &str = "SINDRI_RETAINED_GROUP_TEST";
+        if std::env::var_os(CHILD).is_none() {
+            let temp = tempfile::tempdir().unwrap();
+            let status = Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "bash::lifecycle_tests::retained_group_belongs_to_launch_until_launch_cleanup",
+                    "--nocapture",
+                ])
+                .env(CHILD, temp.path())
+                .status()
+                .unwrap();
+            assert!(status.success());
+            let pid = std::fs::read_to_string(temp.path().join("pid")).unwrap();
+            assert!(!Path::new(&format!("/proc/{}", pid.trim())).exists());
+            return;
+        }
+        let temp = PathBuf::from(std::env::var_os(CHILD).unwrap());
+        let config = Config {
+            timeout: Some(5),
+            ..Config::default()
+        };
+        let boundary = Boundary::from_config(&config, &temp, Enforcement::Unsafe).unwrap();
+        let mut launch = LaunchCleanup::new().unwrap();
+        let outcome = launch.run_retaining_group(
+            &boundary, &temp,
+            &format!("sleep 30 >/dev/null 2>&1 & echo $! > {}/pid; setsid sleep 30 >/dev/null 2>&1 & echo $! > {}/sibling; sleep 0.1; exit 7", temp.display(), temp.display()),
+            &Cancel::default(),
+        ).unwrap();
+        assert_eq!(outcome.code, Some(7));
+        assert!(!outcome.timed_out);
+        let pid: i32 = std::fs::read_to_string(temp.join("pid"))
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        let sibling = std::fs::read_to_string(temp.join("sibling")).unwrap();
+        assert!(!Path::new(&format!("/proc/{}", sibling.trim())).exists());
+        let status = std::fs::read_to_string(format!("/proc/{pid}/status")).unwrap();
+        assert!(
+            status
+                .lines()
+                .any(|line| line == format!("PPid:\t{}", std::process::id()))
+        );
+        assert_eq!(unsafe { libc::kill(pid, 0) }, 0);
+        drop(launch);
+        assert!(!Path::new(&format!("/proc/{pid}")).exists());
     }
 
     #[test]

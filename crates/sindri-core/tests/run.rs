@@ -144,6 +144,7 @@ impl Executor for Tools {
             return Err(SecretSet::default().redact("the command could not be run"));
         }
         Ok(Acted {
+            original_text: None,
             text: String::from("exit 0\n"),
             bytes: self.bytes,
             elapsed: self.elapsed,
@@ -538,6 +539,7 @@ fn a_responder_is_handed_the_very_turn_the_run_keeps() {
         text: String::from("running it"),
         calls: vec![Call::new("toolu_1", "bash", r#"{"command":"true"}"#)],
         results: vec![Acted {
+            original_text: None,
             text: String::from("exit 0\n"),
             bytes: 0,
             elapsed: Duration::ZERO,
@@ -608,6 +610,7 @@ fn a_run_keeps_the_very_turn_it_took() {
         text: String::from("let me list them"),
         calls: vec![Call::new("toolu_1", "bash", r#"{"command":"true"}"#)],
         results: vec![Acted {
+            original_text: None,
             text: String::from("exit 0\n"),
             bytes: 0,
             elapsed: Duration::ZERO,
@@ -2182,5 +2185,256 @@ fn a_run_cancelled_mid_command_kills_it_and_stops_cancelled() {
     assert!(
         !late.exists(),
         "the command the run was in was killed, so it wrote nothing after the word"
+    );
+}
+
+#[test]
+fn an_explicit_background_request_promotes_without_waiting_for_the_timeout() {
+    let (_root, workspace, boundary) = ground();
+    let jobs = workspace.join("jobs");
+    let shell = Shell::new(boundary, &workspace, Catalog::default())
+        .jobs(jobs.clone())
+        .expect("jobs enabled");
+    let started = std::time::Instant::now();
+    let acted = shell
+        .execute(
+            &Call::new(
+                "background",
+                "bash",
+                r#"{"command":"sleep 30","background":true}"#,
+            ),
+            &Loaded::default(),
+        )
+        .expect("command runs");
+    assert_eq!(acted.exit, Exit::Promoted);
+    assert!(started.elapsed() < Duration::from_secs(3));
+    assert!(acted.text.contains("not finished"));
+    assert_eq!(
+        std::fs::read_to_string(jobs.join("1/cmd")).unwrap(),
+        "sleep 30"
+    );
+    assert!(!jobs.join("1/status").exists());
+}
+
+#[test]
+fn a_background_request_that_finishes_immediately_returns_its_real_result_without_a_job() {
+    let (_root, workspace, boundary) = ground();
+    let jobs = workspace.join("jobs");
+    let shell = Shell::new(boundary, &workspace, Catalog::default())
+        .jobs(jobs.clone())
+        .unwrap();
+    let acted = shell
+        .execute(
+            &Call::new(
+                "quick",
+                "bash",
+                r#"{"command":"printf answer; printf problem >&2; exit 7","background":true}"#,
+            ),
+            &Loaded::default(),
+        )
+        .unwrap();
+    assert_eq!(acted.exit, Exit::Code(7));
+    assert!(acted.text.contains("answer"));
+    assert!(acted.text.contains("problem"));
+    assert!(!jobs.exists() || std::fs::read_dir(jobs).unwrap().next().is_none());
+}
+
+#[test]
+fn background_defaults_to_false_and_rejects_non_booleans_and_unsupported_launches() {
+    let (_root, workspace, boundary) = ground();
+    let shell = Shell::new(boundary, &workspace, Catalog::default());
+    for arguments in [
+        r#"{"command":"printf ok"}"#,
+        r#"{"command":"printf ok","background":false}"#,
+    ] {
+        let acted = shell
+            .execute(&Call::new("plain", "bash", arguments), &Loaded::default())
+            .unwrap();
+        assert_eq!(acted.exit, Exit::Code(0));
+        assert_eq!(acted.text, "ok");
+    }
+    for value in ["true", "null", "1", "\"yes\""] {
+        let error = shell
+            .execute(
+                &Call::new(
+                    "bad",
+                    "bash",
+                    format!(r#"{{"command":"touch should-not-exist","background":{value}}}"#),
+                ),
+                &Loaded::default(),
+            )
+            .unwrap_err();
+        assert!(error.to_string().contains(if value == "true" {
+            "promotion refused"
+        } else {
+            "boolean"
+        }));
+    }
+}
+
+#[test]
+fn background_wall_clock_stops_the_run_without_mutating_the_promoting_turn() {
+    let root = tempfile::tempdir().unwrap();
+    let config = Config {
+        timeout: Some(1),
+        command_budget_ms: Some(500),
+        ..Config::default()
+    };
+    let boundary = Boundary::from_config(&config, root.path(), Enforcement::Unsafe).unwrap();
+    let limits = Limits::from_config(&config, &boundary);
+    let shell = Shell::new(boundary, root.path(), Catalog::default())
+        .jobs(root.path().join("jobs"))
+        .unwrap();
+    let scripted = Scripted::answering([
+        Reply::asking(
+            "working",
+            [Call::new(
+                "1",
+                "bash",
+                r#"{"command":"sleep 30", "background":true}"#,
+            )],
+        ),
+        Reply::answer("done"),
+    ]);
+    let mut run = Run::new("work", scripted, shell).limits(limits);
+    let mut transcript = Transcript::default();
+    let mut witness = ();
+    assert!(run.turn(&mut transcript, &mut witness).is_running());
+    let promoting = run.history()[0].clone();
+    std::thread::sleep(Duration::from_millis(800));
+    assert_eq!(
+        run.turn(&mut transcript, &mut witness),
+        State::Stopped(Stop::Budget(Budget::Clock))
+    );
+    assert_eq!(run.history()[0], promoting);
+    assert_eq!(run.turns(), 1);
+}
+
+#[test]
+fn a_job_ending_between_runs_does_not_bill_the_later_run() {
+    let root = tempfile::tempdir().unwrap();
+    let config = Config {
+        timeout: Some(1),
+        ..Config::default()
+    };
+    let boundary = Boundary::from_config(&config, root.path(), Enforcement::Unsafe).unwrap();
+    let shell = Shell::new(boundary, root.path(), Catalog::default())
+        .jobs(root.path().join("jobs"))
+        .unwrap();
+    let mut first = Run::new(
+        "start",
+        Scripted::answering([
+            Reply::asking(
+                "working",
+                [Call::new(
+                    "1",
+                    "bash",
+                    r#"{"command":"sleep 0.6", "background":true}"#,
+                )],
+            ),
+            Reply::answer("started"),
+        ]),
+        shell.clone(),
+    );
+    first.drive(&mut Transcript::default(), &mut ());
+    let recorded = first.history().to_vec();
+    std::thread::sleep(Duration::from_secs(1));
+    let mut later = Run::new("next", Scripted::answering([Reply::answer("ready")]), shell)
+        .limits(Limits::new(10, Duration::from_millis(100), 1024));
+    assert_eq!(
+        later.drive(&mut Transcript::default(), &mut ()),
+        State::Stopped(Stop::Final)
+    );
+    assert_eq!(later.spent().clock(), Duration::ZERO);
+    assert_eq!(first.history(), recorded);
+}
+
+#[test]
+fn a_completed_jobs_later_output_is_reconciled_without_rebilling_its_promotion() {
+    let root = tempfile::tempdir().unwrap();
+    let boundary =
+        Boundary::from_config(&Config::default(), root.path(), Enforcement::Unsafe).unwrap();
+    let shell = Shell::new(boundary, root.path(), Catalog::default())
+        .jobs(root.path().join("jobs"))
+        .unwrap();
+    let mut run = Run::new(
+        "work",
+        Scripted::answering([
+            Reply::asking(
+                "starting",
+                [Call::new(
+                    "1",
+                    "bash",
+                    r#"{"command":"printf abc; sleep 0.5; printf defgh", "background":true}"#,
+                )],
+            ),
+            Reply::asking("collecting", [command("true")]),
+            Reply::answer("done"),
+        ]),
+        shell,
+    );
+    assert!(run.turn(&mut Transcript::default(), &mut ()).is_running());
+    assert_eq!(run.spent().output(), 3);
+    let promoting = run.history()[0].clone();
+    std::thread::sleep(Duration::from_secs(1));
+    assert!(run.turn(&mut Transcript::default(), &mut ()).is_running());
+    assert_eq!(run.spent().output(), 8);
+    assert!(run.spent().clock() >= Duration::from_millis(450));
+    assert!(run.spent().clock() < Duration::from_millis(950));
+    let reconciled = run.spent();
+    assert_eq!(
+        run.drive(&mut Transcript::default(), &mut ()),
+        State::Stopped(Stop::Final)
+    );
+    assert_eq!(run.spent(), reconciled);
+    assert_eq!(run.history()[0], promoting);
+}
+
+#[test]
+fn calls_returned_after_background_budget_exhaustion_receive_terminal_results() {
+    struct SlowReply;
+    impl Responder for SlowReply {
+        fn respond(&self, _: &Request, _: &mut dyn Deltas) -> Result<Reply, Failure> {
+            std::thread::sleep(Duration::from_millis(800));
+            Ok(Reply::asking(
+                "too late",
+                [command("true"), command("false")],
+            ))
+        }
+    }
+    let root = tempfile::tempdir().unwrap();
+    let boundary =
+        Boundary::from_config(&Config::default(), root.path(), Enforcement::Unsafe).unwrap();
+    let shell = Shell::new(boundary, root.path(), Catalog::default())
+        .jobs(root.path().join("jobs"))
+        .unwrap();
+    let mut run = Run::new(
+        "start",
+        Scripted::answering([Reply::asking(
+            "start",
+            [Call::new(
+                "start",
+                "bash",
+                r#"{"command":"sleep 30","background":true}"#,
+            )],
+        )]),
+        shell.clone(),
+    );
+    run.turn(&mut (), &mut ());
+    let mut next = Run::new("next", SlowReply, shell).limits(Limits::new(
+        10,
+        Duration::from_millis(500),
+        1024,
+    ));
+    assert_eq!(
+        next.turn(&mut (), &mut ()),
+        State::Stopped(Stop::Budget(Budget::Clock))
+    );
+    let turn = &next.history()[0];
+    assert_eq!(turn.results.len(), turn.calls.len());
+    assert!(
+        turn.results
+            .iter()
+            .all(|result| !result.exit.is_ok() && result.text.contains("not executed"))
     );
 }

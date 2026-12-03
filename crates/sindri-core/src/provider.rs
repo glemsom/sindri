@@ -105,6 +105,7 @@ pub struct Ask {
     model: String,
     credential: Credential,
     preamble: Option<String>,
+    jobs: String,
     earlier: Vec<Turn>,
     turns: Vec<Turn>,
     tools: Vec<ToolDefinition>,
@@ -132,6 +133,7 @@ impl Ask {
             model: model.into(),
             credential: Credential::none(),
             preamble: None,
+            jobs: String::new(),
             earlier: Vec::new(),
             turns: Vec::new(),
             tools: Vec::new(),
@@ -199,9 +201,13 @@ impl Ask {
         };
         // Serialized bytes deliberately overcount tokens and include protocol overhead.
         let bytes = self.capacity_bytes()?;
+        let mut base = self.clone();
+        base.jobs.clear();
+        base.turns = base.turns.iter().map(crate::asking::replay).collect();
+        let injection = bytes.saturating_sub(base.capacity_bytes()?);
         let required = bytes
             .saturating_add(self.output_headroom)
-            .saturating_add(self.tool_result_headroom);
+            .saturating_add(self.tool_result_headroom.saturating_sub(injection));
         if required > window {
             return Err(self.capacity_failure());
         }
@@ -472,6 +478,18 @@ impl Ask {
         self
     }
 
+    pub fn jobs(mut self, jobs: impl Into<String>) -> Self {
+        self.jobs = jobs.into().chars().take(2048).collect();
+        let mut base = self.clone();
+        base.jobs.clear();
+        if let (Ok(with), Ok(without)) = (self.capacity_bytes(), base.capacity_bytes())
+            && with.saturating_sub(without) >= self.tool_result_headroom
+        {
+            self.jobs.clear();
+        }
+        self
+    }
+
     pub fn preamble(mut self, preamble: impl Into<String>) -> Self {
         self.preamble = Some(preamble.into());
         self
@@ -617,6 +635,25 @@ impl Ask {
     }
 
     fn request(&self) -> CompletionRequest {
+        let request = self.raw_request();
+        let mut base = self.clone();
+        base.jobs.clear();
+        base.earlier = base.earlier.iter().map(crate::asking::replay).collect();
+        base.turns = base.turns.iter().map(crate::asking::replay).collect();
+        let without = base.raw_request();
+        let size = |request: &CompletionRequest| {
+            serde_json::to_vec(request)
+                .map(|bytes| bytes.len() as u64)
+                .unwrap_or(u64::MAX)
+        };
+        if size(&request).saturating_sub(size(&without)) >= self.tool_result_headroom {
+            without
+        } else {
+            request
+        }
+    }
+
+    fn raw_request(&self) -> CompletionRequest {
         let handle = self.handle();
         let mut conversation = if handle.is_some() {
             Vec::new()
@@ -646,8 +683,13 @@ impl Ask {
         let mut request = CompletionRequest::new(last)
             .messages(conversation)
             .tools(self.tools.iter().cloned());
-        if let Some(preamble) = &self.preamble {
-            request = request.preamble(preamble.clone());
+        let mut preamble = self.preamble.clone().unwrap_or_default();
+        if !self.jobs.is_empty() {
+            preamble.push_str("\n\n");
+            preamble.push_str(&self.jobs);
+        }
+        if !preamble.is_empty() {
+            request = request.preamble(preamble);
         }
         let mut options = GenerationOptions::default();
         options.reasoning = self.thinking.then_some(Reasoning::Effort(Effort::High));

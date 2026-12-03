@@ -291,9 +291,13 @@ pub struct Request {
     earlier: Vec<Turn>,
     history: Vec<Turn>,
     tools: Vec<String>,
+    jobs: String,
 }
 
 impl Request {
+    pub fn jobs(&self) -> &str {
+        &self.jobs
+    }
     pub fn turn(&self) -> u32 {
         self.turn
     }
@@ -329,7 +333,13 @@ pub trait Responder {
 }
 
 pub trait Executor {
+    fn background_spending(&self) -> Spent {
+        Spent::default()
+    }
     fn execute(&self, call: &Call, loaded: &Loaded) -> Result<Acted, Redacted>;
+    fn jobs_table(&self) -> String {
+        String::new()
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -510,6 +520,7 @@ pub struct Run<R, A> {
     tools: Vec<String>,
     cancel: Cancel,
     spent: Spent,
+    background_spent: Spent,
     turns: u32,
     loaded: Loaded,
     earlier: Vec<Turn>,
@@ -520,7 +531,9 @@ pub struct Run<R, A> {
 
 impl<R: Responder, A: Executor> Run<R, A> {
     pub fn new(prompt: impl Into<String>, responder: R, executor: A) -> Run<R, A> {
+        let background_spent = executor.background_spending();
         Run {
+            background_spent,
             prompt: prompt.into(),
             responder,
             executor,
@@ -614,10 +627,20 @@ impl<R: Responder, A: Executor> Run<R, A> {
         self.loaded.clear();
     }
 
+    fn reconcile_jobs(&mut self) {
+        let current = self.executor.background_spending();
+        self.spent.charge(
+            current.clock.saturating_sub(self.background_spent.clock),
+            current.output.saturating_sub(self.background_spent.output),
+        );
+        self.background_spent = current;
+    }
+
     pub fn turn(&mut self, deltas: &mut dyn Deltas, witness: &mut dyn Witness) -> State {
         if !self.state.is_running() {
             return self.state();
         }
+        self.reconcile_jobs();
         if self.cancel.is_set() {
             self.settle(Stop::Cancelled);
             return self.state();
@@ -683,15 +706,23 @@ impl<R: Responder, A: Executor> Run<R, A> {
         if self.responder.compacted() {
             witness.told(Told::Compacted { turn: self.turns });
         }
+        self.reconcile_jobs();
+        if let Some(budget) = self.spent.exhausted(&self.limits) {
+            self.settle(Stop::Budget(budget));
+        }
         let mut results = Vec::with_capacity(reply.calls.len());
         if !reply.calls.is_empty() {
             witness.told(Told::Waiting { turn: self.turns });
         }
         for call in &reply.calls {
+            if !self.state.is_running() {
+                break;
+            }
             let acted = match self.executor.execute(call, &self.loaded) {
                 Ok(acted) => acted,
                 Err(message) => {
                     results.push(Acted {
+                        original_text: None,
                         text: format!("tool execution failed: {message}"),
                         bytes: 0,
                         elapsed: Duration::ZERO,
@@ -702,6 +733,7 @@ impl<R: Responder, A: Executor> Run<R, A> {
                 }
             };
             self.spent.charge(acted.elapsed, acted.bytes);
+            self.reconcile_jobs();
             results.push(acted);
             if self.cancel.is_set() {
                 self.settle(Stop::Cancelled);
@@ -713,6 +745,21 @@ impl<R: Responder, A: Executor> Run<R, A> {
             }
         }
 
+        while results.len() < reply.calls.len() {
+            results.push(Acted {
+                original_text: None,
+                text: format!(
+                    "tool not executed: {}",
+                    self.state
+                        .stop()
+                        .map(ToString::to_string)
+                        .unwrap_or_default()
+                ),
+                bytes: 0,
+                elapsed: Duration::ZERO,
+                exit: Exit::Code(1),
+            });
+        }
         self.history.push(Turn {
             assistant: reply.assistant.clone(),
             turn: self.turns,
@@ -775,6 +822,7 @@ impl<R: Responder, A: Executor> Run<R, A> {
             earlier: self.earlier.clone(),
             history: self.history.clone(),
             tools: self.tools.clone(),
+            jobs: self.executor.jobs_table(),
         }
     }
 
@@ -798,6 +846,8 @@ pub struct Shell {
     ground: Option<Ground>,
     opener: Option<Arc<dyn Opener>>,
     handoff: Option<crate::handoff::ChildLaunch>,
+    jobs: Option<Arc<bash::Jobs>>,
+    secrets: SecretSet,
 }
 
 impl Shell {
@@ -810,6 +860,24 @@ impl Shell {
             ground: None,
             opener: None,
             handoff: None,
+            jobs: None,
+            secrets: SecretSet::default(),
+        }
+    }
+
+    pub fn secrets(mut self, secrets: SecretSet) -> Self {
+        self.secrets = secrets;
+        self
+    }
+
+    pub fn jobs(mut self, root: PathBuf) -> std::io::Result<Self> {
+        self.jobs = Some(Arc::new(bash::Jobs::new(root)));
+        Ok(self)
+    }
+
+    pub fn stop_jobs(&self) {
+        if let Some(jobs) = &self.jobs {
+            jobs.stop();
         }
     }
 
@@ -848,25 +916,64 @@ impl Shell {
             ))
         })?;
 
+        let arguments: Value = serde_json::from_str(arguments)
+            .map_err(|error| SecretSet::default().redact(error.to_string()))?;
+        let background = match arguments.get("background") {
+            None => false,
+            Some(Value::Bool(value)) => *value,
+            Some(_) => return Err(SecretSet::default().redact("`background` must be a boolean")),
+        };
+        if background && self.jobs.is_none() {
+            return Err(SecretSet::default().redact(
+                "explicit background promotion refused: batch and other launches without a job journal cannot leave work running",
+            ));
+        }
         let command = if let Some(launch) = &self.handoff {
             launch.command(&self.temp, &command)
         } else {
             command
         };
         let started = Instant::now();
-        let outcome = bash::run_with_handoff(
-            &self.boundary,
-            &self.temp,
-            &command,
-            &self.cancel,
-            self.handoff
-                .as_ref()
-                .map(crate::handoff::ChildLaunch::descriptor),
-        )
-        .map_err(|error| SecretSet::default().redact(error.to_string()))?;
+        let execute = |jobs: Option<&bash::Jobs>| match jobs {
+            Some(jobs) => bash::run_with_background(
+                &self.boundary,
+                &self.temp,
+                &command,
+                &self.cancel,
+                self.handoff
+                    .as_ref()
+                    .map(crate::handoff::ChildLaunch::descriptor),
+                jobs,
+                background,
+            ),
+            None => bash::run_with_handoff(
+                &self.boundary,
+                &self.temp,
+                &command,
+                &self.cancel,
+                self.handoff
+                    .as_ref()
+                    .map(crate::handoff::ChildLaunch::descriptor),
+            ),
+        };
+        let outcome = execute(self.jobs.as_deref())
+            .map_err(|error| SecretSet::default().redact(error.to_string()))?;
         Ok(Acted {
+            original_text: outcome.promoted.as_ref().map(|job| {
+                format!(
+                    "promoted; not finished; log: {}; {} bytes written",
+                    job.path.display(),
+                    job.bytes
+                )
+            }),
             text: rendered(&outcome),
-            bytes: u64::try_from(outcome.stdout.len() + outcome.stderr.len()).unwrap_or(u64::MAX),
+            bytes: outcome
+                .promoted
+                .as_ref()
+                .map(|job| job.bytes)
+                .unwrap_or_else(|| {
+                    u64::try_from(outcome.stdout.len() + outcome.stderr.len()).unwrap_or(u64::MAX)
+                }),
             elapsed: started.elapsed(),
             exit: exit_of(&outcome),
         })
@@ -875,6 +982,7 @@ impl Shell {
     fn open(&self, arguments: &str) -> Result<Acted, Redacted> {
         let started = Instant::now();
         let settled = |words: String, exit: Exit| Acted {
+            original_text: None,
             text: SecretSet::default().redact(words).to_string(),
             bytes: 0,
             elapsed: started.elapsed(),
@@ -927,6 +1035,7 @@ impl Shell {
 
         let (_, text) = loaded.activate(skill);
         Ok(Acted {
+            original_text: None,
             text,
             bytes: 0,
             elapsed: Duration::ZERO,
@@ -954,8 +1063,24 @@ impl Arm {
 }
 
 impl Executor for Shell {
+    fn jobs_table(&self) -> String {
+        self.jobs
+            .as_ref()
+            .map(|jobs| jobs.table(false))
+            .unwrap_or_default()
+    }
+
+    fn background_spending(&self) -> Spent {
+        let (clock, output) = self
+            .jobs
+            .as_ref()
+            .map(|jobs| jobs.spending())
+            .unwrap_or_default();
+        Spent { clock, output }
+    }
+
     fn execute(&self, call: &Call, loaded: &Loaded) -> Result<Acted, Redacted> {
-        match Arm::of(&call.name) {
+        let mut acted = match Arm::of(&call.name) {
             Some(Arm::Bash) => self.bash(&call.arguments),
             Some(Arm::Skill) => self.skill(&call.arguments, loaded),
             Some(Arm::OpenInBrowser) => self.open(&call.arguments),
@@ -970,7 +1095,22 @@ impl Executor for Shell {
                     listed(&named)
                 )))
             }
+        }?;
+        if let Some(jobs) = &self.jobs {
+            let table = jobs.table(true);
+            if !table.is_empty() {
+                acted
+                    .original_text
+                    .get_or_insert_with(|| acted.text.clone());
+                acted.text.push_str("\n\n");
+                acted.text.push_str(&table);
+            }
         }
+        acted.original_text = acted
+            .original_text
+            .map(|text| self.secrets.redact(text).to_string());
+        acted.text = self.secrets.redact(acted.text).to_string();
+        Ok(acted)
     }
 }
 
@@ -1011,12 +1151,26 @@ fn command_of(arguments: &str) -> Option<String> {
 }
 
 fn rendered(outcome: &Outcome) -> String {
+    if let Some(job) = &outcome.promoted {
+        return format!(
+            "promoted; not finished; log: {}; {} bytes written\noutput preview:\n{}",
+            job.path.display(),
+            job.bytes,
+            String::from_utf8_lossy(&std::fs::read(job.path.join("tail")).unwrap_or_default())
+                .chars()
+                .take(256)
+                .collect::<String>()
+        );
+    }
     let mut text = outcome.stdout.clone();
     text.push_str(&outcome.stderr);
     text
 }
 
 fn exit_of(outcome: &Outcome) -> Exit {
+    if outcome.promoted.is_some() {
+        return Exit::Promoted;
+    }
     if outcome.cancelled {
         return Exit::Cancelled;
     }

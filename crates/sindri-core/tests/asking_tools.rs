@@ -60,6 +60,7 @@ impl Executor for Ran {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .push(call.clone());
         Ok(Acted {
+            original_text: None,
             text: String::from("Cargo.toml\nGLOSSARY.md\n"),
             bytes: 26,
             elapsed: Duration::ZERO,
@@ -332,6 +333,7 @@ fn read(which: char, command: &str, answered: &str) -> (Call, Acted) {
             format!(r#"{{"command":"{command}"}}"#),
         ),
         Acted {
+            original_text: None,
             text: String::from(answered),
             bytes: u64::try_from(answered.len()).expect("a short result"),
             elapsed: Duration::from_millis(20),
@@ -386,4 +388,33 @@ fn a_turn_is_replayed_with_each_call_beside_the_text_that_call_answered() {
         "12 Cargo.toml",
         "never the answer of the call beside it"
     );
+}
+
+#[test]
+fn a_fresh_request_carries_jobs_without_the_turn_that_started_them_and_redacts_them() {
+    struct Jobs;
+    impl Executor for Jobs {
+        fn execute(&self, _: &Call, _: &Loaded) -> Result<Acted, Redacted> {
+            unreachable!()
+        }
+        fn jobs_table(&self) -> String {
+            "jobs:\n1 running exit=- private-job-secret".into()
+        }
+    }
+    let replay = Replay::new([Canned::stream(PLAIN), Canned::stream(PLAIN)]);
+    let client = Client::over(replay.clone(), SecretSet::of(["private-job-secret"])).waits(|_| {});
+    let asking = Asking::new(client, ask(), tools());
+    for _ in 0..2 {
+        let mut run = Run::new("continue", asking.clone(), Jobs);
+        assert_eq!(run.drive(&mut (), &mut ()), State::Stopped(Stop::Final));
+    }
+    for request in replay.requests() {
+        assert!(
+            request.body.contains("1 running exit=-"),
+            "{}",
+            request.body
+        );
+        assert!(!request.body.contains("private-job-secret"));
+        assert!(request.body.contains("redacted"));
+    }
 }

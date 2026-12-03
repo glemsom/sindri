@@ -74,7 +74,7 @@ impl Pulse {
         }
     }
 
-    fn mark(&self) -> (char, Ink) {
+    pub(crate) fn mark(&self) -> (char, Ink) {
         match self {
             Pulse::Live { elapsed_ms } => (pulse_glyph(*elapsed_ms), Ink::Accent),
             Pulse::Settled { stop, .. } => stop_mark(stop),

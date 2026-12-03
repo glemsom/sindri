@@ -55,8 +55,24 @@ impl ToolSet {
     pub fn new(boundary: &Boundary, catalog: &Catalog, front_end: FrontEnd) -> ToolSet {
         let mut tools = vec![Tool {
             name: BASH,
-            description: boundary.description(),
-            parameters: argument("command", "The command line to run with `bash`."),
+            description: if front_end == FrontEnd::Terminal {
+                boundary.promotion_description()
+            } else {
+                boundary.description()
+            },
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "command": {"type": "string", "description": "The command line to run with `bash`."},
+                    "background": {
+                        "type": "boolean",
+                        "default": false,
+                        "description": "Promote a long-lived server, watcher or log follower without waiting for timeout. Leave false or omit for ordinary commands: a plain call waits for completion, promoting only at timeout. Immediately finished commands return their real result without creating a job. Batch launches refuse explicit background promotion."
+                    }
+                },
+                "required": ["command"],
+                "additionalProperties": false
+            }),
         }];
         if let Some(description) = catalog.tool_description() {
             tools.push(Tool {
