@@ -1,5 +1,6 @@
 use std::error::Error;
 use std::fmt;
+use std::os::fd::AsRawFd;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -578,7 +579,6 @@ impl LaunchCleanup {
 
 impl Drop for LaunchCleanup {
     fn drop(&mut self) {
-        use std::os::fd::AsRawFd;
         unsafe {
             supervise_cleanup(self.children.as_raw_fd(), 0);
             prctl(PR_SET_CHILD_SUBREAPER, self.previous, 0, 0, 0);
@@ -665,7 +665,117 @@ fn run_supervised(
     jobs: Option<&Jobs>,
     background: bool,
 ) -> Result<Outcome, BashError> {
-    use std::os::fd::AsRawFd;
+    let command_line = command;
+    let mut child = spawn_shell(
+        boundary,
+        session_temp,
+        command,
+        descriptor,
+        retain_group,
+        None,
+    )?;
+    let program = SHELL.to_owned();
+    let stdout = Stream::drain(child.stdout.take());
+    let stderr = Stream::drain(child.stderr.take());
+
+    let started = Instant::now();
+    let wait = if background {
+        Duration::from_millis(100)
+    } else {
+        Duration::from_secs(boundary.timeout_seconds())
+    };
+    let deadline = started + wait;
+    let mut nap = Duration::from_millis(1);
+    let mut timed_out = false;
+    let mut cancelled = false;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) => {}
+            Err(error) => {
+                stop(&mut child);
+                let _ = child.wait();
+                return Err(BashError::Process {
+                    program,
+                    reason: format!("waiting for it failed: {error}"),
+                });
+            }
+        }
+        if cancel.is_set() {
+            cancelled = true;
+            stop(&mut child);
+            break child.wait().ok();
+        }
+        if Instant::now() >= deadline {
+            if let Some(jobs) = jobs {
+                let promoted = jobs
+                    .promote(
+                        command_line,
+                        child,
+                        stdout,
+                        stderr,
+                        started,
+                        Duration::from_millis(boundary.command_budget_ms()),
+                    )
+                    .map_err(|error| BashError::Process {
+                        program: program.clone(),
+                        reason: error.to_string(),
+                    })?;
+                return Ok(Outcome {
+                    enforcement: boundary.enforcement(),
+                    code: promoted.is_none().then_some(1),
+                    timed_out: false,
+                    cancelled: false,
+                    stdout: if promoted.is_none() {
+                        format!(
+                            "Promotion refused: the launch reached its ceiling of {MAX_RUNNING_JOBS} running jobs. Wait, collect or stop running work before promoting more."
+                        )
+                    } else {
+                        String::new()
+                    },
+                    promoted,
+                    stderr: String::new(),
+                });
+            }
+            timed_out = true;
+            stop(&mut child);
+            break child.wait().ok();
+        }
+        thread::sleep(nap);
+        nap = (nap * 2).min(MAX_NAP);
+    };
+
+    while !stdout.finished() || !stderr.finished() {
+        if cancel.is_set() {
+            cancelled = true;
+            break;
+        }
+        if Instant::now() >= deadline {
+            timed_out = true;
+            break;
+        }
+        thread::sleep(Duration::from_millis(1));
+    }
+
+    Ok(Outcome {
+        enforcement: boundary.enforcement(),
+        code: status.and_then(|status| status.code()),
+        timed_out,
+        cancelled,
+        promoted: None,
+        stdout: String::from_utf8_lossy(&stdout.collected()).into_owned(),
+        stderr: String::from_utf8_lossy(&stderr.collected()).into_owned(),
+    })
+}
+
+fn spawn_shell(
+    boundary: &Boundary,
+    session_temp: &Path,
+    command: &str,
+    descriptor: Option<i32>,
+    retain_group: bool,
+    control: Option<i32>,
+) -> Result<Child, BashError> {
     let inherited = descriptor
         .map(|fd| std::fs::File::open(format!("/proc/self/fd/{fd}")))
         .transpose()
@@ -709,7 +819,6 @@ fn run_supervised(
     }
     let launch = unsafe { std::os::fd::OwnedFd::from_raw_fd(launch_fd) };
     let launch_fd = launch.as_raw_fd();
-    let command_line = command;
     let mut command = Command::new(&program);
     unsafe {
         command.pre_exec(move || {
@@ -805,9 +914,23 @@ fn run_supervised(
             Ok(())
         });
     }
-    let mut child = command
+    let input = match control {
+        Some(fd) => {
+            use std::os::fd::{BorrowedFd, OwnedFd};
+            let fd: OwnedFd = unsafe { BorrowedFd::borrow_raw(fd) }
+                .try_clone_to_owned()
+                .map_err(|e| BashError::Process {
+                    program: program.clone(),
+                    reason: e.to_string(),
+                })?;
+            Stdio::from(fd)
+        }
+        None => Stdio::null(),
+    };
+    let child = command
         .args(invocation.args())
-        .stdin(Stdio::null())
+        .current_dir(boundary.workspace())
+        .stdin(input)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .process_group(0)
@@ -817,98 +940,11 @@ fn run_supervised(
             reason: error.to_string(),
         })?;
 
-    let stdout = Stream::drain(child.stdout.take());
-    let stderr = Stream::drain(child.stderr.take());
-
-    let started = Instant::now();
-    let wait = if background {
-        Duration::from_millis(100)
-    } else {
-        Duration::from_secs(boundary.timeout_seconds())
-    };
-    let deadline = started + wait;
-    let mut nap = Duration::from_millis(1);
-    let mut timed_out = false;
-    let mut cancelled = false;
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break Some(status),
-            Ok(None) => {}
-            Err(error) => {
-                stop(&mut child);
-                let _ = child.wait();
-                return Err(BashError::Process {
-                    program,
-                    reason: format!("waiting for it failed: {error}"),
-                });
-            }
-        }
-        if cancel.is_set() {
-            cancelled = true;
-            stop(&mut child);
-            break child.wait().ok();
-        }
-        if Instant::now() >= deadline {
-            if let Some(jobs) = jobs {
-                let promoted = jobs
-                    .promote(
-                        command_line,
-                        child,
-                        stdout,
-                        stderr,
-                        started,
-                        Duration::from_millis(boundary.command_budget_ms()),
-                    )
-                    .map_err(|error| BashError::Process {
-                        program: program.clone(),
-                        reason: error.to_string(),
-                    })?;
-                return Ok(Outcome {
-                    enforcement: boundary.enforcement(),
-                    code: promoted.is_none().then_some(1),
-                    timed_out: false,
-                    cancelled: false,
-                    stdout: if promoted.is_none() {
-                        format!(
-                            "Promotion refused: the launch reached its ceiling of {MAX_RUNNING_JOBS} running jobs. Wait, collect or stop running work before promoting more."
-                        )
-                    } else {
-                        String::new()
-                    },
-                    promoted,
-                    stderr: String::new(),
-                });
-            }
-            timed_out = true;
-            stop(&mut child);
-            break child.wait().ok();
-        }
-        thread::sleep(nap);
-        nap = (nap * 2).min(MAX_NAP);
-    };
-
-    while !stdout.finished() || !stderr.finished() {
-        if cancel.is_set() {
-            cancelled = true;
-            break;
-        }
-        if Instant::now() >= deadline {
-            timed_out = true;
-            break;
-        }
-        thread::sleep(Duration::from_millis(1));
-    }
-
-    Ok(Outcome {
-        enforcement: boundary.enforcement(),
-        code: status.and_then(|status| status.code()),
-        timed_out,
-        cancelled,
-        promoted: None,
-        stdout: String::from_utf8_lossy(&stdout.collected()).into_owned(),
-        stderr: String::from_utf8_lossy(&stderr.collected()).into_owned(),
-    })
+    Ok(child)
 }
+
+mod persistent;
+pub use persistent::Persistent;
 
 fn stop(child: &mut Child) {
     unsafe {

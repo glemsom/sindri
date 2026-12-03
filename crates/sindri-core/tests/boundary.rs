@@ -74,7 +74,7 @@ fn the_description_names_every_writable_path_the_timeout_and_the_budgets() {
 
     let paths = format!("  {}\n  {}", data.display(), workspace.display());
     let expected = format!(
-        "Run a command with `bash`.\n\n\
+        "Run commands sequentially in one launch-owned persistent Bash. The initial directory is the workspace; cd, variables, functions, options, traps and redirects persist across calls and prompts. Use native `&`, `$!`, `jobs`, `kill` and `wait`; redirect background logs to files. This is a scripting shell, not a terminal. Shell death is permanent for this launch.\n\n\
          Commands run in unprivileged bubblewrap: the filesystem is read-only except the writable paths below.\n\n\
          {paths}\n\n\
          The per-call timeout is 120s; a longer call is killed and reports `timed_out`.\n\

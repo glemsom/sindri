@@ -1,0 +1,218 @@
+use super::*;
+use std::io::{Read, Write};
+use std::os::fd::AsRawFd;
+use std::os::unix::net::UnixStream;
+
+#[derive(Debug, Default)]
+pub struct Persistent {
+    state: Option<Session>,
+    lost: bool,
+}
+
+#[derive(Debug)]
+struct Session {
+    child: Child,
+    control: UnixStream,
+    shell_pid: u32,
+    stdout: std::process::ChildStdout,
+    stderr: std::process::ChildStderr,
+}
+
+fn drain(pipe: &mut (impl Read + AsRawFd), bytes: &mut Vec<u8>) {
+    unsafe {
+        libc::fcntl(pipe.as_raw_fd(), libc::F_SETFL, libc::O_NONBLOCK);
+    }
+    let mut chunk = [0; 8192];
+    // Bound each sweep so a continuous writer cannot starve supervision.
+    for _ in 0..128 {
+        match pipe.read(&mut chunk) {
+            Ok(0) | Err(_) => break,
+            Ok(count) => {
+                let keep = count.min(crate::pipe::JOURNAL_STREAM_CAP.saturating_sub(bytes.len()));
+                bytes.extend_from_slice(&chunk[..keep]);
+            }
+        }
+    }
+}
+
+impl Persistent {
+    pub fn is_new(&self) -> bool {
+        self.state.is_none() && !self.lost
+    }
+    pub fn stop(&mut self) {
+        self.lost = true;
+        self.state.take();
+    }
+
+    pub fn run(
+        &mut self,
+        boundary: &Boundary,
+        temp: &Path,
+        command: &str,
+        cancel: &Cancel,
+        descriptor: Option<i32>,
+    ) -> Result<Outcome, BashError> {
+        let error = |reason: &str| BashError::Process {
+            program: SHELL.into(),
+            reason: reason.into(),
+        };
+        if self.lost {
+            return Ok(Outcome {
+                enforcement: boundary.enforcement(),
+                code: Some(1),
+                timed_out: false,
+                cancelled: false,
+                promoted: None,
+                stdout: String::new(),
+                stderr: "persistent shell unavailable; state was lost".into(),
+            });
+        }
+        if self.state.is_none() {
+            let (control, remote) = UnixStream::pair().map_err(|e| error(&e.to_string()))?;
+            control
+                .set_nonblocking(true)
+                .map_err(|e| error(&e.to_string()))?;
+            let bootstrap = "exec 3<&0; exec 0</dev/null; builtin printf 'ready\\n' >&3; while IFS= builtin read -r __sindri_command <&3; do builtin eval -- \"$__sindri_command\"; builtin printf '%s\\n' \"$?\" >&3; done";
+            let mut child = spawn_shell(
+                boundary,
+                temp,
+                bootstrap,
+                descriptor,
+                false,
+                Some(remote.as_raw_fd()),
+            )?;
+            let mut ready = Vec::new();
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !ready.ends_with(b"\n") {
+                let mut byte = [0];
+                match (&control).read(&mut byte) {
+                    Ok(1) => ready.push(byte[0]),
+                    Err(e)
+                        if e.kind() == std::io::ErrorKind::WouldBlock
+                            && Instant::now() < deadline =>
+                    {
+                        thread::sleep(Duration::from_millis(1))
+                    }
+                    _ => {
+                        stop(&mut child);
+                        let _ = child.wait();
+                        self.lost = true;
+                        return Err(error("persistent shell failed to become ready"));
+                    }
+                }
+            }
+            let shell_pid = match find_bash(child.id()) {
+                Some(pid) => pid,
+                None => {
+                    stop(&mut child);
+                    let _ = child.wait();
+                    self.lost = true;
+                    return Err(error("cannot locate persistent Bash"));
+                }
+            };
+            self.state = Some(Session {
+                shell_pid,
+                stdout: child.stdout.take().unwrap(),
+                stderr: child.stderr.take().unwrap(),
+                child,
+                control,
+            });
+        }
+        let session = self.state.as_mut().unwrap();
+        // Quoting keeps multiline commands a single transport record without a subshell.
+        let quoted = format!(
+            "$'{}'",
+            command
+                .replace('\\', "\\\\")
+                .replace('\'', "\\'")
+                .replace('\n', "\\n")
+                .replace('\r', "\\r")
+        );
+        if writeln!(session.control, "builtin eval -- {quoted}").is_err() {
+            self.stop();
+            return Err(error("persistent shell lost command readiness"));
+        }
+        let started = Instant::now();
+        let mut status = Vec::new();
+        let mut stdout = Vec::new();
+        let mut stderr = Vec::new();
+        let mut timed_out = false;
+        let mut cancelled = false;
+        let code = loop {
+            drain(&mut session.stdout, &mut stdout);
+            drain(&mut session.stderr, &mut stderr);
+            let mut byte = [0];
+            match session.control.read(&mut byte) {
+                Ok(1) if byte[0] == b'\n' => break String::from_utf8_lossy(&status).parse().ok(),
+                Ok(1) => status.push(byte[0]),
+                Ok(0) => {
+                    self.lost = true;
+                    break session.child.wait().ok().and_then(|s| s.code());
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
+                _ => {
+                    self.lost = true;
+                    break None;
+                }
+            }
+            if !is_bash(session.shell_pid) {
+                self.lost = true;
+                if std::fs::read_link(format!("/proc/{}/exe", session.shell_pid)).is_err() {
+                    break session.child.wait().ok().and_then(|status| status.code());
+                }
+                break None;
+            }
+            if let Ok(Some(exit)) = session.child.try_wait() {
+                self.lost = true;
+                break exit.code();
+            }
+            cancelled = cancel.is_set();
+            timed_out = started.elapsed() >= Duration::from_secs(boundary.timeout_seconds());
+            if cancelled || timed_out {
+                self.lost = true;
+                break None;
+            }
+            thread::sleep(Duration::from_millis(1));
+        };
+        drain(&mut session.stdout, &mut stdout);
+        drain(&mut session.stderr, &mut stderr);
+        let stdout = String::from_utf8_lossy(&stdout).into_owned();
+        let mut stderr = String::from_utf8_lossy(&stderr).into_owned();
+        if self.lost {
+            stderr.push_str("\npersistent shell lost command readiness; subsequent Bash calls are unavailable\n");
+            self.state.take();
+        }
+        Ok(Outcome {
+            enforcement: boundary.enforcement(),
+            code,
+            timed_out,
+            cancelled,
+            promoted: None,
+            stdout,
+            stderr,
+        })
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        stop(&mut self.child);
+        let _ = self.child.wait();
+    }
+}
+
+fn is_bash(pid: u32) -> bool {
+    std::fs::read_link(format!("/proc/{pid}/exe"))
+        .is_ok_and(|path| path.file_name().is_some_and(|name| name == "bash"))
+}
+
+fn find_bash(pid: u32) -> Option<u32> {
+    if is_bash(pid) {
+        return Some(pid);
+    }
+    let children = std::fs::read_to_string(format!("/proc/{pid}/task/{pid}/children")).ok()?;
+    children
+        .split_whitespace()
+        .filter_map(|pid| pid.parse().ok())
+        .find_map(find_bash)
+}
