@@ -217,6 +217,12 @@ impl<'a> Loop<'a> {
     }
 
     fn paint(&mut self) -> io::Result<()> {
+        if let Some(session) = &self.session {
+            let mut rail = self.view.facts().rail().clone();
+            rail.jobs = sindri_core::records::job_facts(session.directory());
+            self.view.handed(self.view.facts().clone().railed(rail));
+            sindri_core::records::refresh_jobs(session.directory()).map_err(io::Error::other)?;
+        }
         self.view.celled(self.terminal.winsize());
         self.painted = paint(&mut self.canvas, &mut self.view)?;
         Ok(())
@@ -245,11 +251,15 @@ impl<'a> Loop<'a> {
                 PollFd::new(&self.terminal.keys, PollFlags::IN),
                 PollFd::new(&waiting, PollFlags::IN),
             ];
-            // A run in flight is the only clock here: the wait times out at the marker's own step,
-            // and no timer runs while none is live.
-            let step = self
-                .running
-                .is_some()
+            let live = self.running.is_some()
+                || self
+                    .view
+                    .facts()
+                    .rail()
+                    .jobs
+                    .iter()
+                    .any(|job| job.state == "running");
+            let step = live
                 .then(|| Timespec::try_from(Duration::from_millis(pulse::STEP_MS)).ok())
                 .flatten();
             match poll(&mut fds, step.as_ref()) {
@@ -308,7 +318,7 @@ impl<'a> Loop<'a> {
                 }
             }
 
-            if causes.holds(Causes::RESIZE) || (!keyed && !woken && self.running.is_some()) {
+            if causes.holds(Causes::RESIZE) || (!keyed && !woken && step.is_some()) {
                 self.paint()?;
             }
         }

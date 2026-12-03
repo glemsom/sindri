@@ -379,6 +379,7 @@ impl<R> Launch<R> {
 
     pub fn close(&mut self) {
         self.shell.stop_jobs();
+        note(crate::records::refresh_jobs(self.session.directory()));
         note(self.record.finish());
     }
 

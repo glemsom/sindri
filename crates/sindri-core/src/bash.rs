@@ -150,6 +150,14 @@ impl Jobs {
             std::fs::create_dir(&path)?;
             let pid = child.id().to_string();
             std::fs::write(path.join("cmd"), command)?;
+            let began = std::time::SystemTime::now()
+                .checked_sub(started.elapsed())
+                .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+            let began_ms = began
+                .duration_since(std::time::SystemTime::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis();
+            std::fs::write(path.join("started_ms"), began_ms.to_string())?;
             std::fs::write(path.join("pid"), &pid)?;
             std::fs::write(path.join("pgid"), &pid)?;
             let bytes = stdout.journal(&path.join("out"))? + stderr.journal(&path.join("err"))?;
