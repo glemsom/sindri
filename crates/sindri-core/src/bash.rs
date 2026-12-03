@@ -395,7 +395,7 @@ fn spawn_shell(
 }
 
 mod persistent;
-pub use persistent::Persistent;
+pub use persistent::{Exhaustion, Persistent};
 
 fn stop(child: &mut Child) {
     unsafe {
