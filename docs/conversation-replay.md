@@ -16,11 +16,16 @@ Native replay uses the same truthful tool-result completion as ordinary replay:
 failed results remain failures and unexecuted calls receive explicit error outcomes.
 Activated skill snapshots remain in model-facing requests. [Slash skill invocation](skills.md)
 starts a turn even when the skill is already loaded. Only `/name [request]` invokes a skill.
-Configured capacity estimates tokens with the embedded cl100k tokenizer over the serialized
-completion request, including native artifacts, instructions, tools, and retained results,
-plus output and expected-tool-result headroom in tokens. The same estimate drives compaction
-and job-result headroom. This is a cross-model proxy, not the provider's exact token count;
-protocol serialization adds overhead. It never silently truncates retained material.
+Configured capacity estimates tokens with the embedded cl100k tokenizer over a context-only
+projection of the completion request: canonical assistant content, instructions, tools and
+retained results, plus output and expected-tool-result headroom. Duplicate native items and
+assistant replay metadata are excluded; opaque items and compacted windows omit known reasoning
+ciphertext and signatures. The projection never changes the retained or transmitted replay.
+The same estimate drives admission, compaction and job-result headroom. This is a cross-model
+proxy, not the provider's exact token count; protocol serialization still adds overhead and
+opaque compacted context cannot be measured exactly. Capacity refusals report estimated context,
+reserved headroom, required tokens and the configured window. Retained material is never silently
+truncated.
 
 Verification uses canned streaming responses and real launch request capture, not
 live-provider compatibility evidence. Run the wire goldens explicitly with:

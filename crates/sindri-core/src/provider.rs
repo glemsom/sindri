@@ -190,9 +190,7 @@ impl Ask {
     fn capacity_tokens(&self) -> Result<u64, Failure> {
         let mut replay = self.clone();
         replay.continuation = false;
-        serde_json::to_string(&replay.request())
-            .map(|text| estimated_tokens(&text))
-            .map_err(|_| self.capacity_failure())
+        context_tokens(replay.request()).map_err(|_| self.capacity_failure())
     }
 
     pub fn guard_capacity(&self) -> Result<(), Failure> {
@@ -208,7 +206,14 @@ impl Ask {
             .saturating_add(self.output_headroom)
             .saturating_add(self.tool_result_headroom.saturating_sub(injection));
         if required > window {
-            return Err(self.capacity_failure());
+            let mut failure = self.capacity_failure();
+            failure.message = SecretSet::default().redact(format!(
+                "{} Estimated context: {tokens} tokens; output headroom: {}; remaining tool-result headroom: {}; required: {required}; configured window: {window}.",
+                failure.message,
+                self.output_headroom,
+                self.tool_result_headroom.saturating_sub(injection),
+            ));
+            return Err(failure);
         }
         Ok(())
     }
@@ -640,11 +645,8 @@ impl Ask {
         base.earlier = base.earlier.iter().map(crate::asking::replay).collect();
         base.turns = base.turns.iter().map(crate::asking::replay).collect();
         let without = base.raw_request();
-        let size = |request: &CompletionRequest| {
-            serde_json::to_string(request)
-                .map(|text| estimated_tokens(&text))
-                .unwrap_or(u64::MAX)
-        };
+        let size =
+            |request: &CompletionRequest| context_tokens(request.clone()).unwrap_or(u64::MAX);
         if size(&request).saturating_sub(size(&without)) >= self.tool_result_headroom {
             without
         } else {
@@ -1269,6 +1271,52 @@ impl Client {
 
 pub fn summarization_threshold(window: u64) -> u64 {
     window / 4 * 3 + window % 4 * 3 / 4
+}
+
+fn context_tokens(mut request: CompletionRequest) -> Result<u64, serde_json::Error> {
+    for message in &mut request.chat_history {
+        if let Message::Assistant(assistant) = Arc::make_mut(message) {
+            assistant.origin = None;
+            assistant.stop = None;
+            assistant.content = assistant
+                .content
+                .iter()
+                .map(|content| match content {
+                    AssistantContent::Opaque(opaque) => {
+                        let mut opaque = opaque.clone();
+                        omit_reasoning_transport(&mut opaque.item);
+                        AssistantContent::Opaque(opaque)
+                    }
+                    content => content.canonical(),
+                })
+                .collect();
+        }
+    }
+    if let Some(params) = &mut request.additional_params {
+        for field in ["input", "messages"] {
+            if let Some(items) = params.get_mut(field).and_then(|value| value.as_array_mut()) {
+                for item in items {
+                    omit_reasoning_transport(item);
+                }
+            }
+        }
+    }
+    serde_json::to_string(&request).map(|text| estimated_tokens(&text))
+}
+
+fn omit_reasoning_transport(item: &mut serde_json::Value) {
+    let Some(fields) = item.as_object_mut() else {
+        return;
+    };
+    match fields.get("type").and_then(|value| value.as_str()) {
+        Some("reasoning" | "compaction") => {
+            fields.remove("encrypted_content");
+        }
+        Some("thinking") => {
+            fields.remove("signature");
+        }
+        _ => {}
+    }
 }
 
 fn estimated_tokens(text: &str) -> u64 {

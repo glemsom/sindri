@@ -606,3 +606,56 @@ fn capacity_counts_tokens_instead_of_serialized_bytes() {
             .is_err()
     );
 }
+
+#[test]
+fn encrypted_reasoning_does_not_consume_text_capacity_or_change_replay() {
+    let mut seed = 7u64;
+    let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let ciphertext: String = (0..190_000)
+        .map(|_| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            alphabet[(seed % 64) as usize] as char
+        })
+        .collect();
+    let fixture = OPENAI_RESPONSES.replace(
+        r#""type":"reasoning","summary":["#,
+        &format!(r#""type":"reasoning","encrypted_content":"{ciphertext}","summary":["#),
+    );
+    let replay = Replay::new([
+        Canned::stream(Box::leak(fixture.into_boxed_str())),
+        Canned::stream(OPENAI_RESPONSES),
+    ]);
+    let client = client_over(&replay);
+    let ask = Ask::new(Wire::Openai, "gpt-5")
+        .key("sk-recorded")
+        .prompt("Say hi");
+    let answer = client.ask(&ask, &mut ()).unwrap();
+    let mut turn = Turn::answered(1, "Say hi", answer.text);
+    turn.assistant = answer.assistant;
+    turn.responses = answer.responses;
+    let retained = ask.turns([turn]).capacity(Some(128_000), 4096, 4096);
+    assert!(retained.guard_capacity().is_ok());
+    assert!(retained.compact(&client).unwrap().is_none());
+    client.ask(&retained, &mut ()).unwrap();
+    let body: Value = serde_json::from_str(&replay.requests()[1].body).unwrap();
+    assert!(
+        body["input"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| { item["encrypted_content"].as_str() == Some(ciphertext.as_str()) })
+    );
+    let oversized = retained.prompt("ordinary source code and prose ".repeat(30_000));
+    let refusal = oversized.guard_capacity().unwrap_err().to_string();
+    for detail in [
+        "Estimated context:",
+        "output headroom: 4096",
+        "remaining tool-result headroom: 4096",
+        "required:",
+        "configured window: 128000",
+    ] {
+        assert!(refusal.contains(detail), "{refusal}");
+    }
+}
