@@ -215,7 +215,7 @@ impl<R> Launch<R> {
         })?;
         let environment = preparation.environment(&machine.environment);
         let boundary = match &preparation.inherited {
-            Some(handoff) => handoff.boundary.clone(),
+            Some(handoff) => handoff.boundary.clone().starting_in(workspace.clone()),
             None => Boundary::from_config(config, &workspace, enforcement)
                 .map_err(|error| Refusal::new(error.to_string(), SETUP))?
                 .with_known_hosts(agent_known_hosts(config, &environment))

@@ -2014,34 +2014,21 @@ fn a_real_child_provider_failure_keeps_the_successful_sibling_answer() {
 }
 
 #[test]
-fn batch_refuses_explicit_background_before_starting_any_work() {
+fn batch_rejects_removed_background_argument_and_allows_model_recovery() {
     let ground = Ground::new();
-    let wire = Wire::answering(vec![bash_arguments_reply(serde_json::json!({
-        "command": "touch started; sleep 30",
-        "background": true
-    }))]);
-    let output = ground
-        .asking(&wire, "start a server")
-        .args(["--format", "json"])
-        .output()
-        .expect("a real batch launch");
-
-    assert_eq!(output.status.code(), Some(1));
-    let stdout = text(&output.stdout);
-    let (value, _) = object(&stdout);
-    assert_eq!(value["stopped"], "error");
-    assert!(value.get("answer").is_none());
-    let reason = text(&output.stderr);
-    assert!(reason.contains("background promotion refused"), "{reason}");
-    assert!(
-        reason.contains("batch"),
-        "the refusal names its reason: {reason}"
-    );
+    let wire = Wire::answering(vec![
+        bash_arguments_reply(serde_json::json!({
+            "command": "touch started",
+            "background": true
+        })),
+        Reply::stream(ANTHROPIC),
+    ]);
+    let output = ground.asking(&wire, "start a server").output().unwrap();
+    assert!(output.status.success(), "{}", text(&output.stderr));
     assert!(!ground.workspace.join("started").exists());
-    assert!(!ground.session().join("jobs").exists());
-    assert_eq!(wire.requests().len(), 1);
+    assert_eq!(wire.requests().len(), 2);
     let transcript = std::fs::read_to_string(ground.session().join("transcript.jsonl")).unwrap();
-    assert!(transcript.contains("background promotion refused"));
+    assert!(transcript.contains("no longer supported"));
 }
 
 #[test]
@@ -2100,4 +2087,25 @@ fn ordinary_batch_json_keeps_its_exact_byte_contract() {
         ground.enforcement(),
     );
     assert_eq!(stdout, expected);
+}
+
+#[test]
+fn batch_calls_share_one_shell_and_shutdown_reaps_its_background_child() {
+    let ground = Ground::new();
+    let wire = Wire::answering(vec![
+        bash_reply("value=retained; saved=$$; sleep 30 >/dev/null 2>&1 & echo $! > child.pid"),
+        bash_reply("test $$ = $saved && test $value = retained && printf shell-retained"),
+        Reply::stream(ANTHROPIC),
+    ]);
+    let output = ground.asking(&wire, "keep state").output().unwrap();
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let requests = wire.requests();
+    assert_eq!(requests.len(), 3);
+    assert!(requests[2].contains("shell-retained"));
+    let pid: u32 = std::fs::read_to_string(ground.workspace.join("child.pid"))
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    assert!(!std::path::Path::new(&format!("/proc/{pid}")).exists());
 }

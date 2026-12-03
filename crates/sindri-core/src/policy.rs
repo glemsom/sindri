@@ -131,6 +131,8 @@ impl WritableSet {
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Boundary {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    workspace: Option<PathBuf>,
     writable: WritableSet,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     known_hosts: Option<PathBuf>,
@@ -162,6 +164,7 @@ impl Boundary {
         }
 
         Ok(Boundary {
+            workspace: Some(workspace.to_path_buf()),
             writable: WritableSet::new(paths)?,
             known_hosts: None,
             ssh_config: None,
@@ -195,6 +198,17 @@ impl Boundary {
 
     pub fn ssh_config(&self) -> Option<&Path> {
         self.ssh_config.as_deref()
+    }
+
+    pub(crate) fn starting_in(mut self, workspace: PathBuf) -> Self {
+        self.workspace = Some(workspace);
+        self
+    }
+
+    pub fn workspace(&self) -> &Path {
+        self.workspace
+            .as_deref()
+            .unwrap_or_else(|| self.writable.paths()[0].as_path())
     }
 
     pub fn granted(&self) -> Vec<&Path> {
@@ -262,8 +276,12 @@ impl Boundary {
     }
 
     pub fn description(&self) -> String {
-        let mut lines: Vec<String> =
-            vec![String::from("Run a command with `bash`."), String::new()];
+        let mut lines: Vec<String> = vec![
+            String::from(
+                "Run commands sequentially in one launch-owned persistent Bash. The initial directory is the workspace; cd, variables, functions, options, traps and redirects persist across calls and prompts. Use native `&`, `$!`, `jobs`, `kill` and `wait`; redirect background logs to files. This is a scripting shell, not a terminal. Shell death is permanent for this launch.",
+            ),
+            String::new(),
+        ];
 
         match self.enforcement {
             Enforcement::Bubblewrap => {

@@ -4572,3 +4572,56 @@ fn idle_job_failure_does_not_wake_when_off() {
 fn idle_job_success_does_not_wake_failures_only() {
     idle_job_wake("failures-only", 0, false);
 }
+
+#[test]
+fn slash_new_preserves_bash_state_and_launch_exit_reaps_background_work() {
+    fn bash(command: &str) -> String {
+        let input = serde_json::json!({"command": command});
+        SKILL_TOOL_USE
+            .replace("\"name\":\"skill\"", "\"name\":\"bash\"")
+            .lines()
+            .filter(|line| !line.contains("content_block_delta"))
+            .collect::<Vec<_>>()
+            .join("\n")
+            .replace(
+                "event: content_block_stop",
+                &format!(
+                    "event: content_block_delta\ndata: {}\n\nevent: content_block_stop",
+                    serde_json::json!({"type":"content_block_delta", "index":0,
+                    "delta":{"type":"input_json_delta", "partial_json": input.to_string()}})
+                ),
+            )
+    }
+    let ground = Ground::new();
+    let setup = bash("value=retained; saved=$$; sleep 30 >/dev/null 2>&1 & echo $! > child.pid");
+    let check = bash("test $$ = $saved && test $value = retained && printf shell-retained");
+    let wire = Wire::scripted([setup.as_str(), ANSWER, check.as_str(), ANSWER]);
+    let mut launch = ground.command();
+    launch
+        .arg("--yolo-unsafe")
+        .env("SINDRI_BASE_URL", wire.base_url());
+    let (session, mut pty, drawn) = Session::starting(launch);
+    assert!(drawn.wait_for(FIRST_KEY));
+    ask(&mut pty, &drawn, &wire);
+    wire.release();
+    wire.wait_for_request();
+    wire.release();
+    answered(&drawn);
+    command(&mut pty, &drawn, "/new");
+    assert!(
+        drawn.wait_until(|frame| placed(frame).is_some_and(|(_, column)| column == EMPTY_CARET))
+    );
+    ask_words(&mut pty, &drawn, &wire, "check retained shell");
+    wire.release();
+    wire.wait_for_request();
+    assert!(wire.requests()[3].contains("shell-retained"));
+    wire.release();
+    pty.type_bytes(&[0x11]);
+    assert_eq!(session.wait().code(), Some(0), "{:?}", drawn.text());
+    let pid: u32 = std::fs::read_to_string(ground.workspace.join("child.pid"))
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    assert!(!Path::new(&format!("/proc/{pid}")).exists());
+}

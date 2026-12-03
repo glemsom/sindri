@@ -891,6 +891,7 @@ pub struct Shell {
     handoff: Option<crate::handoff::ChildLaunch>,
     jobs: Option<Arc<bash::Jobs>>,
     secrets: SecretSet,
+    persistent: Arc<Mutex<bash::Persistent>>,
 }
 
 impl Shell {
@@ -905,6 +906,7 @@ impl Shell {
             handoff: None,
             jobs: None,
             secrets: SecretSet::default(),
+            persistent: Arc::new(Mutex::new(bash::Persistent::default())),
         }
     }
 
@@ -932,6 +934,7 @@ impl Shell {
     }
 
     pub fn stop_jobs(&self) {
+        self.persistent.lock().unwrap().stop();
         if let Some(jobs) = &self.jobs {
             jobs.stop();
         }
@@ -972,26 +975,22 @@ impl Shell {
             ))
         })?;
 
-        let arguments: Value = serde_json::from_str(arguments)
-            .map_err(|error| SecretSet::default().redact(error.to_string()))?;
-        let background = match arguments.get("background") {
-            None => false,
-            Some(Value::Bool(value)) => *value,
-            Some(_) => return Err(SecretSet::default().redact("`background` must be a boolean")),
-        };
-        if background && self.jobs.is_none() {
-            return Err(SecretSet::default().redact(
-                "explicit background promotion refused: batch and other launches without a job journal cannot leave work running",
-            ));
-        }
         let command = if let Some(launch) = &self.handoff {
-            launch.command(&self.temp, &command)
+            // Launch exports are installed only once, before mutable shell state exists.
+            if self.persistent.lock().unwrap().is_new() {
+                launch.command(&self.temp, &command)
+            } else {
+                command
+            }
         } else {
             command
         };
         let started = Instant::now();
-        let execute = |jobs: Option<&bash::Jobs>| match jobs {
-            Some(jobs) => bash::run_with_background(
+        let outcome = self
+            .persistent
+            .lock()
+            .unwrap()
+            .run(
                 &self.boundary,
                 &self.temp,
                 &command,
@@ -999,20 +998,7 @@ impl Shell {
                 self.handoff
                     .as_ref()
                     .map(crate::handoff::ChildLaunch::descriptor),
-                jobs,
-                background,
-            ),
-            None => bash::run_with_handoff(
-                &self.boundary,
-                &self.temp,
-                &command,
-                &self.cancel,
-                self.handoff
-                    .as_ref()
-                    .map(crate::handoff::ChildLaunch::descriptor),
-            ),
-        };
-        let outcome = execute(self.jobs.as_deref())
+            )
             .map_err(|error| SecretSet::default().redact(error.to_string()))?;
         Ok(Acted {
             original_text: outcome.promoted.as_ref().map(|job| {
@@ -1171,11 +1157,8 @@ impl Executor for Shell {
                 Ok(value) if value.get(field).and_then(Value::as_str).is_none() => {
                     Some(format!("`{field}` is required and must be a string"))
                 }
-                Ok(value)
-                    if matches!(arm, Arm::Bash)
-                        && value.get("background").is_some_and(|v| !v.is_boolean()) =>
-                {
-                    Some("`background` must be a boolean".to_string())
+                Ok(value) if matches!(arm, Arm::Bash) && value.get("background").is_some() => {
+                    Some("`background` is no longer supported; use Bash `&`".to_string())
                 }
                 _ => None,
             };

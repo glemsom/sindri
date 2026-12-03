@@ -1225,9 +1225,9 @@ fn the_bash_executor_says_how_the_call_ended() {
         "and one that did not, as it said"
     );
     assert_eq!(
-        run("kill -KILL $$"),
-        Exit::Signalled,
-        "a signal leaves no code to report"
+        run("printf unavailable"),
+        Exit::Code(1),
+        "exit permanently loses the shell"
     );
 
     let impatient = Boundary::from_config(
@@ -2187,133 +2187,6 @@ fn a_run_cancelled_mid_command_kills_it_and_stops_cancelled() {
 }
 
 #[test]
-fn an_explicit_background_request_promotes_without_waiting_for_the_timeout() {
-    let (_root, workspace, boundary) = ground();
-    let jobs = workspace.join("jobs");
-    let shell = Shell::new(boundary, &workspace, Catalog::default())
-        .jobs(jobs.clone())
-        .expect("jobs enabled");
-    let started = std::time::Instant::now();
-    let acted = shell
-        .execute(
-            &Call::new(
-                "background",
-                "bash",
-                r#"{"command":"sleep 30","background":true}"#,
-            ),
-            &Loaded::default(),
-        )
-        .expect("command runs");
-    assert_eq!(acted.exit, Exit::Promoted);
-    assert!(started.elapsed() < Duration::from_secs(3));
-    assert!(acted.text.contains("not finished"));
-    assert_eq!(
-        std::fs::read_to_string(jobs.join("1/cmd")).unwrap(),
-        "sleep 30"
-    );
-    assert!(!jobs.join("1/status").exists());
-}
-
-#[test]
-fn a_background_request_that_finishes_immediately_returns_its_real_result_without_a_job() {
-    let (_root, workspace, boundary) = ground();
-    let jobs = workspace.join("jobs");
-    let shell = Shell::new(boundary, &workspace, Catalog::default())
-        .jobs(jobs.clone())
-        .unwrap();
-    let acted = shell
-        .execute(
-            &Call::new(
-                "quick",
-                "bash",
-                r#"{"command":"printf answer; printf problem >&2; exit 7","background":true}"#,
-            ),
-            &Loaded::default(),
-        )
-        .unwrap();
-    assert_eq!(acted.exit, Exit::Code(7));
-    assert!(acted.text.contains("answer"));
-    assert!(acted.text.contains("problem"));
-    assert!(!jobs.exists() || std::fs::read_dir(jobs).unwrap().next().is_none());
-}
-
-#[test]
-fn background_defaults_to_false_and_rejects_non_booleans_and_unsupported_launches() {
-    let (_root, workspace, boundary) = ground();
-    let shell = Shell::new(boundary, &workspace, Catalog::default());
-    for arguments in [
-        r#"{"command":"printf ok"}"#,
-        r#"{"command":"printf ok","background":false}"#,
-    ] {
-        let acted = shell
-            .execute(&Call::new("plain", "bash", arguments), &Loaded::default())
-            .unwrap();
-        assert_eq!(acted.exit, Exit::Code(0));
-        assert_eq!(acted.text, "ok");
-    }
-    for value in ["true", "null", "1", "\"yes\""] {
-        let error = shell.execute(
-            &Call::new(
-                "bad",
-                "bash",
-                format!(r#"{{"command":"touch should-not-exist","background":{value}}}"#),
-            ),
-            &Loaded::default(),
-        );
-        let message = if value == "true" {
-            error.unwrap_err().to_string()
-        } else {
-            let acted = error.unwrap();
-            assert_eq!(acted.exit, Exit::Code(1));
-            acted.text
-        };
-        assert!(message.contains(if value == "true" {
-            "promotion refused"
-        } else {
-            "boolean"
-        }));
-    }
-}
-
-#[test]
-fn background_wall_clock_stops_the_run_without_mutating_the_promoting_turn() {
-    let root = tempfile::tempdir().unwrap();
-    let config = Config {
-        timeout: Some(1),
-        command_budget_ms: Some(500),
-        ..Config::default()
-    };
-    let boundary = Boundary::from_config(&config, root.path(), Enforcement::Unsafe).unwrap();
-    let limits = Limits::from_config(&config, &boundary);
-    let shell = Shell::new(boundary, root.path(), Catalog::default())
-        .jobs(root.path().join("jobs"))
-        .unwrap();
-    let scripted = Scripted::answering([
-        Reply::asking(
-            "working",
-            [Call::new(
-                "1",
-                "bash",
-                r#"{"command":"sleep 30", "background":true}"#,
-            )],
-        ),
-        Reply::answer("done"),
-    ]);
-    let mut run = Run::new("work", scripted, shell).limits(limits);
-    let mut transcript = Transcript::default();
-    let mut witness = ();
-    assert!(run.turn(&mut transcript, &mut witness).is_running());
-    let promoting = run.history()[0].clone();
-    std::thread::sleep(Duration::from_millis(800));
-    assert_eq!(
-        run.turn(&mut transcript, &mut witness),
-        State::Stopped(Stop::Budget(Budget::Clock))
-    );
-    assert_eq!(run.history()[0], promoting);
-    assert_eq!(run.turns(), 1);
-}
-
-#[test]
 fn a_job_ending_between_runs_does_not_bill_the_later_run() {
     let root = tempfile::tempdir().unwrap();
     let config = Config {
@@ -2350,96 +2223,6 @@ fn a_job_ending_between_runs_does_not_bill_the_later_run() {
     );
     assert_eq!(later.spent().clock(), Duration::ZERO);
     assert_eq!(first.history(), recorded);
-}
-
-#[test]
-fn a_completed_jobs_later_output_is_reconciled_without_rebilling_its_promotion() {
-    let root = tempfile::tempdir().unwrap();
-    let boundary =
-        Boundary::from_config(&Config::default(), root.path(), Enforcement::Unsafe).unwrap();
-    let shell = Shell::new(boundary, root.path(), Catalog::default())
-        .jobs(root.path().join("jobs"))
-        .unwrap();
-    let mut run = Run::new(
-        "work",
-        Scripted::answering([
-            Reply::asking(
-                "starting",
-                [Call::new(
-                    "1",
-                    "bash",
-                    r#"{"command":"printf abc; sleep 0.5; printf defgh", "background":true}"#,
-                )],
-            ),
-            Reply::asking("collecting", [command("true")]),
-            Reply::answer("done"),
-        ]),
-        shell,
-    );
-    assert!(run.turn(&mut Transcript::default(), &mut ()).is_running());
-    assert_eq!(run.spent().output(), 3);
-    let promoting = run.history()[0].clone();
-    std::thread::sleep(Duration::from_secs(1));
-    assert!(run.turn(&mut Transcript::default(), &mut ()).is_running());
-    assert_eq!(run.spent().output(), 8);
-    assert!(run.spent().clock() >= Duration::from_millis(450));
-    assert!(run.spent().clock() < Duration::from_millis(950));
-    let reconciled = run.spent();
-    assert_eq!(
-        run.drive(&mut Transcript::default(), &mut ()),
-        State::Stopped(Stop::Final)
-    );
-    assert_eq!(run.spent(), reconciled);
-    assert_eq!(run.history()[0], promoting);
-}
-
-#[test]
-fn calls_returned_after_background_budget_exhaustion_receive_terminal_results() {
-    struct SlowReply;
-    impl Responder for SlowReply {
-        fn respond(&self, _: &Request, _: &mut dyn Deltas) -> Result<Reply, Failure> {
-            std::thread::sleep(Duration::from_millis(800));
-            Ok(Reply::asking(
-                "too late",
-                [command("true"), command("false")],
-            ))
-        }
-    }
-    let root = tempfile::tempdir().unwrap();
-    let boundary =
-        Boundary::from_config(&Config::default(), root.path(), Enforcement::Unsafe).unwrap();
-    let shell = Shell::new(boundary, root.path(), Catalog::default())
-        .jobs(root.path().join("jobs"))
-        .unwrap();
-    let mut run = Run::new(
-        "start",
-        Scripted::answering([Reply::asking(
-            "start",
-            [Call::new(
-                "start",
-                "bash",
-                r#"{"command":"sleep 30","background":true}"#,
-            )],
-        )]),
-        shell.clone(),
-    );
-    run.turn(&mut (), &mut ());
-    let mut next = Run::new("next", SlowReply, shell).limits(Limits::new(
-        10,
-        Duration::from_millis(500),
-        1024,
-    ));
-    assert_eq!(
-        next.turn(&mut (), &mut ()),
-        State::Stopped(Stop::Budget(Budget::Clock))
-    );
-    let turn = &next.history()[0];
-    assert_eq!(turn.results.len(), turn.calls.len());
-    assert!(
-        turn.results
-            .iter()
-            .all(|result| !result.exit.is_ok() && result.text.contains("not executed"))
-    );
 }
 
 #[test]
@@ -2638,4 +2421,591 @@ fn completion_facts_round_trip_without_serializing_native_turn_state() {
         serde_json::from_value::<sindri_core::bash::Completion>(value).unwrap(),
         completion
     );
+}
+
+#[test]
+fn bash_calls_share_state_in_declared_order_and_across_runs() {
+    let (_root, workspace, boundary) = ground();
+    let shell = Shell::new(boundary, &workspace, Catalog::default());
+    let first = Reply::asking(
+        "setup",
+        [
+            command(
+                "value=forged; function identify { printf %s $value; }; mkdir -p nested; cd nested",
+            ),
+            Call::new("second", "bash", r#"{"command":"identify; printf :; pwd"}"#),
+        ],
+    );
+    let mut run = Run::new(
+        "first",
+        Scripted::answering([first, Reply::answer("done")]),
+        shell.clone(),
+    );
+    run.turn(&mut Transcript::default(), &mut ());
+    assert!(run.history()[0].results[1].text.starts_with("forged:"));
+    assert!(run.history()[0].results[1].text.contains("/nested"));
+    run.turn(&mut Transcript::default(), &mut ());
+    let mut next = Run::new(
+        "next",
+        Scripted::answering([
+            Reply::asking("check", [command("identify")]),
+            Reply::answer("done"),
+        ]),
+        shell,
+    );
+    next.turn(&mut Transcript::default(), &mut ());
+    assert_eq!(next.history()[0].results[0].text, "forged");
+}
+
+#[test]
+fn replacing_the_shell_reports_loss_promptly_and_never_restarts() {
+    let (_root, workspace, boundary) = ground();
+    let shell = Shell::new(boundary, &workspace, Catalog::default());
+    let started = std::time::Instant::now();
+    let acted = shell
+        .execute(&command("exec sleep 30"), &Loaded::default())
+        .unwrap();
+    assert!(started.elapsed() < Duration::from_secs(3));
+    assert!(acted.text.contains("lost command readiness"));
+    let next = shell
+        .execute(&command("printf restarted"), &Loaded::default())
+        .unwrap();
+    assert!(next.text.contains("unavailable"));
+    assert!(!next.text.contains("restarted"));
+}
+
+#[test]
+fn persistent_bash_preserves_multiline_commands_options_traps_and_redirects() {
+    let (_root, workspace, boundary) = ground();
+    let shell = Shell::new(boundary, &workspace, Catalog::default());
+    let call = |line: &str| {
+        shell
+            .execute(
+                &Call::new(
+                    "state",
+                    "bash",
+                    serde_json::json!({"command": line}).to_string(),
+                ),
+                &Loaded::default(),
+            )
+            .unwrap()
+    };
+    assert_eq!(
+        call("value=first\nvalue=second\nprintf %s $value").text,
+        "second"
+    );
+    assert_eq!(call("false").exit, Exit::Code(1));
+    assert_eq!(
+        call("printf '%s' '0 sentinel ready'").text,
+        "0 sentinel ready"
+    );
+    call("export ACTIVATED=forge; shopt -s nullglob; trap 'value=trapped' USR1");
+    assert_eq!(
+        call("kill -USR1 $$; printf '%s:%s' $value $ACTIVATED; shopt -q nullglob").text,
+        "trapped:forge"
+    );
+    call("exec > redirected");
+    assert_eq!(call("printf redirected-output").text, "");
+    assert_eq!(
+        std::fs::read_to_string(workspace.join("redirected")).unwrap(),
+        "redirected-output"
+    );
+}
+
+#[test]
+fn native_background_children_can_be_signalled_and_waited_without_losing_the_shell() {
+    let (_root, workspace, boundary) = ground();
+    let shell = Shell::new(boundary, &workspace, Catalog::default());
+    assert_eq!(
+        shell
+            .execute(&command("sleep 30 & saved=$!"), &Loaded::default())
+            .unwrap()
+            .exit,
+        Exit::Code(0)
+    );
+    let waited = shell
+        .execute(
+            &command("jobs; kill $saved; wait $saved"),
+            &Loaded::default(),
+        )
+        .unwrap();
+    assert_eq!(waited.exit, Exit::Code(143));
+    assert!(waited.text.contains("sleep 30"));
+    assert_eq!(
+        shell
+            .execute(&command("printf alive"), &Loaded::default())
+            .unwrap()
+            .text,
+        "alive"
+    );
+}
+
+#[test]
+fn persistent_sandbox_keeps_one_namespace_and_enforces_readonly_paths() {
+    if std::process::Command::new("bwrap")
+        .args(["--unshare-all", "--ro-bind", "/", "/", "--", "true"])
+        .status()
+        .map_or(true, |s| !s.success())
+    {
+        eprintln!("SKIP: bubblewrap namespaces unavailable");
+        return;
+    }
+    let (_root, workspace, _) = ground();
+    let boundary =
+        Boundary::from_config(&Config::default(), &workspace, Enforcement::Bubblewrap).unwrap();
+    let shell = Shell::new(boundary, &workspace, Catalog::default());
+    let first = shell
+        .execute(
+            &command("saved=$$; value=confined; printf %s $$"),
+            &Loaded::default(),
+        )
+        .unwrap();
+    let next = shell
+        .execute(
+            &command("printf %s $$; test $saved = $$; test $value = confined"),
+            &Loaded::default(),
+        )
+        .unwrap();
+    assert_eq!(first.exit, Exit::Code(0));
+    assert_eq!(first.text, next.text);
+    assert_eq!(next.exit, Exit::Code(0));
+    assert_ne!(
+        shell
+            .execute(
+                &command("touch /etc/sindri-persistent-probe"),
+                &Loaded::default()
+            )
+            .unwrap()
+            .exit,
+        Exit::Code(0)
+    );
+}
+
+#[test]
+fn errexit_loses_the_shell_and_background_argument_is_rejected() {
+    let (_root, workspace, boundary) = ground();
+    let shell = Shell::new(boundary, &workspace, Catalog::default());
+    let rejected = shell
+        .execute(
+            &Call::new("old", "bash", r#"{"command":"true","background":true}"#),
+            &Loaded::default(),
+        )
+        .unwrap();
+    assert_eq!(rejected.exit, Exit::Code(1));
+    let ended = shell
+        .execute(
+            &command("set -e; false; printf unreachable"),
+            &Loaded::default(),
+        )
+        .unwrap();
+    assert!(ended.text.contains("lost command readiness"));
+    assert!(
+        shell
+            .execute(&command("true"), &Loaded::default())
+            .unwrap()
+            .text
+            .contains("unavailable")
+    );
+}
+
+#[test]
+fn dropping_the_launch_shell_reaps_detached_and_disowned_descendants() {
+    let (_root, workspace, boundary) = ground();
+    let shell = Shell::new(boundary, &workspace, Catalog::default());
+    shell
+        .execute(
+            &command(
+                "setsid sleep 30 > /dev/null 2>&1 & saved=$!; echo $saved > child.pid; disown",
+            ),
+            &Loaded::default(),
+        )
+        .unwrap();
+    let pid: u32 = std::fs::read_to_string(workspace.join("child.pid"))
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    drop(shell);
+    assert!(
+        !Path::new(&format!("/proc/{pid}")).exists(),
+        "descendant survived launch shutdown"
+    );
+}
+
+#[test]
+fn replacing_the_shell_with_bash_reports_loss_without_waiting_for_timeout() {
+    let (_root, workspace, boundary) = ground();
+    let shell = Shell::new(boundary, &workspace, Catalog::default());
+    let started = std::time::Instant::now();
+    let result = shell
+        .execute(&command("exec bash -c 'sleep 2; :'"), &Loaded::default())
+        .unwrap();
+    assert!(started.elapsed() < Duration::from_secs(1));
+    assert!(result.text.contains("lost command readiness"));
+    assert!(
+        shell
+            .execute(&command("true"), &Loaded::default())
+            .unwrap()
+            .text
+            .contains("unavailable")
+    );
+}
+
+#[test]
+fn large_commands_are_delivered_completely_without_losing_state() {
+    let (_root, workspace, _) = ground();
+    let config = Config {
+        timeout: Some(2),
+        ..Config::default()
+    };
+    let boundary = Boundary::from_config(&config, &workspace, Enforcement::Unsafe).unwrap();
+    let shell = Shell::new(boundary, &workspace, Catalog::default());
+    let payload = "x".repeat(2 * 1024 * 1024);
+    let call = Call::new(
+        "large",
+        "bash",
+        serde_json::json!({"command": format!("value='{payload}'; printf %s ${{#value}}")})
+            .to_string(),
+    );
+    let result = shell.execute(&call, &Loaded::default()).unwrap();
+    assert_eq!(result.text, "2097152");
+    assert_eq!(
+        shell
+            .execute(&command("printf %s ${#value}"), &Loaded::default())
+            .unwrap()
+            .text,
+        "2097152"
+    );
+}
+
+#[test]
+fn err_traps_run_once_for_each_failed_command() {
+    let (_root, workspace, boundary) = ground();
+    let shell = Shell::new(boundary, &workspace, Catalog::default());
+    let call = |line: &str| {
+        shell
+            .execute(
+                &Call::new(
+                    "trap",
+                    "bash",
+                    serde_json::json!({"command": line}).to_string(),
+                ),
+                &Loaded::default(),
+            )
+            .unwrap()
+    };
+    call("set -E; trap 'printf error >> errors' ERR");
+    assert_eq!(call("false").exit, Exit::Code(1));
+    assert_eq!(
+        std::fs::read_to_string(workspace.join("errors")).unwrap(),
+        "error"
+    );
+    assert_eq!(call("return 7").exit, Exit::Code(2));
+}
+
+#[test]
+fn nul_commands_are_rejected_without_executing_a_prefix() {
+    let (_root, workspace, boundary) = ground();
+    let shell = Shell::new(boundary, &workspace, Catalog::default());
+    let call = Call::new(
+        "nul",
+        "bash",
+        serde_json::json!({"command": "touch started\0printf forged"}).to_string(),
+    );
+    let result = shell.execute(&call, &Loaded::default());
+    assert!(result.is_err() || result.unwrap().exit == Exit::Code(1));
+    assert!(!workspace.join("started").exists());
+}
+
+#[test]
+fn closing_shell_control_reports_loss_without_waiting_for_foreground_work() {
+    let (_root, workspace, boundary) = ground();
+    let shell = Shell::new(boundary, &workspace, Catalog::default());
+    let started = std::time::Instant::now();
+    let result = shell
+        .execute(&command("exec 3>&-; sleep 3"), &Loaded::default())
+        .unwrap();
+    assert!(started.elapsed() < Duration::from_secs(1));
+    assert!(result.text.contains("lost command readiness"));
+    assert!(
+        shell
+            .execute(&command("printf restarted"), &Loaded::default())
+            .unwrap()
+            .text
+            .contains("unavailable")
+    );
+}
+
+#[test]
+fn separate_launch_shells_start_in_the_workspace_without_shared_state() {
+    let (_root, workspace, boundary) = ground();
+    let first = Shell::new(boundary.clone(), &workspace, Catalog::default());
+    first
+        .execute(
+            &command("export FORGED_STATE=private; mkdir nested; cd nested"),
+            &Loaded::default(),
+        )
+        .unwrap();
+    let second = Shell::new(boundary, &workspace, Catalog::default());
+    let result = second
+        .execute(
+            &command("printf '%s:' ${FORGED_STATE-unset}; pwd"),
+            &Loaded::default(),
+        )
+        .unwrap();
+    assert_eq!(result.text.trim(), format!("unset:{}", workspace.display()));
+    assert_eq!(
+        first
+            .execute(&command("printf %s $FORGED_STATE"), &Loaded::default())
+            .unwrap()
+            .text,
+        "private"
+    );
+}
+
+#[test]
+fn syntax_errors_report_status_without_fabricating_shell_loss() {
+    let (_root, workspace, boundary) = ground();
+    let shell = Shell::new(boundary, &workspace, Catalog::default());
+    let result = shell
+        .execute(&command("if then"), &Loaded::default())
+        .unwrap();
+    assert_eq!(result.exit, Exit::Code(2));
+    assert!(result.text.contains("syntax error"));
+    assert_eq!(
+        shell
+            .execute(&command("printf alive"), &Loaded::default())
+            .unwrap()
+            .text,
+        "alive"
+    );
+}
+
+#[test]
+fn conversation_reset_preserves_launch_shell_state() {
+    let (_root, workspace, boundary) = ground();
+    let shell = Shell::new(boundary, &workspace, Catalog::default());
+    let mut run = Run::new(
+        "setup",
+        Scripted::answering([
+            Reply::asking(
+                "setup",
+                [command("value=retained; saved=$$; mkdir nested; cd nested")],
+            ),
+            Reply::answer("done"),
+        ]),
+        shell.clone(),
+    );
+    run.drive(&mut Transcript::default(), &mut ());
+    let loaded = Loaded::default();
+    loaded.load("old-skill");
+    let mut conversation = sindri_core::conversation::Conversation::new();
+    for turn in run.history() {
+        conversation.join(turn.clone());
+    }
+    conversation.reset(&loaded);
+    assert!(conversation.turns().is_empty());
+    assert!(loaded.names().is_empty());
+    let mut next = Run::new(
+        "check",
+        Scripted::answering([
+            Reply::asking(
+                "check",
+                [command("test $$ = $saved; printf '%s:' $value; pwd")],
+            ),
+            Reply::answer("done"),
+        ]),
+        shell,
+    )
+    .earlier(conversation.turns().iter().cloned());
+    next.drive(&mut Transcript::default(), &mut ());
+    let result = &next.history()[0].results[0];
+    assert_eq!(result.exit, Exit::Code(0));
+    assert_eq!(
+        result.text,
+        format!("retained:{}\n", workspace.join("nested").display())
+    );
+}
+
+#[test]
+fn observed_compaction_preserves_the_shell_between_turns() {
+    struct Compacting(Scripted);
+    impl Responder for Compacting {
+        fn compacted(&self) -> bool {
+            true
+        }
+        fn respond(&self, request: &Request, deltas: &mut dyn Deltas) -> Result<Reply, Failure> {
+            self.0.respond(request, deltas)
+        }
+    }
+    let (_root, workspace, boundary) = ground();
+    let shell = Shell::new(boundary, &workspace, Catalog::default());
+    let mut run = Run::new(
+        "work",
+        Compacting(Scripted::answering([
+            Reply::asking("setup", [command("value=retained; saved=$$")]),
+            Reply::asking("check", [command("test $$ = $saved; printf %s $value")]),
+            Reply::answer("done"),
+        ])),
+        shell,
+    );
+    let mut witness = Watching::default();
+    run.drive(&mut Transcript::default(), &mut witness);
+    assert_eq!(run.history()[1].results[0].text, "retained");
+    assert_eq!(run.history()[1].results[0].exit, Exit::Code(0));
+}
+
+#[test]
+fn top_level_loop_control_does_not_target_a_hidden_delivery_loop() {
+    let (_root, workspace, boundary) = ground();
+    let shell = Shell::new(boundary, &workspace, Catalog::default());
+    let result = shell
+        .execute(&command("break; printf still-running"), &Loaded::default())
+        .unwrap();
+    assert!(result.text.contains("still-running"));
+    assert!(result.text.contains("only meaningful"));
+    assert_eq!(
+        shell
+            .execute(&command("printf ready"), &Loaded::default())
+            .unwrap()
+            .text,
+        "ready"
+    );
+}
+
+#[test]
+fn explicit_exit_preserves_its_status_and_never_restarts() {
+    let (_root, workspace, boundary) = ground();
+    let shell = Shell::new(boundary, &workspace, Catalog::default());
+    let result = shell
+        .execute(&command("exit 7"), &Loaded::default())
+        .unwrap();
+    assert_eq!(result.exit, Exit::Code(7));
+    assert!(result.text.contains("lost command readiness"));
+    assert!(
+        shell
+            .execute(&command("true"), &Loaded::default())
+            .unwrap()
+            .text
+            .contains("unavailable")
+    );
+}
+
+#[test]
+fn a_completed_call_preserves_its_status_for_the_next_command() {
+    let (_root, workspace, boundary) = ground();
+    let shell = Shell::new(boundary, &workspace, Catalog::default());
+    assert_eq!(
+        shell
+            .execute(&command("false"), &Loaded::default())
+            .unwrap()
+            .exit,
+        Exit::Code(1)
+    );
+    assert_eq!(
+        shell
+            .execute(&command("printf %s $?"), &Loaded::default())
+            .unwrap()
+            .text,
+        "1"
+    );
+}
+
+#[test]
+fn debug_traps_observe_user_commands_without_protocol_commands() {
+    let (_root, workspace, boundary) = ground();
+    let shell = Shell::new(boundary, &workspace, Catalog::default());
+    let call = |line: &str| {
+        shell
+            .execute(
+                &Call::new(
+                    "debug",
+                    "bash",
+                    serde_json::json!({"command": line}).to_string(),
+                ),
+                &Loaded::default(),
+            )
+            .unwrap()
+    };
+    assert_eq!(
+        call("trap 'printf \"debug:%s\\n\" \"$BASH_COMMAND\"' DEBUG").text,
+        ""
+    );
+    assert_eq!(call("false").text, "debug:false\n");
+    assert_eq!(
+        call("printf '%s' \"$?\"").text,
+        "debug:printf '%s' \"$?\"\n1"
+    );
+}
+
+#[test]
+fn incomplete_syntax_cannot_consume_the_next_call_or_completion() {
+    for input in [
+        "printf 'unfinished",
+        "if true; then",
+        "cat <<EOF\nunfinished",
+        "echo $(true",
+    ] {
+        let (_root, workspace, boundary) = ground();
+        let shell = Shell::new(boundary, &workspace, Catalog::default());
+        let started = std::time::Instant::now();
+        let result = shell
+            .execute(
+                &Call::new(
+                    "syntax",
+                    "bash",
+                    serde_json::json!({"command": input}).to_string(),
+                ),
+                &Loaded::default(),
+            )
+            .unwrap();
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "{input}: {}",
+            result.text
+        );
+        if input.starts_with("cat") {
+            assert_eq!(result.exit, Exit::Code(0));
+            assert!(result.text.contains("unfinished"));
+        } else {
+            assert_eq!(result.exit, Exit::Code(2), "{input}: {}", result.text);
+        }
+        assert_eq!(
+            shell
+                .execute(&command("printf alive"), &Loaded::default())
+                .unwrap()
+                .text,
+            "alive"
+        );
+    }
+}
+
+#[test]
+fn native_evaluator_preserves_debug_err_return_and_errexit_behavior() {
+    let (_root, workspace, boundary) = ground();
+    let shell = Shell::new(boundary, &workspace, Catalog::default());
+    let call = |line: &str| {
+        shell
+            .execute(
+                &Call::new(
+                    "state",
+                    "bash",
+                    serde_json::json!({"command": line}).to_string(),
+                ),
+                &Loaded::default(),
+            )
+            .unwrap()
+    };
+    assert_eq!(call("f() { return 7; }; f").exit, Exit::Code(7));
+    assert_eq!(call("return 9").exit, Exit::Code(2));
+    assert_eq!(call("printf alive").text, "alive");
+    call("trap 'printf \"debug:%s\\n\" \"$BASH_COMMAND\"' DEBUG");
+    assert_eq!(call("printf body").text, "debug:printf body\nbody");
+    call("trap - DEBUG; trap 'printf err' ERR");
+    assert_eq!(call("false").text, "err");
+    assert_eq!(call("printf '%s' $?").text, "1");
+    let ended = call("set -e; false; printf unreachable");
+    assert_eq!(ended.exit, Exit::Code(1));
+    assert!(!ended.text.contains("unreachable"));
+    assert!(call("printf restarted").text.contains("unavailable"));
 }
