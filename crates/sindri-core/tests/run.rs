@@ -3136,3 +3136,127 @@ while True:
     assert_eq!(call("kill $listener; wait $listener").exit, Exit::Code(143));
     assert_eq!(call("python3 - <<'PY'\nimport socket, pathlib\ns = socket.socket()\ns.settimeout(1)\nassert s.connect_ex(('127.0.0.1', int(pathlib.Path('port').read_text()))) != 0\nPY\nvalue=alive; test $value = alive").exit, Exit::Code(0));
 }
+
+#[test]
+fn foreground_timeout_preserves_state_and_an_earlier_background_child() {
+    let (_root, workspace, _) = ground();
+    let config = Config {
+        timeout: Some(1),
+        ..Config::default()
+    };
+    let boundary = Boundary::from_config(&config, &workspace, Enforcement::Unsafe).unwrap();
+    let shell = Shell::new(boundary, &workspace, Catalog::default());
+    assert_eq!(
+        shell
+            .execute(
+                &command("saved=forged; sleep 60 >/dev/null 2>&1 & earlier=$!"),
+                &Loaded::default()
+            )
+            .unwrap()
+            .exit,
+        Exit::Code(0)
+    );
+    let ended = shell
+        .execute(&command("sleep 60"), &Loaded::default())
+        .unwrap();
+    assert_eq!(ended.exit, Exit::TimedOut);
+    let next = shell
+        .execute(
+            &command("test $saved = forged && kill -0 $earlier && kill $earlier; printf recovered"),
+            &Loaded::default(),
+        )
+        .unwrap();
+    assert_eq!(next.exit, Exit::Code(0), "ended={ended:?}, next={next:?}");
+    assert!(next.text.contains("recovered"), "{next:?}");
+}
+
+#[test]
+fn foreground_interruption_recovers_after_signal_ignoring_children() {
+    for enforcement in [Enforcement::Unsafe, Enforcement::Bubblewrap] {
+        if enforcement == Enforcement::Bubblewrap
+            && std::process::Command::new("bwrap")
+                .args(["--unshare-all", "--ro-bind", "/", "/", "--", "true"])
+                .status()
+                .map_or(true, |s| !s.success())
+        {
+            eprintln!("SKIP: bubblewrap namespaces unavailable");
+            continue;
+        }
+        for cancellation in [false, true] {
+            let (_root, workspace, _) = ground();
+            let config = Config {
+                timeout: Some(2),
+                ..Config::default()
+            };
+            let boundary = Boundary::from_config(&config, &workspace, enforcement).unwrap();
+            let cancel = Cancel::new();
+            let shell = Shell::new(boundary, &workspace, Catalog::default()).cancel(cancel.clone());
+            shell
+                .execute(
+                    &command("saved=forged; sleep 60 >/dev/null 2>&1 & earlier=$!"),
+                    &Loaded::default(),
+                )
+                .unwrap();
+            let readiness = workspace.join("ready");
+            let trigger = if cancellation {
+                Some(std::thread::spawn(move || {
+                    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+                    while !readiness.exists() && std::time::Instant::now() < deadline {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    cancel.now();
+                }))
+            } else {
+                None
+            };
+            let started = std::time::Instant::now();
+            let ended = shell
+                .execute(
+                    &command(
+                        "bash -c 'trap true TERM INT; touch ready; while :; do sleep 1; done'",
+                    ),
+                    &Loaded::default(),
+                )
+                .unwrap();
+            if let Some(trigger) = trigger {
+                trigger.join().unwrap();
+            }
+            assert!(started.elapsed() < Duration::from_secs(5));
+            assert_eq!(
+                ended.exit,
+                if cancellation {
+                    Exit::Cancelled
+                } else {
+                    Exit::TimedOut
+                },
+                "{ended:?}"
+            );
+            let shell = shell.cancel(Cancel::new());
+            let next = shell.execute(&command("test $saved = forged && kill -0 $earlier && kill $earlier; printf recovered"), &Loaded::default()).unwrap();
+            assert_eq!(next.exit, Exit::Code(0));
+            assert!(next.text.contains("recovered"), "{next:?}");
+        }
+    }
+}
+
+#[test]
+fn a_busy_shell_builtin_reports_loss_after_bounded_timeout() {
+    let (_root, workspace, _) = ground();
+    let config = Config {
+        timeout: Some(1),
+        ..Config::default()
+    };
+    let boundary = Boundary::from_config(&config, &workspace, Enforcement::Unsafe).unwrap();
+    let shell = Shell::new(boundary, &workspace, Catalog::default());
+    let started = std::time::Instant::now();
+    let ended = shell
+        .execute(&command("while :; do :; done"), &Loaded::default())
+        .unwrap();
+    assert!(started.elapsed() < Duration::from_secs(4));
+    assert_eq!(ended.exit, Exit::TimedOut);
+    assert!(ended.text.contains("lost command readiness"));
+    let next = shell
+        .execute(&command("printf restarted"), &Loaded::default())
+        .unwrap();
+    assert!(next.text.contains("unavailable"));
+}

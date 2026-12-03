@@ -247,6 +247,8 @@ impl Persistent {
         record.extend_from_slice(command.as_bytes());
         let mut pending = record.as_slice();
         let started = Instant::now();
+        let earlier = descendants(session.shell_pid);
+        let mut interruption = None;
         let mut status = Vec::new();
         let mut timed_out = false;
         let mut cancelled = false;
@@ -306,11 +308,28 @@ impl Persistent {
                 self.lost = true;
                 break exit.code();
             }
-            cancelled = cancel.is_set();
-            timed_out = started.elapsed() >= Duration::from_secs(boundary.timeout_seconds());
-            if cancelled || timed_out {
-                self.lost = true;
-                break None;
+            if interruption.is_none() {
+                cancelled = cancel.is_set();
+                timed_out = started.elapsed() >= Duration::from_secs(boundary.timeout_seconds());
+                if cancelled || timed_out {
+                    interruption = Some(Instant::now());
+                }
+            }
+            if let Some(interrupted) = interruption {
+                let elapsed = interrupted.elapsed();
+                if elapsed >= Duration::from_secs(1) || !pending.is_empty() {
+                    self.lost = true;
+                    break None;
+                }
+                interrupt_foreground(
+                    session.shell_pid,
+                    &earlier,
+                    if elapsed < Duration::from_millis(250) {
+                        libc::SIGINT
+                    } else {
+                        libc::SIGKILL
+                    },
+                );
             }
             thread::sleep(Duration::from_millis(1));
         };
@@ -365,4 +384,39 @@ fn find_bash(pid: u32) -> Option<u32> {
         .split_whitespace()
         .filter_map(|pid| pid.parse().ok())
         .find_map(find_bash)
+}
+
+fn descendants(pid: u32) -> Vec<u32> {
+    let mut found = Vec::new();
+    let mut pending = vec![pid];
+    while let Some(parent) = pending.pop() {
+        if let Ok(children) =
+            std::fs::read_to_string(format!("/proc/{parent}/task/{parent}/children"))
+        {
+            for child in children
+                .split_whitespace()
+                .filter_map(|pid| pid.parse::<u32>().ok())
+            {
+                found.push(child);
+                pending.push(child);
+            }
+        }
+    }
+    found
+}
+
+fn interrupt_foreground(shell: u32, earlier: &[u32], signal: i32) {
+    let shell_group = unsafe { libc::getpgid(shell as i32) };
+    let protected: Vec<_> = earlier
+        .iter()
+        .map(|pid| unsafe { libc::getpgid(*pid as i32) })
+        .collect();
+    for child in descendants(shell) {
+        let group = unsafe { libc::getpgid(child as i32) };
+        if group > 0 && group != shell_group && !protected.contains(&group) {
+            unsafe {
+                libc::kill(-group, signal);
+            }
+        }
+    }
 }
