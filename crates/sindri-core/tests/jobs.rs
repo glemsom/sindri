@@ -646,3 +646,40 @@ fn published_job_facts_follow_a_real_process_and_settle_its_elapsed_time() {
     std::thread::sleep(Duration::from_millis(30));
     assert_eq!(sindri_core::records::job_facts(root.path()), ended);
 }
+
+#[test]
+fn a_promoted_job_is_stopped_when_its_command_clock_is_spent() {
+    let root = tempfile::tempdir().unwrap();
+    let boundary = Boundary::from_config(
+        &Config {
+            timeout: Some(1),
+            command_budget_ms: Some(600),
+            ..Config::default()
+        },
+        root.path(),
+        Enforcement::Unsafe,
+    )
+    .unwrap();
+    let shell = Shell::new(boundary, root.path(), Catalog::default())
+        .jobs(root.path().join("jobs"))
+        .unwrap();
+    shell
+        .execute(
+            &Call::new("1", "bash", r#"{"command":"sleep 30", "background":true}"#),
+            &Loaded::default(),
+        )
+        .unwrap();
+    let status = root.path().join("jobs/1/status");
+    let deadline = Instant::now() + Duration::from_secs(4);
+    while !status.exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    assert!(
+        status.exists(),
+        "a background command must not escape its clock budget"
+    );
+    let status: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(status).unwrap()).unwrap();
+    assert!(status["elapsed_ms"].as_u64().unwrap() < 3000);
+    assert!(status["signal"].is_number());
+}
