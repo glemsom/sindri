@@ -131,6 +131,8 @@ impl WritableSet {
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Boundary {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    workspace: Option<PathBuf>,
     writable: WritableSet,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     known_hosts: Option<PathBuf>,
@@ -162,6 +164,7 @@ impl Boundary {
         }
 
         Ok(Boundary {
+            workspace: Some(workspace.to_path_buf()),
             writable: WritableSet::new(paths)?,
             known_hosts: None,
             ssh_config: None,
@@ -195,6 +198,17 @@ impl Boundary {
 
     pub fn ssh_config(&self) -> Option<&Path> {
         self.ssh_config.as_deref()
+    }
+
+    pub(crate) fn starting_in(mut self, workspace: PathBuf) -> Self {
+        self.workspace = Some(workspace);
+        self
+    }
+
+    pub fn workspace(&self) -> &Path {
+        self.workspace
+            .as_deref()
+            .unwrap_or_else(|| self.writable.paths()[0].as_path())
     }
 
     pub fn granted(&self) -> Vec<&Path> {
@@ -250,20 +264,13 @@ impl Boundary {
         boundary
     }
 
-    pub fn promotion_description(&self) -> String {
-        format!(
-            "{}\nThe launch's ceiling is {} running jobs; further promotion is refused as an ordinary tool result. Wait, collect or stop running work to free a slot.",
-            self.description().replace(
-                "a longer call is killed and reports `timed_out`.",
-                "a longer call is promoted, not killed, and reports `promoted` (not finished, not ok), with a journal path and bytes written and a short output tail. No descendant outlives its launch.",
-            ),
-            crate::bash::MAX_RUNNING_JOBS,
-        )
-    }
-
     pub fn description(&self) -> String {
-        let mut lines: Vec<String> =
-            vec![String::from("Run a command with `bash`."), String::new()];
+        let mut lines: Vec<String> = vec![
+            String::from(
+                "Run commands sequentially in one launch-owned persistent Bash. The initial directory is the workspace; cd, variables, functions, options, traps and redirects persist across calls and prompts. Use native `&`, `$!`, `jobs`, `kill` and `wait`; redirect background logs to files. After background work starts, shared output is labelled unassigned asynchronous shell output, not attributed to the current command; exit status still belongs to the submitted command. This is a scripting shell, not a terminal. Shell death is permanent for this launch.",
+            ),
+            String::new(),
+        ];
 
         match self.enforcement {
             Enforcement::Bubblewrap => {
@@ -294,11 +301,11 @@ impl Boundary {
         }
 
         lines.push(format!(
-            "The per-call timeout is {}s; a longer call is killed and reports `timed_out`.",
+            "The per-call timeout is {}s; timeout interrupts foreground work as `timed_out`, never promotion. Cancellation interrupts foreground work too; a healthy shell and earlier background work survive where recovery is safe, otherwise shell loss is explicit.",
             self.timeout_seconds
         ));
         lines.push(format!(
-            "The run's budgets are {}ms of command wall clock and {} bytes of command output.",
+            "The run's budgets are {}ms of command wall clock and {} bytes of command output. Active foreground/background wall time counts once, including between prompts; idle Bash is free. All captured bytes count once, including between calls and discarded overflow. Budget exhaustion terminates launch-owned work.",
             self.command_budget_ms, self.output_budget_bytes
         ));
 

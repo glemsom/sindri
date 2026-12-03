@@ -133,7 +133,8 @@ fn a_new_session_document_says_running_and_names_its_guid() {
     assert!(
         document["policy"]["description"]
             .as_str()
-            .is_some_and(|text| text.contains("Run a command with `bash`.")),
+            .is_some_and(|text| text
+                .contains("Run commands sequentially in one launch-owned persistent Bash.")),
         "the policy handed to the model is the description the model was given: {document}"
     );
     assert!(
@@ -1970,50 +1971,4 @@ fn a_killed_run_still_reads() {
         "the document's usage was rewritten as the run went too: {document}"
     );
     assert!(document.get("end").is_none(), "{document}");
-}
-
-#[test]
-fn published_status_carries_running_and_settled_jobs() {
-    let ground = Ground::new();
-    let session = ground.session();
-    let mut record = ground.record(&session);
-    let job = session.directory().join("jobs/1");
-    std::fs::create_dir_all(&job).unwrap();
-    std::fs::write(job.join("cmd"), "sleep 1").unwrap();
-    record.told(Told::Idle).unwrap();
-    let statuses = records::read_status(session.directory()).unwrap();
-    let running: Value = serde_json::from_slice(&statuses.last().unwrap().json()).unwrap();
-    assert_eq!(running["jobs"][0]["state"], "running");
-    assert_eq!(running["jobs"][0]["command"], "sleep 1");
-    std::thread::sleep(Duration::from_millis(25));
-    records::refresh_jobs(session.directory()).unwrap();
-    let statuses = records::read_status(session.directory()).unwrap();
-    let live: Value = serde_json::from_slice(&statuses.last().unwrap().json()).unwrap();
-    assert!(live["jobs"][0]["elapsed_ms"].as_u64().unwrap() >= 25);
-    std::fs::write(
-        job.join("status"),
-        r#"{"exit":7,"elapsed_ms":1250,"promoted":true,"signal":null}"#,
-    )
-    .unwrap();
-    records::refresh_jobs(session.directory()).unwrap();
-    let statuses = records::read_status(session.directory()).unwrap();
-    let ended: Value = serde_json::from_slice(&statuses.last().unwrap().json()).unwrap();
-    assert_eq!(ended["jobs"][0]["state"], "finished");
-    assert_eq!(ended["jobs"][0]["exit"], 7);
-    assert_eq!(ended["jobs"][0]["elapsed_ms"], 1250);
-}
-
-#[test]
-fn malformed_terminal_job_status_is_not_reported_as_a_finished_job() {
-    let ground = Ground::new();
-    let session = ground.session();
-    let job = session.directory().join("jobs/1");
-    std::fs::create_dir_all(&job).unwrap();
-    std::fs::write(job.join("cmd"), "sleep 1").unwrap();
-    std::fs::write(
-        job.join("status"),
-        r#"{"exit":"bad","elapsed_ms":"bad","promoted":true,"signal":null}"#,
-    )
-    .unwrap();
-    assert!(records::job_facts(session.directory()).is_empty());
 }

@@ -1765,7 +1765,7 @@ fn human_activation_delivers_and_retains_skill_snapshots_on_each_wire() {
 }
 
 #[test]
-fn interrupted_parallel_work_replays_truthful_outcomes_without_reexecution() {
+fn interrupted_sequential_work_replays_truthful_outcomes_without_reexecution() {
     use sindri_core::asking::Asking;
     use sindri_core::conversation::Conversation;
     use sindri_core::provider::transport::{Canned, Replay};
@@ -1952,6 +1952,22 @@ fn interrupted_parallel_work_replays_truthful_outcomes_without_reexecution() {
                 }
             );
             let earlier = retaining.0.turns().to_vec();
+            if stop == "budget" {
+                let requests_before = replay.requests().len();
+                let retry = launch
+                    .drive(
+                        "Budget exhaustion is fatal",
+                        &earlier,
+                        &mut Quiet,
+                        &mut retaining,
+                        Cancel::new(),
+                    )
+                    .unwrap_or_else(|refusal| panic!("{}", refusal.message()));
+                assert_eq!(retry.stopped().word(), "budget");
+                assert_eq!(replay.requests().len(), requests_before);
+                launch.close();
+                continue;
+            }
             launch
                 .drive(
                     "Recover without repeating work",
@@ -1999,14 +2015,14 @@ fn interrupted_parallel_work_replays_truthful_outcomes_without_reexecution() {
                 );
                 assert_eq!(
                     tool_results[1]["is_error"].as_bool().unwrap_or(false),
-                    stop == "error" || stop == "budget" || stop == "cancelled"
+                    stop == "error" || stop == "budget" || stop == "cancelled" || stop == "failed"
                 );
             }
             assert!(body.find("call_done").unwrap() < body.find("call_pending").unwrap());
             assert_eq!(body.matches("Recover without repeating work").count(), 1);
             assert_eq!(
                 std::fs::read_to_string(&executed).unwrap(),
-                if stop == "error" || stop == "budget" || stop == "cancelled" {
+                if stop == "error" || stop == "budget" || stop == "cancelled" || stop == "failed" {
                     "x"
                 } else {
                     "xy"

@@ -12,10 +12,13 @@ writes.
   output).
 - **Turn** — one exchange with the model: the prompt, the answer, the tool calls it asked for and
   what they actually returned.
-- **Job** — one command a call **promoted**, owned by the **launch**.
-- **Promote** — to let a command outlive its call's wait and hand back a handle instead of killing
-  it. The **job** remains owned by the **launch**.
-- **Collect** — to redeem a **job**'s ending in a later **turn**, without changing earlier turns.
+- **Shell** — the launch's one persistent Bash environment, shared across sequential calls and
+  runs, including conversation reset and compaction. A separate launch has independent state.
+- **Shell loss** — the shell can no longer accept commands; its state is unavailable, not silently
+  replaced with a fresh environment.
+- **Command clock** — wall time spent with foreground or background work active, counted once
+  regardless of concurrency. An idle shell alone spends none.
+- **Background work** — commands started with native Bash `&`, controlled through that shell.
 - **Conversation** — the turns a request replays as context. `/new` resets it, and the loaded-skill
   set with it.
 - **Stop** — why a run ended: `final`, `max_turns`, `budget`, `cancelled` or `error`. It carries the
@@ -43,7 +46,6 @@ writes.
 
 - **Session** — a GUID directory under `$XDG_STATE_HOME/sindri/sessions`, holding `session.json`,
   `transcript.jsonl`, `status.json`, and its `tmp` and `spill` directories.
-- **Journal** — the **session**'s record of that **launch**'s **jobs**.
 - **Record** — a launch writing what its run did into that session.
 - **Recall** — the reader's own past prompts, across launches, walked with the arrow keys. Not a
   run's history.

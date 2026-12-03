@@ -121,16 +121,24 @@ fn artefact(ask: &Ask, reply: &'static str, secrets: &SecretSet) -> Value {
         );
     }
 
+    let mut body = serde_json::from_str::<Value>(&seen.body).unwrap_or_else(|error| {
+        panic!(
+            "a wire's body is JSON, and this one is not: {error}\n{}",
+            seen.body
+        )
+    });
+    if let Some(key) = body.get_mut("prompt_cache_key") {
+        let value = key.as_str().expect("a prompt cache key is a string");
+        assert_eq!(value.len(), 32);
+        assert!(value.bytes().all(|byte| byte.is_ascii_hexdigit()));
+        *key = Value::String("<launch-cache-key>".into());
+    }
+
     json!({
         "method": seen.method,
         "url": seen.url,
         "headers": headers,
-        "body": serde_json::from_str::<Value>(&seen.body).unwrap_or_else(|error| {
-            panic!(
-                "a wire's body is JSON, and this one is not: {error}\n{}",
-                seen.body
-            )
-        }),
+        "body": body,
     })
 }
 

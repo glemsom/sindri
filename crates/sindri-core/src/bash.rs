@@ -1,14 +1,14 @@
 use std::error::Error;
 use std::fmt;
+use std::os::fd::AsRawFd;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use crate::pipe::Stream;
 use crate::policy::{Boundary, BoundaryError, Enforcement, Network, SYSTEM_SSH_CONFIG_D};
 use crate::run::Cancel;
 
@@ -19,10 +19,6 @@ pub const SANDBOX_PATH: &str = "/usr/local/bin:/usr/bin:/bin";
 pub const BWRAP: &str = "bwrap";
 
 pub const TEMP_VARIABLE: &str = "TMPDIR";
-
-const MAX_NAP: Duration = Duration::from_millis(25);
-
-pub const MAX_RUNNING_JOBS: usize = 8;
 
 const SIGKILL: i32 = 9;
 const SIGTERM: i32 = 15;
@@ -58,16 +54,8 @@ pub struct Outcome {
     pub code: Option<i32>,
     pub timed_out: bool,
     pub cancelled: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub promoted: Option<Promotion>,
     pub stdout: String,
     pub stderr: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct Promotion {
-    pub path: PathBuf,
-    pub bytes: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -77,348 +65,6 @@ pub struct Completion {
     pub exit: Option<i32>,
     pub signal: Option<i32>,
     pub text: String,
-}
-
-#[derive(Debug)]
-pub struct Jobs {
-    root: PathBuf,
-    acknowledged: std::sync::Mutex<std::collections::HashSet<String>>,
-    children: std::sync::Mutex<Vec<Job>>,
-    next_id: std::sync::atomic::AtomicU64,
-    notices: std::sync::Mutex<Vec<(PathBuf, Instant, bool)>>,
-}
-
-#[derive(Debug)]
-struct Job {
-    started: Instant,
-    charged: Duration,
-    path: PathBuf,
-    bytes: u64,
-    ended: std::sync::Arc<std::sync::Mutex<Option<Duration>>>,
-    stopping: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    writer: thread::JoinHandle<std::io::Result<()>>,
-}
-
-#[derive(Deserialize, Serialize)]
-pub(crate) struct Status {
-    pub(crate) exit: Option<i32>,
-    pub(crate) elapsed_ms: u64,
-    promoted: bool,
-    pub(crate) signal: Option<i32>,
-}
-
-impl Status {
-    pub(crate) fn read(job: &Path) -> std::io::Result<Option<Self>> {
-        match std::fs::read(job.join("status")) {
-            Ok(bytes) => serde_json::from_slice(&bytes)
-                .map(Some)
-                .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error)),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(error),
-        }
-    }
-}
-
-impl Jobs {
-    pub fn new(root: PathBuf) -> Self {
-        Self {
-            root,
-            acknowledged: std::sync::Mutex::new(std::collections::HashSet::new()),
-            notices: std::sync::Mutex::new(Vec::new()),
-            children: std::sync::Mutex::new(Vec::new()),
-            next_id: std::sync::atomic::AtomicU64::new(1),
-        }
-    }
-
-    pub fn pending_completions(&self) -> Vec<Completion> {
-        use std::io::{Read, Seek, SeekFrom};
-
-        let notices = self.notices.lock().expect("job notices lock");
-        let acknowledged = self.acknowledged.lock().expect("job acknowledgement lock");
-        let mut completions = Vec::new();
-        let mut bytes = 2;
-        let mut ordered = notices
-            .iter()
-            .filter_map(|(path, started, _)| {
-                let id = path.to_string_lossy().into_owned();
-                if acknowledged.contains(&id) {
-                    return None;
-                }
-                let status = Status::read(path).ok().flatten()?;
-                Some((path, started, id, status))
-            })
-            .collect::<Vec<_>>();
-        ordered.sort_by_key(|(_, started, _, status)| {
-            let failed = status.signal.is_some() || status.exit != Some(0);
-            (!failed, *started)
-        });
-        for (path, _, id, status) in ordered {
-            let mut text = String::new();
-            for (file, label) in [("out", "stdout"), ("err", "stderr")] {
-                let mut tail = Vec::new();
-                if let Ok(mut file) = std::fs::File::open(path.join(file)) {
-                    let length = file.metadata().map(|m| m.len()).unwrap_or_default();
-                    let _ = file.seek(SeekFrom::Start(length.saturating_sub(2048)));
-                    let _ = file.take(2048).read_to_end(&mut tail);
-                    text.push_str(&format!(
-                        "{label} (untrusted{}):\n",
-                        if length > 2048 {
-                            ", truncated tail"
-                        } else {
-                            ""
-                        }
-                    ));
-                } else {
-                    text.push_str(&format!("{label} (untrusted, unavailable):\n"));
-                }
-                text.push_str(&String::from_utf8_lossy(&tail));
-                text.push('\n');
-            }
-            let completion = Completion {
-                id,
-                path: path.clone(),
-                exit: status.exit,
-                signal: status.signal,
-                text,
-            };
-            let size = serde_json::to_vec(&completion)
-                .expect("serializable job completion")
-                .len()
-                + usize::from(!completions.is_empty());
-            // A whole oversized event must still make progress; output tails remain capped.
-            if !completions.is_empty() && (completions.len() >= 16 || bytes + size > 65536) {
-                break;
-            }
-            bytes += size;
-            completions.push(completion);
-        }
-        completions
-    }
-
-    pub fn acknowledge_completions(&self, ids: &[String]) {
-        self.acknowledged
-            .lock()
-            .expect("job acknowledgement lock")
-            .extend(ids.iter().cloned());
-    }
-
-    pub fn table(&self, collect: bool) -> String {
-        let mut notices = self.notices.lock().expect("job notices lock");
-        if notices.is_empty() {
-            return String::new();
-        }
-        let mut table = String::from(
-            "jobs:\nid state elapsed_ms exit signal bytes output (tail in journal; collected = previously reported)\n",
-        );
-        notices.sort_by_key(|(_, _, collected)| *collected);
-        for (path, started, collected) in notices.iter_mut().take(MAX_RUNNING_JOBS) {
-            let status = match Status::read(path) {
-                Ok(status) => status,
-                Err(_) => continue,
-            };
-            let elapsed = status
-                .as_ref()
-                .map(|s| s.elapsed_ms)
-                .unwrap_or_else(|| started.elapsed().as_millis() as u64);
-            let exit = status
-                .as_ref()
-                .map(|s| {
-                    s.exit
-                        .map(|exit| exit.to_string())
-                        .unwrap_or_else(|| "null".into())
-                })
-                .unwrap_or_else(|| "-".into());
-            let signal = status
-                .as_ref()
-                .and_then(|s| s.signal)
-                .map(|signal| signal.to_string())
-                .unwrap_or_else(|| "-".into());
-            let state = if *collected {
-                "collected"
-            } else if status.is_some() {
-                "completed"
-            } else {
-                "running"
-            };
-            let bytes: u64 = ["out", "err"]
-                .iter()
-                .filter_map(|name| std::fs::metadata(path.join(name)).ok())
-                .map(|m| m.len())
-                .sum();
-            let tail = if *collected {
-                String::new()
-            } else {
-                let tail = std::fs::read(path.join("tail")).unwrap_or_default();
-                String::from_utf8_lossy(&tail)
-                    .lines()
-                    .last()
-                    .unwrap_or("")
-                    .chars()
-                    .take(80)
-                    .map(|c| if c.is_control() { ' ' } else { c })
-                    .collect()
-            };
-            table.push_str(&format!(
-                "{} {state} {elapsed} exit={exit} signal={signal} {bytes} {tail}\n",
-                path.file_name().unwrap().to_string_lossy()
-            ));
-            if collect && status.is_some() {
-                *collected = true;
-            }
-        }
-        table
-    }
-
-    pub fn stop(&self) {
-        let mut children = self.children.lock().expect("jobs lock");
-        for job in children.iter() {
-            job.stopping
-                .store(true, std::sync::atomic::Ordering::Release);
-        }
-        for job in children.drain(..) {
-            job.writer
-                .join()
-                .expect("job writer panicked")
-                .expect("writing job status");
-        }
-        children.clear();
-    }
-
-    pub fn spending(&self) -> (Duration, u64) {
-        let children = self.children.lock().expect("jobs lock");
-        children
-            .iter()
-            .fold((Duration::ZERO, 0), |(clock, bytes), job| {
-                let elapsed = job
-                    .ended
-                    .lock()
-                    .expect("job ending lock")
-                    .unwrap_or_else(|| job.started.elapsed());
-                let written = ["out", "err"]
-                    .iter()
-                    .filter_map(|name| std::fs::metadata(job.path.join(name)).ok().map(|m| m.len()))
-                    .sum::<u64>();
-                (
-                    clock + elapsed.saturating_sub(job.charged),
-                    bytes + written.saturating_sub(job.bytes),
-                )
-            })
-    }
-
-    fn promote(
-        &self,
-        command: &str,
-        mut child: Child,
-        stdout: Stream,
-        stderr: Stream,
-        started: Instant,
-        budget: Duration,
-    ) -> std::io::Result<Option<Promotion>> {
-        let mut children = self.children.lock().expect("jobs lock");
-        if children
-            .iter()
-            .filter(|job| !job.writer.is_finished())
-            .count()
-            >= MAX_RUNNING_JOBS
-        {
-            stop(&mut child);
-            let _ = child.wait();
-            return Ok(None);
-        }
-        let id = self
-            .next_id
-            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let path = self.root.join(id.to_string());
-        let recorded = (|| {
-            std::fs::create_dir_all(&self.root)?;
-            std::fs::create_dir(&path)?;
-            let pid = child.id().to_string();
-            std::fs::write(path.join("cmd"), command)?;
-            let began = std::time::SystemTime::now()
-                .checked_sub(started.elapsed())
-                .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
-            let began_ms = began
-                .duration_since(std::time::SystemTime::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_millis();
-            std::fs::write(path.join("started_ms"), began_ms.to_string())?;
-            std::fs::write(path.join("pid"), &pid)?;
-            std::fs::write(path.join("pgid"), &pid)?;
-            let bytes = stdout.journal(&path.join("out"))? + stderr.journal(&path.join("err"))?;
-            Ok(Promotion {
-                path: path.clone(),
-                bytes,
-            })
-        })();
-        if recorded.is_err() {
-            stop(&mut child);
-            let _ = child.wait();
-        }
-        if let Ok(promotion) = &recorded {
-            let stopping = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-            let requested = std::sync::Arc::clone(&stopping);
-            let charged = started.elapsed();
-            let bytes = promotion.bytes;
-            let job_path = path.clone();
-            let ended = std::sync::Arc::new(std::sync::Mutex::new(None));
-            let finished = ended.clone();
-            let writer = thread::spawn(move || {
-                use std::os::unix::process::ExitStatusExt;
-                let ending = loop {
-                    if let Some(ending) = child.try_wait()? {
-                        break ending;
-                    }
-                    if requested.load(std::sync::atomic::Ordering::Acquire)
-                        || started.elapsed() >= budget
-                    {
-                        stop(&mut child);
-                        break child.wait()?;
-                    }
-                    thread::sleep(MAX_NAP);
-                };
-                *finished.lock().expect("job ending lock") = Some(started.elapsed());
-                while !stdout.finished() || !stderr.finished() {
-                    thread::sleep(Duration::from_millis(1));
-                }
-                let status = Status {
-                    exit: ending.code(),
-                    elapsed_ms: started.elapsed().as_millis().try_into().unwrap_or(u64::MAX),
-                    promoted: true,
-                    signal: ending.signal(),
-                };
-                let temporary = path.join("status.tmp");
-                let file = std::fs::OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(&temporary)?;
-                serde_json::to_writer(file, &status)?;
-                std::fs::rename(temporary, path.join("status"))
-            });
-            children.push(Job {
-                started,
-                charged,
-                path: job_path,
-                bytes,
-                ended,
-                stopping,
-                writer,
-            });
-        }
-        if recorded.is_ok() {
-            self.notices.lock().expect("job notices lock").push((
-                self.root.join(id.to_string()),
-                started,
-                false,
-            ));
-        }
-        recorded.map(Some)
-    }
-}
-
-impl Drop for Jobs {
-    fn drop(&mut self) {
-        self.stop();
-    }
 }
 
 #[derive(Debug)]
@@ -530,7 +176,6 @@ pub fn invocation(
 }
 
 /// Owns adopted descendants; drop it only after all command calls have returned.
-/// Terminal job records belong to the launch, never the syscall-only forked supervisor.
 pub struct LaunchCleanup {
     children: std::fs::File,
     previous: i32,
@@ -555,32 +200,12 @@ impl LaunchCleanup {
             thread: std::marker::PhantomData,
         })
     }
-
-    pub fn run_retaining_group(
-        &mut self,
-        boundary: &Boundary,
-        session_temp: &Path,
-        command: &str,
-        cancel: &Cancel,
-    ) -> Result<Outcome, BashError> {
-        run_supervised(
-            boundary,
-            session_temp,
-            command,
-            cancel,
-            None,
-            true,
-            None,
-            false,
-        )
-    }
 }
 
 impl Drop for LaunchCleanup {
     fn drop(&mut self) {
-        use std::os::fd::AsRawFd;
         unsafe {
-            supervise_cleanup(self.children.as_raw_fd(), 0);
+            supervise_cleanup(self.children.as_raw_fd());
             prctl(PR_SET_CHILD_SUBREAPER, self.previous, 0, 0, 0);
         }
     }
@@ -592,80 +217,16 @@ pub fn run(
     command: &str,
     cancel: &Cancel,
 ) -> Result<Outcome, BashError> {
-    run_with_handoff(boundary, session_temp, command, cancel, None)
+    Persistent::default().run(boundary, session_temp, command, cancel, None)
 }
 
-pub fn run_with_handoff(
+fn spawn_shell(
     boundary: &Boundary,
     session_temp: &Path,
     command: &str,
-    cancel: &Cancel,
     descriptor: Option<i32>,
-) -> Result<Outcome, BashError> {
-    run_supervised(
-        boundary,
-        session_temp,
-        command,
-        cancel,
-        descriptor,
-        false,
-        None,
-        false,
-    )
-}
-
-pub fn run_with_jobs(
-    boundary: &Boundary,
-    session_temp: &Path,
-    command: &str,
-    cancel: &Cancel,
-    descriptor: Option<i32>,
-    jobs: &Jobs,
-) -> Result<Outcome, BashError> {
-    run_with_background(
-        boundary,
-        session_temp,
-        command,
-        cancel,
-        descriptor,
-        jobs,
-        false,
-    )
-}
-
-pub fn run_with_background(
-    boundary: &Boundary,
-    session_temp: &Path,
-    command: &str,
-    cancel: &Cancel,
-    descriptor: Option<i32>,
-    jobs: &Jobs,
-    background: bool,
-) -> Result<Outcome, BashError> {
-    run_supervised(
-        boundary,
-        session_temp,
-        command,
-        cancel,
-        descriptor,
-        false,
-        Some(jobs),
-        background,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-fn run_supervised(
-    boundary: &Boundary,
-    session_temp: &Path,
-    command: &str,
-    cancel: &Cancel,
-    descriptor: Option<i32>,
-    retain_group: bool,
-    jobs: Option<&Jobs>,
-    background: bool,
-) -> Result<Outcome, BashError> {
-    use std::os::fd::AsRawFd;
+    control: Option<i32>,
+) -> Result<Child, BashError> {
     let inherited = descriptor
         .map(|fd| std::fs::File::open(format!("/proc/self/fd/{fd}")))
         .transpose()
@@ -709,7 +270,6 @@ fn run_supervised(
     }
     let launch = unsafe { std::os::fd::OwnedFd::from_raw_fd(launch_fd) };
     let launch_fd = launch.as_raw_fd();
-    let command_line = command;
     let mut command = Command::new(&program);
     unsafe {
         command.pre_exec(move || {
@@ -777,7 +337,7 @@ fn run_supervised(
                     }
                 }
                 // A reap exposes the next generation to `/proc/thread-self/children` on this thread.
-                supervise_cleanup(199, if retain_group { supervisor } else { 0 });
+                supervise_cleanup(199);
                 if status & 127 != 0 {
                     let terminating = status & 127;
                     signal(terminating, 0);
@@ -805,9 +365,23 @@ fn run_supervised(
             Ok(())
         });
     }
-    let mut child = command
+    let input = match control {
+        Some(fd) => {
+            use std::os::fd::{BorrowedFd, OwnedFd};
+            let fd: OwnedFd = unsafe { BorrowedFd::borrow_raw(fd) }
+                .try_clone_to_owned()
+                .map_err(|e| BashError::Process {
+                    program: program.clone(),
+                    reason: e.to_string(),
+                })?;
+            Stdio::from(fd)
+        }
+        None => Stdio::null(),
+    };
+    let child = command
         .args(invocation.args())
-        .stdin(Stdio::null())
+        .current_dir(boundary.workspace())
+        .stdin(input)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .process_group(0)
@@ -817,98 +391,11 @@ fn run_supervised(
             reason: error.to_string(),
         })?;
 
-    let stdout = Stream::drain(child.stdout.take());
-    let stderr = Stream::drain(child.stderr.take());
-
-    let started = Instant::now();
-    let wait = if background {
-        Duration::from_millis(100)
-    } else {
-        Duration::from_secs(boundary.timeout_seconds())
-    };
-    let deadline = started + wait;
-    let mut nap = Duration::from_millis(1);
-    let mut timed_out = false;
-    let mut cancelled = false;
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break Some(status),
-            Ok(None) => {}
-            Err(error) => {
-                stop(&mut child);
-                let _ = child.wait();
-                return Err(BashError::Process {
-                    program,
-                    reason: format!("waiting for it failed: {error}"),
-                });
-            }
-        }
-        if cancel.is_set() {
-            cancelled = true;
-            stop(&mut child);
-            break child.wait().ok();
-        }
-        if Instant::now() >= deadline {
-            if let Some(jobs) = jobs {
-                let promoted = jobs
-                    .promote(
-                        command_line,
-                        child,
-                        stdout,
-                        stderr,
-                        started,
-                        Duration::from_millis(boundary.command_budget_ms()),
-                    )
-                    .map_err(|error| BashError::Process {
-                        program: program.clone(),
-                        reason: error.to_string(),
-                    })?;
-                return Ok(Outcome {
-                    enforcement: boundary.enforcement(),
-                    code: promoted.is_none().then_some(1),
-                    timed_out: false,
-                    cancelled: false,
-                    stdout: if promoted.is_none() {
-                        format!(
-                            "Promotion refused: the launch reached its ceiling of {MAX_RUNNING_JOBS} running jobs. Wait, collect or stop running work before promoting more."
-                        )
-                    } else {
-                        String::new()
-                    },
-                    promoted,
-                    stderr: String::new(),
-                });
-            }
-            timed_out = true;
-            stop(&mut child);
-            break child.wait().ok();
-        }
-        thread::sleep(nap);
-        nap = (nap * 2).min(MAX_NAP);
-    };
-
-    while !stdout.finished() || !stderr.finished() {
-        if cancel.is_set() {
-            cancelled = true;
-            break;
-        }
-        if Instant::now() >= deadline {
-            timed_out = true;
-            break;
-        }
-        thread::sleep(Duration::from_millis(1));
-    }
-
-    Ok(Outcome {
-        enforcement: boundary.enforcement(),
-        code: status.and_then(|status| status.code()),
-        timed_out,
-        cancelled,
-        promoted: None,
-        stdout: String::from_utf8_lossy(&stdout.collected()).into_owned(),
-        stderr: String::from_utf8_lossy(&stderr.collected()).into_owned(),
-    })
+    Ok(child)
 }
+
+mod persistent;
+pub use persistent::{Exhaustion, Persistent};
 
 fn stop(child: &mut Child) {
     unsafe {
@@ -917,7 +404,7 @@ fn stop(child: &mut Child) {
 }
 
 // In the forked child: stack storage and async-signal-safe syscalls only.
-unsafe fn supervise_cleanup(fd: i32, retained_group: i32) {
+unsafe fn supervise_cleanup(fd: i32) {
     unsafe {
         loop {
             if libc::lseek(fd, 0, libc::SEEK_SET) < 0 {
@@ -936,7 +423,7 @@ unsafe fn supervise_cleanup(fd: i32, retained_group: i32) {
                 }
                 if count == 0 {
                     if pid > 0 {
-                        swept |= sweep_child(pid, retained_group);
+                        swept |= sweep_child(pid);
                     }
                     break;
                 }
@@ -946,7 +433,7 @@ unsafe fn supervise_cleanup(fd: i32, retained_group: i32) {
                             .saturating_mul(10)
                             .saturating_add(i32::from(byte - b'0'));
                     } else if pid > 0 {
-                        swept |= sweep_child(pid, retained_group);
+                        swept |= sweep_child(pid);
                         pid = 0;
                     }
                 }
@@ -958,11 +445,8 @@ unsafe fn supervise_cleanup(fd: i32, retained_group: i32) {
     }
 }
 
-unsafe fn sweep_child(pid: i32, retained_group: i32) -> bool {
+unsafe fn sweep_child(pid: i32) -> bool {
     unsafe {
-        if retained_group > 0 && libc::getpgid(pid) == retained_group {
-            return false;
-        }
         kill(pid, SIGKILL);
         while waitpid(pid, std::ptr::null_mut(), 0) < 0 {
             match *libc::__errno_location() {
@@ -1014,57 +498,6 @@ mod lifecycle_tests {
         );
         let outcome = run(&boundary, temp.path(), &command, &cancel).unwrap();
         (outcome, temp)
-    }
-
-    #[test]
-    fn retained_group_belongs_to_launch_until_launch_cleanup() {
-        const CHILD: &str = "SINDRI_RETAINED_GROUP_TEST";
-        if std::env::var_os(CHILD).is_none() {
-            let temp = tempfile::tempdir().unwrap();
-            let status = Command::new(std::env::current_exe().unwrap())
-                .args([
-                    "--exact",
-                    "bash::lifecycle_tests::retained_group_belongs_to_launch_until_launch_cleanup",
-                    "--nocapture",
-                ])
-                .env(CHILD, temp.path())
-                .status()
-                .unwrap();
-            assert!(status.success());
-            let pid = std::fs::read_to_string(temp.path().join("pid")).unwrap();
-            assert!(!Path::new(&format!("/proc/{}", pid.trim())).exists());
-            return;
-        }
-        let temp = PathBuf::from(std::env::var_os(CHILD).unwrap());
-        let config = Config {
-            timeout: Some(5),
-            ..Config::default()
-        };
-        let boundary = Boundary::from_config(&config, &temp, Enforcement::Unsafe).unwrap();
-        let mut launch = LaunchCleanup::new().unwrap();
-        let outcome = launch.run_retaining_group(
-            &boundary, &temp,
-            &format!("sleep 30 >/dev/null 2>&1 & echo $! > {}/pid; setsid sleep 30 >/dev/null 2>&1 & echo $! > {}/sibling; sleep 0.1; exit 7", temp.display(), temp.display()),
-            &Cancel::default(),
-        ).unwrap();
-        assert_eq!(outcome.code, Some(7));
-        assert!(!outcome.timed_out);
-        let pid: i32 = std::fs::read_to_string(temp.join("pid"))
-            .unwrap()
-            .trim()
-            .parse()
-            .unwrap();
-        let sibling = std::fs::read_to_string(temp.join("sibling")).unwrap();
-        assert!(!Path::new(&format!("/proc/{}", sibling.trim())).exists());
-        let status = std::fs::read_to_string(format!("/proc/{pid}/status")).unwrap();
-        assert!(
-            status
-                .lines()
-                .any(|line| line == format!("PPid:\t{}", std::process::id()))
-        );
-        assert_eq!(unsafe { libc::kill(pid, 0) }, 0);
-        drop(launch);
-        assert!(!Path::new(&format!("/proc/{pid}")).exists());
     }
 
     #[test]
@@ -1174,18 +607,6 @@ time.sleep(30)
         thread::sleep(Duration::from_millis(1200));
         assert!(!temp.path().join("survivor").exists());
     }
-    #[test]
-    fn pipe_retention_remains_under_timeout() {
-        let (outcome, temp) = exercise(
-            "setsid sh -c 'sleep 2; echo alive > MARKER' & wait",
-            1,
-            Cancel::default(),
-        );
-        assert!(outcome.timed_out);
-        thread::sleep(Duration::from_millis(1500));
-        assert!(!temp.path().join("survivor").exists());
-    }
-
     #[test]
     fn cancellation_stops_forking_detached_descendants() {
         let cancel = Cancel::default();

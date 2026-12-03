@@ -2014,34 +2014,21 @@ fn a_real_child_provider_failure_keeps_the_successful_sibling_answer() {
 }
 
 #[test]
-fn batch_refuses_explicit_background_before_starting_any_work() {
+fn batch_rejects_removed_background_argument_and_allows_model_recovery() {
     let ground = Ground::new();
-    let wire = Wire::answering(vec![bash_arguments_reply(serde_json::json!({
-        "command": "touch started; sleep 30",
-        "background": true
-    }))]);
-    let output = ground
-        .asking(&wire, "start a server")
-        .args(["--format", "json"])
-        .output()
-        .expect("a real batch launch");
-
-    assert_eq!(output.status.code(), Some(1));
-    let stdout = text(&output.stdout);
-    let (value, _) = object(&stdout);
-    assert_eq!(value["stopped"], "error");
-    assert!(value.get("answer").is_none());
-    let reason = text(&output.stderr);
-    assert!(reason.contains("background promotion refused"), "{reason}");
-    assert!(
-        reason.contains("batch"),
-        "the refusal names its reason: {reason}"
-    );
+    let wire = Wire::answering(vec![
+        bash_arguments_reply(serde_json::json!({
+            "command": "touch started",
+            "background": true
+        })),
+        Reply::stream(ANTHROPIC),
+    ]);
+    let output = ground.asking(&wire, "start a server").output().unwrap();
+    assert!(output.status.success(), "{}", text(&output.stderr));
     assert!(!ground.workspace.join("started").exists());
-    assert!(!ground.session().join("jobs").exists());
-    assert_eq!(wire.requests().len(), 1);
+    assert_eq!(wire.requests().len(), 2);
     let transcript = std::fs::read_to_string(ground.session().join("transcript.jsonl")).unwrap();
-    assert!(transcript.contains("background promotion refused"));
+    assert!(transcript.contains("no longer supported"));
 }
 
 #[test]
@@ -2100,4 +2087,92 @@ fn ordinary_batch_json_keeps_its_exact_byte_contract() {
         ground.enforcement(),
     );
     assert_eq!(stdout, expected);
+}
+
+#[test]
+fn batch_calls_share_one_shell_and_shutdown_reaps_its_background_child() {
+    batch_shutdown_reaps_child(false, false);
+}
+
+#[test]
+fn unsafe_batch_shutdown_reaps_detached_disowned_work() {
+    batch_shutdown_reaps_child(true, true);
+}
+
+#[test]
+fn sandbox_batch_shutdown_reaps_detached_disowned_work() {
+    if sandbox_refusal().is_some() {
+        eprintln!("SKIP: bubblewrap namespaces unavailable");
+        return;
+    }
+    batch_shutdown_reaps_child(false, true);
+}
+
+fn batch_shutdown_reaps_child(unsafe_mode: bool, detached: bool) {
+    let ground = Ground::new();
+    let token = format!("sindri-cleanup-{}", ground.workspace.display());
+    let start = format!(
+        "value=retained; saved=$$; {}bash -c 'exec -a \"$0\" /bin/sleep 30' '{}' >/dev/null 2>&1 & {}",
+        if detached { "setsid " } else { "" },
+        token,
+        if detached { "disown; " } else { "" },
+    );
+    let (wire, release) = Wire::holding(vec![
+        bash_reply(&start),
+        bash_reply("test $$ = $saved && test $value = retained && printf shell-retained"),
+        Reply::stream(ANTHROPIC),
+    ]);
+    let mut command = ground.asking(&wire, "keep state");
+    if unsafe_mode && sandbox_refusal().is_none() {
+        command.arg("--yolo-unsafe");
+    }
+    let mut batch = command
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    wire.wait_for_request();
+    release.send(()).unwrap();
+    wire.wait_for_request();
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let pid = loop {
+        let found = std::fs::read_dir("/proc")
+            .unwrap()
+            .filter_map(Result::ok)
+            .find_map(|entry| {
+                let pid = entry.file_name().to_string_lossy().parse::<u32>().ok()?;
+                let argv = std::fs::read(entry.path().join("cmdline")).ok()?;
+                (argv.split(|&byte| byte == 0).next() == Some(token.as_bytes())).then_some(pid)
+            });
+        if let Some(pid) = found {
+            break pid;
+        }
+        if std::time::Instant::now() >= deadline {
+            let _ = batch.kill();
+            let _ = batch.wait();
+            panic!("background child did not become ready");
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    };
+    release.send(()).unwrap();
+    wire.wait_for_request();
+    release.send(()).unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while batch.try_wait().unwrap().is_none() {
+        if std::time::Instant::now() >= deadline {
+            let _ = batch.kill();
+            let _ = batch.wait();
+            panic!("batch shutdown exceeded five seconds");
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let output = batch.wait_with_output().unwrap();
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let requests = wire.requests();
+    assert_eq!(requests.len(), 3);
+    assert!(requests[2].contains("shell-retained"));
+    assert!(
+        !std::path::Path::new(&format!("/proc/{pid}")).exists(),
+        "host process {pid} survived batch shutdown"
+    );
 }

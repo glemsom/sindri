@@ -35,7 +35,7 @@ fn at(settings: &mut Settings, key: &str) {
 }
 
 #[test]
-fn the_screen_walks_every_schema_field_in_connection_run_and_access_groups() {
+fn the_screen_walks_live_settings_in_connection_run_and_access_groups() {
     let order = [
         "provider",
         "model",
@@ -48,7 +48,6 @@ fn the_screen_walks_every_schema_field_in_connection_run_and_access_groups() {
         "responses_continuation_verified",
         "native_compaction",
         "native_compaction_verified",
-        "job_completion_wake",
         "thinking",
         "context_window",
         "max_output_tokens",
@@ -249,7 +248,10 @@ fn space_flips_every_row_the_table_calls_a_switch_and_types_into_every_other() {
     }
 
     let mut typed = Settings::of(&Config::default());
-    for field in Config::SCHEMA.iter().filter(|field| !field.switch()) {
+    for field in Config::SCHEMA
+        .iter()
+        .filter(|field| !field.switch() && FIELDS.iter().any(|view| view.key == field.name))
+    {
         at(&mut typed, field.name);
         typed.space();
         assert_eq!(
@@ -1055,4 +1057,43 @@ fn every_editor_the_settings_screen_opens_is_drawn_with_no_reversed_plate() {
     }
     settings.key(Key::Char('?'));
     assert_no_plate(&settings.frame(80, 24), 80);
+}
+
+#[test]
+fn limit_help_explains_persistent_shell_interruption_and_background_charging() {
+    let mut settings = Settings::of(&Config::default());
+    for (key, required) in [
+        (
+            "timeout",
+            vec![
+                "foreground",
+                "Ctrl-C cancels the run and interrupts foreground work",
+                "earlier background work survive",
+                "shell loss is explicit",
+            ],
+        ),
+        (
+            "command_budget_ms",
+            vec![
+                "live background descendants",
+                "between calls and prompts",
+                "idle Bash is free",
+                "Spending carries across prompts",
+            ],
+        ),
+        (
+            "output_budget_bytes",
+            vec![
+                "background output between calls and prompts",
+                "count once",
+                "not a later call's result",
+            ],
+        ),
+    ] {
+        at(&mut settings, key);
+        let help = text(&settings.help(500));
+        for words in required {
+            assert!(help.contains(words), "{key}: {help}");
+        }
+    }
 }

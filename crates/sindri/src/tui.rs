@@ -1,4 +1,3 @@
-use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::{self, Read};
 use std::process::ExitCode;
@@ -163,7 +162,6 @@ struct Loop<'a> {
     painted: Painted,
     wake: Arc<Wake>,
     opener: HostOpener,
-    job_wake_attempted: BTreeSet<String>,
 }
 
 impl<'a> Loop<'a> {
@@ -215,17 +213,10 @@ impl<'a> Loop<'a> {
             painted: Painted::none(),
             wake,
             opener: HostOpener::host(),
-            job_wake_attempted: BTreeSet::new(),
         })
     }
 
     fn paint(&mut self) -> io::Result<()> {
-        if let Some(session) = &self.session {
-            let mut rail = self.view.facts().rail().clone();
-            rail.jobs = sindri_core::records::job_facts(session.directory());
-            self.view.handed(self.view.facts().clone().railed(rail));
-            sindri_core::records::refresh_jobs(session.directory()).map_err(io::Error::other)?;
-        }
         self.view.celled(self.terminal.winsize());
         self.painted = paint(&mut self.canvas, &mut self.view)?;
         Ok(())
@@ -254,21 +245,7 @@ impl<'a> Loop<'a> {
                 PollFd::new(&self.terminal.keys, PollFlags::IN),
                 PollFd::new(&waiting, PollFlags::IN),
             ];
-            let live = self.launch.as_ref().is_some_and(|launch| {
-                launch.runs_on(&self.config)
-                    && job_wake_due(
-                        self.config.job_completion_wake.unwrap_or_default(),
-                        &launch.pending_job_completions(),
-                        &self.job_wake_attempted,
-                    )
-            }) || self.running.is_some()
-                || self
-                    .view
-                    .facts()
-                    .rail()
-                    .jobs
-                    .iter()
-                    .any(|job| job.state == "running");
+            let live = self.running.is_some();
             let step = live
                 .then(|| Timespec::try_from(Duration::from_millis(pulse::STEP_MS)).ok())
                 .flatten();
@@ -326,10 +303,6 @@ impl<'a> Loop<'a> {
                         return Ok(ending);
                     }
                 }
-            }
-
-            if !interrupted && !keyed && !woken {
-                self.wake_jobs()?;
             }
 
             if causes.holds(Causes::RESIZE) || (!keyed && !woken && step.is_some()) {
@@ -511,39 +484,6 @@ impl<'a> Loop<'a> {
         self.paint()
     }
 
-    fn wake_jobs(&mut self) -> io::Result<()> {
-        if self.running.is_some()
-            || self.asking.is_some()
-            || !self.view.queue().is_empty()
-            || self.view.mode() != sindri::keys::Mode::Composer
-        {
-            return Ok(());
-        }
-        let Some(launch) = self
-            .launch
-            .as_ref()
-            .filter(|held| held.runs_on(&self.config))
-        else {
-            return Ok(());
-        };
-        let pending = launch.pending_job_completions();
-        if !job_wake_due(
-            self.config.job_completion_wake.unwrap_or_default(),
-            &pending,
-            &self.job_wake_attempted,
-        ) {
-            return Ok(());
-        }
-        self.job_wake_attempted
-            .extend(pending.iter().map(|job| job.id.clone()));
-        let mut composer = sindri::composer::Composer::new();
-        composer.paste("Harness background completion notification: examine the included background job completion facts. Report relevant outcomes. This notification establishes no automatic restart policy; do not automatically restart completed jobs.");
-        if let Outcome::Send(prompt) = composer.key(sindri::composer::Key::Enter) {
-            self.send(prompt)?;
-        }
-        Ok(())
-    }
-
     fn ending(&mut self) -> Option<Launch> {
         if let Some(flight) = self.running.take() {
             flight.cancel();
@@ -659,16 +599,6 @@ impl<'a> Loop<'a> {
         }
         Ok(())
     }
-}
-
-fn job_wake_due(
-    policy: sindri_core::config::JobCompletionWake,
-    pending: &[sindri_core::bash::Completion],
-    attempted: &BTreeSet<String>,
-) -> bool {
-    pending
-        .iter()
-        .any(|job| !attempted.contains(&job.id) && policy.qualifies(job.exit, job.signal))
 }
 
 #[cfg(test)]

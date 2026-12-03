@@ -293,19 +293,10 @@ pub struct Request {
     earlier: Vec<Turn>,
     history: Vec<Turn>,
     tools: Vec<String>,
-    jobs: String,
-    completions: Vec<bash::Completion>,
     continuation: Option<&'static str>,
 }
 
 impl Request {
-    pub fn completions(&self) -> &[bash::Completion] {
-        &self.completions
-    }
-
-    pub fn jobs(&self) -> &str {
-        &self.jobs
-    }
     pub fn turn(&self) -> u32 {
         self.turn
     }
@@ -345,18 +336,23 @@ pub trait Responder {
 }
 
 pub trait Executor {
-    fn pending_completions(&self) -> Vec<bash::Completion> {
-        Vec::new()
+    fn allowance(&self, _baseline: Spent, _limits: &Limits) {}
+    fn meters_call(&self, _call: &Call) -> bool {
+        false
     }
-    fn acknowledge_completions(&self, _ids: &[String]) {}
+    fn stop_for_budget(&self) {}
+    fn spending_baseline(&self) -> Spent {
+        self.background_spending()
+    }
+    fn checkpoint_spending(&self, _spent: Spent) {}
+    fn fatal_budget(&self) -> Option<Budget> {
+        None
+    }
 
     fn background_spending(&self) -> Spent {
         Spent::default()
     }
     fn execute(&self, call: &Call, loaded: &Loaded) -> Result<Acted, Redacted>;
-    fn jobs_table(&self) -> String {
-        String::new()
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -549,7 +545,8 @@ pub struct Run<R, A> {
 
 impl<R: Responder, A: Executor> Run<R, A> {
     pub fn new(prompt: impl Into<String>, responder: R, executor: A) -> Run<R, A> {
-        let background_spent = executor.background_spending();
+        let background_spent = executor.spending_baseline();
+        executor.allowance(background_spent, &Limits::default());
         Run {
             background_spent,
             prompt: prompt.into(),
@@ -570,6 +567,7 @@ impl<R: Responder, A: Executor> Run<R, A> {
     }
 
     pub fn limits(mut self, limits: Limits) -> Self {
+        self.executor.allowance(self.background_spent, &limits);
         self.limits = limits;
         self
     }
@@ -653,6 +651,13 @@ impl<R: Responder, A: Executor> Run<R, A> {
             current.output.saturating_sub(self.background_spent.output),
         );
         self.background_spent = current;
+        self.executor.checkpoint_spending(current);
+    }
+
+    fn exhausted_budget(&self) -> Option<Budget> {
+        self.executor
+            .fatal_budget()
+            .or_else(|| self.spent.exhausted(&self.limits))
     }
 
     pub fn turn(&mut self, deltas: &mut dyn Deltas, witness: &mut dyn Witness) -> State {
@@ -664,7 +669,7 @@ impl<R: Responder, A: Executor> Run<R, A> {
             self.settle(Stop::Cancelled);
             return self.state();
         }
-        if let Some(budget) = self.spent.exhausted(&self.limits) {
+        if let Some(budget) = self.exhausted_budget() {
             self.settle(Stop::Budget(budget));
             return self.state();
         }
@@ -726,7 +731,7 @@ impl<R: Responder, A: Executor> Run<R, A> {
             witness.told(Told::Compacted { turn: self.turns });
         }
         self.reconcile_jobs();
-        if let Some(budget) = self.spent.exhausted(&self.limits) {
+        if let Some(budget) = self.exhausted_budget() {
             self.settle(Stop::Budget(budget));
         }
         self.length_finishes = if reply.length_limited {
@@ -756,14 +761,16 @@ impl<R: Responder, A: Executor> Run<R, A> {
                     break;
                 }
             };
-            self.spent.charge(acted.elapsed, acted.bytes);
+            if !self.executor.meters_call(call) {
+                self.spent.charge(acted.elapsed, acted.bytes);
+            }
             self.reconcile_jobs();
             results.push(acted);
             if self.cancel.is_set() {
                 self.settle(Stop::Cancelled);
                 break;
             }
-            if let Some(budget) = self.spent.exhausted(&self.limits) {
+            if let Some(budget) = self.exhausted_budget() {
                 self.settle(Stop::Budget(budget));
                 break;
             }
@@ -782,15 +789,8 @@ impl<R: Responder, A: Executor> Run<R, A> {
                 exit: Exit::Code(1),
             });
         }
-        self.executor.acknowledge_completions(
-            &request
-                .completions
-                .iter()
-                .map(|completion| completion.id.clone())
-                .collect::<Vec<_>>(),
-        );
         self.history.push(Turn {
-            completions: request.completions,
+            completions: Vec::new(),
             assistant: reply.assistant.clone(),
             turn: self.turns,
             prompt: self.prompt.clone(),
@@ -807,11 +807,7 @@ impl<R: Responder, A: Executor> Run<R, A> {
                 "response output limit reached three consecutive times; partial progress retained",
             )));
         }
-        if self.state.is_running()
-            && reply.calls.is_empty()
-            && !reply.length_limited
-            && self.executor.pending_completions().is_empty()
-        {
+        if self.state.is_running() && reply.calls.is_empty() && !reply.length_limited {
             self.answer = Some(reply.text);
             self.settle(Stop::Final);
         }
@@ -861,8 +857,6 @@ impl<R: Responder, A: Executor> Run<R, A> {
             earlier: self.earlier.clone(),
             history: self.history.clone(),
             tools: self.tools.clone(),
-            jobs: String::new(),
-            completions: self.executor.pending_completions(),
             continuation: (self.length_finishes > 0
                 && self.history.last().is_some_and(|turn| turn.calls.is_empty()))
                 .then_some("Your previous response reached its output limit. Continue from the partial text using smaller complete chunks. Preserve completed actions and do not repeat them."),
@@ -870,6 +864,9 @@ impl<R: Responder, A: Executor> Run<R, A> {
     }
 
     fn settle(&mut self, stop: Stop) {
+        if matches!(stop, Stop::Budget(_)) {
+            self.executor.stop_for_budget();
+        }
         if self.cancel.is_set() {
             self.state = State::Stopped(Stop::Cancelled);
             return;
@@ -889,8 +886,9 @@ pub struct Shell {
     ground: Option<Ground>,
     opener: Option<Arc<dyn Opener>>,
     handoff: Option<crate::handoff::ChildLaunch>,
-    jobs: Option<Arc<bash::Jobs>>,
     secrets: SecretSet,
+    persistent: Arc<Mutex<bash::Persistent>>,
+    spending_watermark: Arc<Mutex<Spent>>,
 }
 
 impl Shell {
@@ -903,8 +901,9 @@ impl Shell {
             ground: None,
             opener: None,
             handoff: None,
-            jobs: None,
             secrets: SecretSet::default(),
+            persistent: Arc::new(Mutex::new(bash::Persistent::default())),
+            spending_watermark: Arc::new(Mutex::new(Spent::default())),
         }
     }
 
@@ -913,28 +912,12 @@ impl Shell {
         self
     }
 
-    pub fn jobs(mut self, root: PathBuf) -> std::io::Result<Self> {
-        self.jobs = Some(Arc::new(bash::Jobs::new(root)));
-        Ok(self)
+    pub fn captured_bytes(&self) -> u64 {
+        self.persistent.lock().unwrap().captured_bytes()
     }
 
-    pub fn pending_completions(&self) -> Vec<bash::Completion> {
-        self.jobs
-            .as_ref()
-            .map(|jobs| jobs.pending_completions())
-            .unwrap_or_default()
-            .into_iter()
-            .map(|mut completion| {
-                completion.text = self.secrets.redact(completion.text).to_string();
-                completion
-            })
-            .collect()
-    }
-
-    pub fn stop_jobs(&self) {
-        if let Some(jobs) = &self.jobs {
-            jobs.stop();
-        }
+    pub fn stop_shell(&self) {
+        self.persistent.lock().unwrap().stop();
     }
 
     pub fn handoff(mut self, launch: crate::handoff::ChildLaunch) -> Shell {
@@ -972,26 +955,22 @@ impl Shell {
             ))
         })?;
 
-        let arguments: Value = serde_json::from_str(arguments)
-            .map_err(|error| SecretSet::default().redact(error.to_string()))?;
-        let background = match arguments.get("background") {
-            None => false,
-            Some(Value::Bool(value)) => *value,
-            Some(_) => return Err(SecretSet::default().redact("`background` must be a boolean")),
-        };
-        if background && self.jobs.is_none() {
-            return Err(SecretSet::default().redact(
-                "explicit background promotion refused: batch and other launches without a job journal cannot leave work running",
-            ));
-        }
         let command = if let Some(launch) = &self.handoff {
-            launch.command(&self.temp, &command)
+            // Launch exports are installed only once, before mutable shell state exists.
+            if self.persistent.lock().unwrap().is_new() {
+                launch.command(&self.temp, &command)
+            } else {
+                command
+            }
         } else {
             command
         };
         let started = Instant::now();
-        let execute = |jobs: Option<&bash::Jobs>| match jobs {
-            Some(jobs) => bash::run_with_background(
+        let outcome = self
+            .persistent
+            .lock()
+            .unwrap()
+            .run(
                 &self.boundary,
                 &self.temp,
                 &command,
@@ -999,37 +978,12 @@ impl Shell {
                 self.handoff
                     .as_ref()
                     .map(crate::handoff::ChildLaunch::descriptor),
-                jobs,
-                background,
-            ),
-            None => bash::run_with_handoff(
-                &self.boundary,
-                &self.temp,
-                &command,
-                &self.cancel,
-                self.handoff
-                    .as_ref()
-                    .map(crate::handoff::ChildLaunch::descriptor),
-            ),
-        };
-        let outcome = execute(self.jobs.as_deref())
+            )
             .map_err(|error| SecretSet::default().redact(error.to_string()))?;
         Ok(Acted {
-            original_text: outcome.promoted.as_ref().map(|job| {
-                format!(
-                    "promoted; not finished; log: {}; {} bytes written",
-                    job.path.display(),
-                    job.bytes
-                )
-            }),
+            original_text: None,
             text: rendered(&outcome),
-            bytes: outcome
-                .promoted
-                .as_ref()
-                .map(|job| job.bytes)
-                .unwrap_or_else(|| {
-                    u64::try_from(outcome.stdout.len() + outcome.stderr.len()).unwrap_or(u64::MAX)
-                }),
+            bytes: (outcome.stdout.len() + outcome.stderr.len()) as u64,
             elapsed: started.elapsed(),
             exit: exit_of(&outcome),
         })
@@ -1119,29 +1073,36 @@ impl Arm {
 }
 
 impl Executor for Shell {
-    fn pending_completions(&self) -> Vec<bash::Completion> {
-        Shell::pending_completions(self)
+    fn allowance(&self, baseline: Spent, limits: &Limits) {
+        self.persistent.lock().unwrap().allowance(
+            baseline.clock.saturating_add(limits.clock()),
+            baseline.output.saturating_add(limits.output()),
+        );
+    }
+    fn meters_call(&self, call: &Call) -> bool {
+        call.name == BASH
+    }
+    fn stop_for_budget(&self) {
+        self.stop_shell();
+    }
+    fn spending_baseline(&self) -> Spent {
+        *self.spending_watermark.lock().unwrap()
     }
 
-    fn acknowledge_completions(&self, ids: &[String]) {
-        if let Some(jobs) = &self.jobs {
-            jobs.acknowledge_completions(ids);
-        }
+    fn checkpoint_spending(&self, spent: Spent) {
+        *self.spending_watermark.lock().unwrap() = spent;
     }
 
-    fn jobs_table(&self) -> String {
-        self.jobs
-            .as_ref()
-            .map(|jobs| jobs.table(false))
-            .unwrap_or_default()
+    fn fatal_budget(&self) -> Option<Budget> {
+        let shell = self.persistent.lock().unwrap();
+        shell.budget_exhausted().map(|exhaustion| match exhaustion {
+            crate::bash::Exhaustion::Clock => Budget::Clock,
+            crate::bash::Exhaustion::Output => Budget::Output,
+        })
     }
 
     fn background_spending(&self) -> Spent {
-        let (clock, output) = self
-            .jobs
-            .as_ref()
-            .map(|jobs| jobs.spending())
-            .unwrap_or_default();
+        let (clock, output) = self.persistent.lock().unwrap().spending();
         Spent { clock, output }
     }
 
@@ -1171,11 +1132,8 @@ impl Executor for Shell {
                 Ok(value) if value.get(field).and_then(Value::as_str).is_none() => {
                     Some(format!("`{field}` is required and must be a string"))
                 }
-                Ok(value)
-                    if matches!(arm, Arm::Bash)
-                        && value.get("background").is_some_and(|v| !v.is_boolean()) =>
-                {
-                    Some("`background` must be a boolean".to_string())
+                Ok(value) if matches!(arm, Arm::Bash) && value.get("background").is_some() => {
+                    Some("`background` is no longer supported; use Bash `&`".to_string())
                 }
                 _ => None,
             };
@@ -1252,26 +1210,12 @@ fn command_of(arguments: &str) -> Option<String> {
 }
 
 fn rendered(outcome: &Outcome) -> String {
-    if let Some(job) = &outcome.promoted {
-        return format!(
-            "promoted; not finished; log: {}; {} bytes written\noutput preview:\n{}",
-            job.path.display(),
-            job.bytes,
-            String::from_utf8_lossy(&std::fs::read(job.path.join("tail")).unwrap_or_default())
-                .chars()
-                .take(256)
-                .collect::<String>()
-        );
-    }
     let mut text = outcome.stdout.clone();
     text.push_str(&outcome.stderr);
     text
 }
 
 fn exit_of(outcome: &Outcome) -> Exit {
-    if outcome.promoted.is_some() {
-        return Exit::Promoted;
-    }
     if outcome.cancelled {
         return Exit::Cancelled;
     }
