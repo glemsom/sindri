@@ -31,6 +31,9 @@ jobs:
       - name: Check out the tree
         uses: actions/checkout@v7
 
+      - name: Install matching native Bash development tools
+        run: sudo apt-get update && sudo apt-get install -y bash bash-builtins build-essential
+
       - name: Install Nix
         uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b # v31.11.3
 

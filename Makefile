@@ -1,5 +1,4 @@
-# Run inside `devbox shell`: cargo, rustfmt, clippy and the musl target come from devbox's
-# init hook.
+# Run inside `devbox shell` with a managed native Bash development installation.
 
 # 77 is automake's skip status: the stage prints SKIPPED and keeps exit 0.
 
@@ -96,8 +95,7 @@ evals:
 no-relink:
 	$(call stage,no-relink,bash scripts/no-relink-proof.sh)
 
-# Only bwrap is skippable, when the kernel forbids unprivileged user namespaces; a musl link
-# that fails stays a FAIL.
+# Only unavailable kernel sandbox support is skippable; build failures stay failures.
 release:
 	$(call stage,release-test,bash scripts/release-probe-test.sh)
 	$(call skippable,release,bash scripts/release-probe.sh)

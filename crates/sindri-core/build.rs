@@ -6,16 +6,11 @@ fn main() {
     println!("cargo:rerun-if-env-changed=CC");
     println!("cargo:rerun-if-env-changed=BASH_DRIVER_BASH");
     let output = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("sindri-bash.so");
-    if env::var_os("CARGO_FEATURE_EXPERIMENTAL_NATIVE_BASH").is_none() {
-        std::fs::write(output, []).unwrap();
-        println!("cargo:rustc-env=SINDRI_BASH_VERSION=disabled");
-        return;
-    }
     let host = env::var("HOST").unwrap();
     let target = env::var("TARGET").unwrap();
     assert!(
         host == target && target.ends_with("-linux-gnu"),
-        "experimental-native-bash requires a native Linux GNU build; cross/musl driver builds are unsupported"
+        "persistent Bash requires a native Linux GNU build; cross and musl builds are unsupported"
     );
     let bash = env::var("BASH_DRIVER_BASH").unwrap_or_else(|_| "/bin/bash".into());
     let version = Command::new(&bash)

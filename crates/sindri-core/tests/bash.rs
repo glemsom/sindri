@@ -244,11 +244,11 @@ fn a_command_past_the_timeout_is_killed_and_says_timed_out() {
 }
 
 #[test]
-fn an_unsafe_run_inherits_the_environment_and_the_cwd() {
+fn an_unsafe_run_inherits_the_environment_and_starts_in_the_workspace() {
     let ground = Ground::new();
     let boundary = boundary(&ground, Enforcement::Unsafe, 120);
     let path = std::env::var("PATH").expect("this process has a PATH");
-    let here = std::env::current_dir().expect("this process has a cwd");
+    let here = ground.workspace();
 
     let outcome = bash::run(
         &boundary,
@@ -268,7 +268,7 @@ fn an_unsafe_run_inherits_the_environment_and_the_cwd() {
     assert_eq!(
         lines.get(1).copied(),
         Some(here.display().to_string().as_str()),
-        "an unsafe run inherits the cwd"
+        "an unsafe run starts in the workspace"
     );
 }
 

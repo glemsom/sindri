@@ -15,36 +15,37 @@ writing to them or replacing them; those commands can damage their own session.
 
 ## Build and compatibility constraints
 
-The native evaluator is disabled by default. Default builds need no Bash headers
-or driver compiler; Bash execution returns an explicit unavailable-foundation
-error. This is a migration gate, not a working release or a legacy execution
-fallback. Do not ship this branch as a completed replacement.
+Persistent Bash is the only execution mode and is enabled in default builds.
+Production supports managed native Linux GNU installations only: ship and test
+Sindri together with the matching Bash binary, development headers, configuration,
+C compiler and runtime libraries. There is no musl/static portability contract,
+cross-compilation support or legacy execution fallback. The embedded shared
+library depends on the managed installation's native loader and libc; the Rust
+executable is not a standalone distribution.
 
-For native Linux GNU development, enable sindri-core's
-`experimental-native-bash` Cargo feature. This requires a C compiler and GNU Bash
-development headers (`CC`, `BASH_INCLUDE_DIR`, default `/usr/include/bash`).
-`BASH_DRIVER_BASH` selects the build-time Bash (default `/bin/bash`). Runtime
-Bash must have the identical full BASH_VERSION, checked before loading the
-embedded library. The builtin also checks header distribution/build versions
-before evaluating commands. Cross and musl feature builds fail explicitly.
+Builds require a native C compiler (`CC`, default `cc`) and GNU Bash development
+headers (`BASH_INCLUDE_DIR`, default `/usr/include/bash`). `BASH_DRIVER_BASH`
+selects the build-time Bash (default `/bin/bash`); execution uses `/bin/bash`.
+Runtime Bash must have the identical full BASH_VERSION, checked before loading
+the embedded library. The builtin rejects header distribution/build version
+mismatches before evaluating commands. Cross and non-GNU targets fail at build.
 
-These checks reject known mismatches; they do not prove ABI compatibility.
-Bash exposes no stable ABI fingerprint for its internal structs, configure
-options, vendor patches or `parse_and_execute`. Matching version strings cannot
-validate those properties. Use only a trusted matching Bash/header/toolchain
-installation. The library still depends on that host's libc.
+These are known-mismatch rejection checks, not an ABI guarantee. Bash exposes no
+stable ABI fingerprint for internal structs, configure options, vendor patches
+or `parse_and_execute`. Matching version strings cannot validate those properties.
+The residual assumption is that the operator supplies Bash and headers from the
+same configured/patched build, with a compatible native compiler and runtime.
+Do not replace any of those components independently without rebuilding and
+rerunning the real-process shell regressions. Unmanaged Bash installations are
+not supported even when their version strings match.
 
-The existing release probe builds a static x86_64-unknown-linux-musl executable
-with cargo-zigbuild and rejects dynamic loaders and store paths. CI uses devbox
-without Bash development headers. A host-compiled shared library is not a
-portable extension of that release contract, even when embedded in a static
-Rust executable. Full release and default execution suites remain blocked.
-
-The selected production contract supports managed native Bash installations only,
-with matching Bash headers, configuration and toolchain. There is no musl
-portability promise and no legacy execution fallback. Version checks remain
-necessary rejection checks, not proof of ABI compatibility. Release packaging
-and CI must adopt this native contract before production execution is enabled.
+Devbox supplies Rust and auxiliary tools; the host supplies the managed Bash,
+headers and C toolchain. On Debian/Ubuntu install `bash`, `bash-builtins` and
+`build-essential` together. CI uses that installation for default builds and
+shell regressions. The toolchain probe builds sindri-core with these headers;
+the release probe builds a native release, runs it in its managed runtime and
+runs launch-seam persistent-shell regressions. It does not assert loader-free,
+Nix-store-free or arbitrary-host portability.
 
 On the tested Bash 5.3.20(1)-release, function return preserves its status;
 top-level return reports status 2 and leaves readiness intact. DEBUG runs for
