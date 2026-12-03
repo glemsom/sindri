@@ -1,0 +1,293 @@
+use std::time::{Duration, Instant};
+
+use sindri_core::config::Config;
+use sindri_core::policy::{Boundary, Enforcement};
+use sindri_core::run::{Call, Executor, Loaded, Shell};
+use sindri_core::skills::Catalog;
+use sindri_core::turn::Exit;
+
+#[test]
+fn a_long_call_is_promoted_without_replaying_its_streams_and_dies_with_its_launch() {
+    const CHILD: &str = "SINDRI_PROMOTION_TEST";
+    if std::env::var_os(CHILD).is_none() {
+        let root = tempfile::tempdir().unwrap();
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "a_long_call_is_promoted_without_replaying_its_streams_and_dies_with_its_launch",
+                "--nocapture",
+            ])
+            .env(CHILD, root.path())
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let pid = std::fs::read_to_string(root.path().join("jobs/1/pid")).unwrap();
+        assert!(!std::path::Path::new(&format!("/proc/{}", pid.trim())).exists());
+        return;
+    }
+    let root = std::path::PathBuf::from(std::env::var_os(CHILD).unwrap());
+    let config = Config {
+        timeout: Some(1),
+        ..Config::default()
+    };
+    let boundary = Boundary::from_config(&config, &root, Enforcement::Unsafe).unwrap();
+    let shell = Shell::new(boundary, &root, Catalog::default())
+        .jobs(root.join("jobs"))
+        .unwrap();
+    let command = "printf secret-out; printf secret-err >&2; sleep 30";
+    let started = Instant::now();
+    let result = shell
+        .execute(
+            &Call::new(
+                "1",
+                "bash",
+                serde_json::json!({"command":command}).to_string(),
+            ),
+            &Loaded::default(),
+        )
+        .unwrap();
+    assert!(started.elapsed() < Duration::from_secs(5));
+    assert_eq!(result.exit, Exit::Promoted);
+    assert_eq!(result.exit.word(), "promoted");
+    assert!(!result.exit.is_ok());
+    assert!(result.text.contains("not finished"));
+    assert!(
+        result
+            .text
+            .contains(&root.join("jobs/1").display().to_string())
+    );
+    assert!(result.text.contains("20 bytes"));
+    assert_eq!(result.bytes, 20);
+    assert!(!result.text.contains("secret"));
+    let job = root.join("jobs/1");
+    assert_eq!(std::fs::read_to_string(job.join("cmd")).unwrap(), command);
+    assert_eq!(std::fs::read(job.join("out")).unwrap(), b"secret-out");
+    assert_eq!(std::fs::read(job.join("err")).unwrap(), b"secret-err");
+    assert!(!job.join("status").exists());
+    let pid: i32 = std::fs::read_to_string(job.join("pid"))
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert_eq!(unsafe { libc::kill(pid, 0) }, 0);
+    assert_eq!(
+        std::fs::read_to_string(job.join("pgid")).unwrap(),
+        pid.to_string()
+    );
+    drop(shell);
+}
+
+#[test]
+fn promoted_streams_stop_growing_at_the_cap_but_keep_draining() {
+    let root = tempfile::tempdir().unwrap();
+    let config = Config {
+        timeout: Some(1),
+        ..Config::default()
+    };
+    let boundary = Boundary::from_config(&config, root.path(), Enforcement::Unsafe).unwrap();
+    let shell = Shell::new(boundary, root.path(), Catalog::default())
+        .jobs(root.path().join("jobs"))
+        .unwrap();
+    let command = "sleep 2; head -c 5000000 /dev/zero; head -c 5000000 /dev/zero >&2; touch \"$TMPDIR/drained\"; sleep 30";
+    // Unsafe commands inherit the host environment, so use a literal granted path for the marker.
+    let command = command.replace(
+        "$TMPDIR/drained",
+        &root.path().join("drained").display().to_string(),
+    );
+    let result = shell
+        .execute(
+            &Call::new(
+                "1",
+                "bash",
+                serde_json::json!({"command":command}).to_string(),
+            ),
+            &Loaded::default(),
+        )
+        .unwrap();
+    assert_eq!(result.exit, Exit::Promoted);
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while !root.path().join("drained").exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(
+        root.path().join("drained").exists(),
+        "both streams must drain after their caps"
+    );
+    for stream in ["out", "err"] {
+        assert_eq!(
+            std::fs::metadata(root.path().join("jobs/1").join(stream))
+                .unwrap()
+                .len(),
+            4 * 1024 * 1024
+        );
+    }
+}
+
+#[test]
+fn short_calls_are_identical_with_and_without_promotion_enabled() {
+    let root = tempfile::tempdir().unwrap();
+    let boundary =
+        Boundary::from_config(&Config::default(), root.path(), Enforcement::Unsafe).unwrap();
+    let batch = Shell::new(boundary.clone(), root.path(), Catalog::default());
+    let terminal = Shell::new(boundary, root.path(), Catalog::default())
+        .jobs(root.path().join("jobs"))
+        .unwrap();
+    let call = Call::new(
+        "1",
+        "bash",
+        r#"{"command":"printf out; printf err >&2; exit 7"}"#,
+    );
+    let batch = batch.execute(&call, &Loaded::default()).unwrap();
+    let terminal = terminal.execute(&call, &Loaded::default()).unwrap();
+    assert_eq!(terminal.text, batch.text);
+    assert_eq!(terminal.exit, batch.exit);
+    assert_eq!(terminal.bytes, batch.bytes);
+    assert!(!root.path().join("jobs").exists());
+}
+
+#[test]
+fn only_the_terminal_tool_description_promises_promotion() {
+    use sindri_core::tools::{BASH, FrontEnd, ToolSet};
+    let root = tempfile::tempdir().unwrap();
+    let boundary =
+        Boundary::from_config(&Config::default(), root.path(), Enforcement::Unsafe).unwrap();
+    let catalog = Catalog::default();
+    let terminal = ToolSet::new(&boundary, &catalog, FrontEnd::Terminal);
+    let batch = ToolSet::new(&boundary, &catalog, FrontEnd::Batch);
+    assert!(
+        terminal
+            .get(BASH)
+            .unwrap()
+            .description()
+            .contains("promoted, not killed")
+    );
+    assert!(
+        batch
+            .get(BASH)
+            .unwrap()
+            .description()
+            .contains("killed and reports `timed_out`")
+    );
+}
+
+#[test]
+fn a_promoted_sandbox_keeps_its_paths_network_and_session_temp() {
+    use sindri_core::tools::{FrontEnd, ToolSet};
+    let probe = std::process::Command::new("bwrap")
+        .args([
+            "--unshare-all",
+            "--ro-bind",
+            "/",
+            "/",
+            "--proc",
+            "/proc",
+            "--dev",
+            "/dev",
+            "--",
+            "true",
+        ])
+        .output();
+    if !probe.is_ok_and(|output| output.status.success()) {
+        eprintln!("not verified: promotion confinement requires unprivileged bubblewrap");
+        return;
+    }
+    let root = tempfile::tempdir().unwrap();
+    let workspace = root.path().join("workspace");
+    let temp = root.path().join("temp");
+    std::fs::create_dir(&workspace).unwrap();
+    std::fs::create_dir(&temp).unwrap();
+    let config = Config {
+        timeout: Some(1),
+        network_isolation: Some(true),
+        ..Config::default()
+    };
+    let boundary = Boundary::from_config(&config, &workspace, Enforcement::Bubblewrap).unwrap();
+    let tools = ToolSet::new(&boundary, &Catalog::default(), FrontEnd::Terminal);
+    assert!(tools.tools()[0].description().contains("no network"));
+    let shell = Shell::new(boundary, &temp, Catalog::default())
+        .jobs(root.path().join("jobs"))
+        .unwrap();
+    let command = format!(
+        "sleep 2; printf '%s' \"$TMPDIR\"; printf writable > '{}/inside'; printf blocked > '{}/outside' 2>/dev/null; cat /proc/net/route; sleep 30",
+        workspace.display(),
+        root.path().display()
+    );
+    let result = shell
+        .execute(
+            &Call::new(
+                "1",
+                "bash",
+                serde_json::json!({"command":command}).to_string(),
+            ),
+            &Loaded::default(),
+        )
+        .unwrap();
+    assert_eq!(result.exit, Exit::Promoted);
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while !workspace.join("inside").exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    assert_eq!(
+        std::fs::read(workspace.join("inside")).unwrap(),
+        b"writable"
+    );
+    assert!(!root.path().join("outside").exists());
+    std::thread::sleep(Duration::from_millis(100));
+    let out = std::fs::read_to_string(root.path().join("jobs/1/out")).unwrap();
+    assert!(out.starts_with(&temp.display().to_string()));
+    assert!(!out.contains("eth0"));
+}
+
+#[test]
+fn cancellation_still_kills_instead_of_promoting() {
+    let root = tempfile::tempdir().unwrap();
+    let boundary =
+        Boundary::from_config(&Config::default(), root.path(), Enforcement::Unsafe).unwrap();
+    let cancel = sindri_core::run::Cancel::new();
+    let shell = Shell::new(boundary, root.path(), Catalog::default())
+        .jobs(root.path().join("jobs"))
+        .unwrap()
+        .cancel(cancel.clone());
+    let setter = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(100));
+        cancel.now();
+    });
+    let result = shell
+        .execute(
+            &Call::new("1", "bash", r#"{"command":"sleep 30"}"#),
+            &Loaded::default(),
+        )
+        .unwrap();
+    setter.join().unwrap();
+    assert_eq!(result.exit, Exit::Cancelled);
+    assert!(!root.path().join("jobs").exists());
+}
+
+#[test]
+fn a_journal_failure_stops_the_process_before_returning_an_error() {
+    let root = tempfile::tempdir().unwrap();
+    let config = Config {
+        timeout: Some(1),
+        ..Config::default()
+    };
+    let boundary = Boundary::from_config(&config, root.path(), Enforcement::Unsafe).unwrap();
+    std::fs::write(root.path().join("jobs"), b"not a directory").unwrap();
+    let shell = Shell::new(boundary, root.path(), Catalog::default())
+        .jobs(root.path().join("jobs"))
+        .unwrap();
+    let pid_path = root.path().join("pid");
+    let command = format!("echo $$ > '{}'; sleep 30", pid_path.display());
+    assert!(
+        shell
+            .execute(
+                &Call::new(
+                    "1",
+                    "bash",
+                    serde_json::json!({"command":command}).to_string()
+                ),
+                &Loaded::default()
+            )
+            .is_err()
+    );
+    let pid = std::fs::read_to_string(pid_path).unwrap();
+    assert!(!std::path::Path::new(&format!("/proc/{}", pid.trim())).exists());
+}

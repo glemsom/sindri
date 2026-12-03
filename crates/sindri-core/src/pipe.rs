@@ -1,4 +1,5 @@
-use std::io::{ErrorKind, Read};
+use std::io::{ErrorKind, Read, Write};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -8,15 +9,36 @@ use std::time::{Duration, Instant};
 /// holding it cannot hold the call open.
 const GRACE: Duration = Duration::from_millis(250);
 
+pub const JOURNAL_STREAM_CAP: usize = 4 * 1024 * 1024;
+
+#[derive(Default)]
+struct Sink {
+    bytes: Vec<u8>,
+    journal: Option<(std::fs::File, usize)>,
+}
+
+impl Sink {
+    fn append(&mut self, bytes: &[u8]) {
+        if let Some((file, written)) = &mut self.journal {
+            let count = bytes.len().min(JOURNAL_STREAM_CAP.saturating_sub(*written));
+            if file.write_all(&bytes[..count]).is_ok() {
+                *written += count;
+            }
+        } else {
+            self.bytes.extend_from_slice(bytes);
+        }
+    }
+}
+
 pub struct Stream {
-    sink: Arc<Mutex<Vec<u8>>>,
+    sink: Arc<Mutex<Sink>>,
     keeping: Arc<AtomicBool>,
     reader: JoinHandle<()>,
 }
 
 impl Stream {
     pub fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> Stream {
-        let sink = Arc::new(Mutex::new(Vec::new()));
+        let sink = Arc::new(Mutex::new(Sink::default()));
         let collected = Arc::clone(&sink);
         let keeping = Arc::new(AtomicBool::new(true));
         let held = Arc::clone(&keeping);
@@ -33,7 +55,7 @@ impl Stream {
                             collected
                                 .lock()
                                 .expect("the sink is not poisoned")
-                                .extend_from_slice(&chunk[..read]);
+                                .append(&chunk[..read]);
                         }
                     }
                     Err(error) if error.kind() == ErrorKind::Interrupted => continue,
@@ -54,13 +76,27 @@ impl Stream {
         self.keeping.store(false, Ordering::Relaxed);
     }
 
+    pub fn journal(&self, path: &Path) -> std::io::Result<u64> {
+        let mut sink = self.sink.lock().expect("the sink is not poisoned");
+        let mut file = std::fs::File::create(path)?;
+        let count = sink.bytes.len().min(JOURNAL_STREAM_CAP);
+        file.write_all(&sink.bytes[..count])?;
+        sink.bytes.clear();
+        sink.journal = Some((file, count));
+        Ok(count as u64)
+    }
+
     pub fn finished(&self) -> bool {
         self.reader.is_finished()
     }
 
     pub fn collected(self) -> Vec<u8> {
         self.forget();
-        self.sink.lock().expect("the sink is not poisoned").clone()
+        self.sink
+            .lock()
+            .expect("the sink is not poisoned")
+            .bytes
+            .clone()
     }
 
     pub fn finish(self) -> Vec<u8> {
@@ -68,7 +104,11 @@ impl Stream {
         while !self.reader.is_finished() && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(1));
         }
-        self.sink.lock().expect("the sink is not poisoned").clone()
+        self.sink
+            .lock()
+            .expect("the sink is not poisoned")
+            .bytes
+            .clone()
     }
 }
 

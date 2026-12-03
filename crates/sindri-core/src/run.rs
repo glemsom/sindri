@@ -798,6 +798,7 @@ pub struct Shell {
     ground: Option<Ground>,
     opener: Option<Arc<dyn Opener>>,
     handoff: Option<crate::handoff::ChildLaunch>,
+    jobs: Option<Arc<bash::Jobs>>,
 }
 
 impl Shell {
@@ -810,6 +811,18 @@ impl Shell {
             ground: None,
             opener: None,
             handoff: None,
+            jobs: None,
+        }
+    }
+
+    pub fn jobs(mut self, root: PathBuf) -> std::io::Result<Self> {
+        self.jobs = Some(Arc::new(bash::Jobs::new(root)));
+        Ok(self)
+    }
+
+    pub fn stop_jobs(&self) {
+        if let Some(jobs) = &self.jobs {
+            jobs.stop();
         }
     }
 
@@ -854,19 +867,38 @@ impl Shell {
             command
         };
         let started = Instant::now();
-        let outcome = bash::run_with_handoff(
-            &self.boundary,
-            &self.temp,
-            &command,
-            &self.cancel,
-            self.handoff
-                .as_ref()
-                .map(crate::handoff::ChildLaunch::descriptor),
-        )
-        .map_err(|error| SecretSet::default().redact(error.to_string()))?;
+        let execute = |jobs: Option<&bash::Jobs>| match jobs {
+            Some(jobs) => bash::run_with_jobs(
+                &self.boundary,
+                &self.temp,
+                &command,
+                &self.cancel,
+                self.handoff
+                    .as_ref()
+                    .map(crate::handoff::ChildLaunch::descriptor),
+                jobs,
+            ),
+            None => bash::run_with_handoff(
+                &self.boundary,
+                &self.temp,
+                &command,
+                &self.cancel,
+                self.handoff
+                    .as_ref()
+                    .map(crate::handoff::ChildLaunch::descriptor),
+            ),
+        };
+        let outcome = execute(self.jobs.as_deref())
+            .map_err(|error| SecretSet::default().redact(error.to_string()))?;
         Ok(Acted {
             text: rendered(&outcome),
-            bytes: u64::try_from(outcome.stdout.len() + outcome.stderr.len()).unwrap_or(u64::MAX),
+            bytes: outcome
+                .promoted
+                .as_ref()
+                .map(|job| job.bytes)
+                .unwrap_or_else(|| {
+                    u64::try_from(outcome.stdout.len() + outcome.stderr.len()).unwrap_or(u64::MAX)
+                }),
             elapsed: started.elapsed(),
             exit: exit_of(&outcome),
         })
@@ -1011,12 +1043,22 @@ fn command_of(arguments: &str) -> Option<String> {
 }
 
 fn rendered(outcome: &Outcome) -> String {
+    if let Some(job) = &outcome.promoted {
+        return format!(
+            "promoted; not finished; log: {}; {} bytes written",
+            job.path.display(),
+            job.bytes
+        );
+    }
     let mut text = outcome.stdout.clone();
     text.push_str(&outcome.stderr);
     text
 }
 
 fn exit_of(outcome: &Outcome) -> Exit {
+    if outcome.promoted.is_some() {
+        return Exit::Promoted;
+    }
     if outcome.cancelled {
         return Exit::Cancelled;
     }

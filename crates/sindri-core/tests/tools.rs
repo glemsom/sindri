@@ -169,8 +169,8 @@ fn the_bash_tool_carries_the_description_the_boundary_renders() {
             .get(BASH)
             .expect("bash is always registered")
             .description(),
-        boundary.description(),
-        "the description is derived from the boundary in force, never written beside it"
+        boundary.promotion_description(),
+        "the terminal description is derived from the boundary in force"
     );
 }
 
