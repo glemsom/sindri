@@ -2099,7 +2099,11 @@ fn batch_calls_share_one_shell_and_shutdown_reaps_its_background_child() {
         ),
         Reply::stream(ANTHROPIC),
     ]);
-    let output = ground.asking(&wire, "keep state").output().unwrap();
+    let output = ground
+        .asking(&wire, "keep state")
+        .arg("--yolo-unsafe")
+        .output()
+        .unwrap();
     assert!(output.status.success(), "{}", text(&output.stderr));
     let requests = wire.requests();
     assert_eq!(requests.len(), 3);
