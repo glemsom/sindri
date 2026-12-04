@@ -1,7 +1,7 @@
 mod caps;
 mod frame;
 
-use sindri::composer::{Key, Outcome};
+use sindri::composer::Outcome;
 use sindri::facts::Facts;
 use sindri::ink::Ink;
 use sindri::mark::Cell;
@@ -55,7 +55,7 @@ fn mouse_drag_highlights_partial_text_and_copies_once_on_release() {
 }
 
 #[test]
-fn plain_click_and_keyboard_shortcuts_never_copy() {
+fn a_plain_click_never_copies() {
     let mut view = view("last answer");
     let shown = frame::painted(&mut view, 80, 24);
     let at = Cell::new(0, 4);
@@ -64,15 +64,6 @@ fn plain_click_and_keyboard_shortcuts_never_copy() {
         view.pointer(shown.told(), Pointer::Release(at)),
         Outcome::Copy(_)
     ));
-    for key in [
-        Key::Copy,
-        Key::ShiftUp,
-        Key::ShiftDown,
-        Key::ShiftLeft,
-        Key::ShiftRight,
-    ] {
-        assert_eq!(view.key(key), Outcome::Unchanged);
-    }
 }
 
 #[test]

@@ -119,7 +119,6 @@ impl Faces {
     pub const BOLD: Faces = Faces::wearing(Face::Bold);
     pub const ITALIC: Faces = Faces::wearing(Face::Italic);
     pub const CROSSED: Faces = Faces::wearing(Face::Crossed);
-    pub const REVERSED: Faces = Faces::wearing(Face::Reversed);
     pub const FAINT: Faces = Faces::wearing(Face::Faint);
 
     pub const fn wearing(face: Face) -> Faces {

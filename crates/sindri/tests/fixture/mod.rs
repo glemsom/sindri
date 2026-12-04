@@ -198,9 +198,7 @@ fn named(name: &str, capabilities: Capabilities) -> View {
         "markdown-fence-walked" => {
             let mut view = construct(capabilities, cut());
             view.drag(mark::Cell::new(1, 0), mark::Cell::new(3, 70));
-            let mut view = drawn(view, 80, 24);
-            view.key(Key::ShiftRight);
-            view
+            drawn(view, 80, 24)
         }
         "markdown-diff-quoted" => construct(capabilities, &diff_quoted()),
         "markdown-inline" => construct(capabilities, inline()),

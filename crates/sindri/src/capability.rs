@@ -1,10 +1,10 @@
 use sindri_core::config::Environment;
 
 use crate::graphics::CellSize;
+use crate::link;
 use crate::palette::Palette;
 use crate::picture;
 use crate::pictures::Pictures;
-use crate::pointer;
 use crate::size;
 
 /// `CSI 16 t`: asks how many pixels one cell is. A terminal that knows answers
@@ -140,7 +140,7 @@ impl Capabilities {
                 }
                 None => false,
             };
-        let pointer = pointer::speaks(term.as_deref(), program.as_deref(), vte.as_deref());
+        let pointer = link::speaks(term.as_deref(), program.as_deref(), vte.as_deref());
         (
             Capabilities {
                 cell,

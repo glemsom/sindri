@@ -3168,9 +3168,6 @@ fn a_fold_the_mark_opened_stays_open_through_a_scroll_and_a_resize_is_replaced_b
         Transcript::of(exchanges(3)),
     );
     let (_, told) = painted_and_told(&mut view, 120, 40);
-    assert_eq!(view.key(Key::Copy), Outcome::Unchanged);
-    assert_eq!(view.key(Key::ShiftUp), Outcome::Unchanged);
-    assert_eq!(view.key(Key::ShiftDown), Outcome::Unchanged);
     let at = Cell::new(2, 10);
     view.pointer(&told, Pointer::Press(at));
     assert!(!matches!(
@@ -3187,9 +3184,6 @@ fn a_mark_grown_over_a_row_opens_the_fold_it_belongs_to_is_replaced_by_release_o
         Transcript::of(exchanges(3)),
     );
     let (_, told) = painted_and_told(&mut view, 120, 40);
-    assert_eq!(view.key(Key::Copy), Outcome::Unchanged);
-    assert_eq!(view.key(Key::ShiftUp), Outcome::Unchanged);
-    assert_eq!(view.key(Key::ShiftDown), Outcome::Unchanged);
     let at = Cell::new(2, 10);
     view.pointer(&told, Pointer::Press(at));
     assert!(!matches!(
@@ -7068,9 +7062,6 @@ fn a_copy_of_a_folded_prompt_takes_every_word_the_reader_typed_is_replaced_by_re
         Transcript::of(exchanges(3)),
     );
     let (_, told) = painted_and_told(&mut view, 120, 40);
-    assert_eq!(view.key(Key::Copy), Outcome::Unchanged);
-    assert_eq!(view.key(Key::ShiftUp), Outcome::Unchanged);
-    assert_eq!(view.key(Key::ShiftDown), Outcome::Unchanged);
     let at = Cell::new(2, 10);
     view.pointer(&told, Pointer::Press(at));
     assert!(!matches!(
@@ -7088,9 +7079,6 @@ fn a_press_on_an_answers_first_row_marks_the_exchange_it_ended_is_replaced_by_re
         Transcript::of(exchanges(3)),
     );
     let (_, told) = painted_and_told(&mut view, 120, 40);
-    assert_eq!(view.key(Key::Copy), Outcome::Unchanged);
-    assert_eq!(view.key(Key::ShiftUp), Outcome::Unchanged);
-    assert_eq!(view.key(Key::ShiftDown), Outcome::Unchanged);
     let at = Cell::new(2, 10);
     view.pointer(&told, Pointer::Press(at));
     assert!(!matches!(
@@ -7108,9 +7096,6 @@ fn a_press_on_a_row_the_band_cut_from_the_middle_of_a_work_opens_nothing_is_repl
         Transcript::of(exchanges(3)),
     );
     let (_, told) = painted_and_told(&mut view, 120, 40);
-    assert_eq!(view.key(Key::Copy), Outcome::Unchanged);
-    assert_eq!(view.key(Key::ShiftUp), Outcome::Unchanged);
-    assert_eq!(view.key(Key::ShiftDown), Outcome::Unchanged);
     let at = Cell::new(2, 10);
     view.pointer(&told, Pointer::Press(at));
     assert!(!matches!(
@@ -7128,9 +7113,6 @@ fn a_press_that_stands_on_no_row_that_opens_or_marks_is_no_act_is_replaced_by_re
         Transcript::of(exchanges(3)),
     );
     let (_, told) = painted_and_told(&mut view, 120, 40);
-    assert_eq!(view.key(Key::Copy), Outcome::Unchanged);
-    assert_eq!(view.key(Key::ShiftUp), Outcome::Unchanged);
-    assert_eq!(view.key(Key::ShiftDown), Outcome::Unchanged);
     let at = Cell::new(2, 10);
     view.pointer(&told, Pointer::Press(at));
     assert!(!matches!(

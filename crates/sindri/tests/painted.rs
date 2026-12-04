@@ -269,11 +269,6 @@ fn an_act_that_replaces_the_transcript_empties_what_the_pass_drew() {
     let (row, column) = frame.drawn_at("rule");
     view.drag(Cell::new(row, column), Cell::new(row, column + 3));
     frame::painted(&mut view, 120, 40);
-    assert_eq!(
-        view.key(Key::Copy),
-        Outcome::Unchanged,
-        "the mark the last pass drew is the words a copy takes"
-    );
 
     for glyph in ['/', 'n', 'e', 'w'] {
         view.key(Key::Char(glyph));
@@ -282,11 +277,6 @@ fn an_act_that_replaces_the_transcript_empties_what_the_pass_drew() {
         view.key(Key::Enter),
         Outcome::Edited,
         "`/new` starts the conversation again"
-    );
-    assert_eq!(
-        view.key(Key::Copy),
-        Outcome::Unchanged,
-        "a copy of a transcript that is gone hands out nothing, with no repaint in between"
     );
 }
 
@@ -914,8 +904,6 @@ fn a_marked_fence_answers_the_sideways_key_and_the_footer_names_it_only_there_is
     view.drag(Cell::new(1, 2), Cell::new(3, 20));
     let selected = frame::painted(&mut view, 100, 30);
     assert!(!selected.row(29).contains("Shift+"));
-    assert_eq!(view.key(Key::ShiftRight), Outcome::Unchanged);
-    assert_eq!(view.key(Key::ShiftLeft), Outcome::Unchanged);
     let after = frame::painted(&mut view, 100, 30);
     assert_eq!(before.row(1), after.row(1));
     frame::painted(&mut view, 80, 24);
@@ -948,11 +936,6 @@ fn a_mark_that_covers_no_fence_line_answers_no_sideways_key() {
         "the footer names no key the frame cannot honour: {}",
         footer(&marked, &laid)
     );
-    assert_eq!(
-        view.key(Key::ShiftRight),
-        Outcome::Unchanged,
-        "and a mark over prose walks nothing"
-    );
 }
 
 #[test]
@@ -969,8 +952,6 @@ fn a_mark_that_opens_on_the_prose_and_runs_into_the_fence_still_walks_it_is_no_l
     view.drag(Cell::new(1, 2), Cell::new(3, 20));
     let selected = frame::painted(&mut view, 100, 30);
     assert!(!selected.row(29).contains("Shift+"));
-    assert_eq!(view.key(Key::ShiftRight), Outcome::Unchanged);
-    assert_eq!(view.key(Key::ShiftLeft), Outcome::Unchanged);
     let after = frame::painted(&mut view, 100, 30);
     assert_eq!(before.row(1), after.row(1));
     frame::painted(&mut view, 80, 24);
@@ -1004,11 +985,6 @@ fn a_marked_fence_the_band_holds_whole_names_no_sideways_key() {
          would walk it: {}",
         footer(&marked, &laid)
     );
-    assert_eq!(
-        view.key(Key::ShiftRight),
-        Outcome::Unchanged,
-        "and the key it names nowhere answers nothing"
-    );
 }
 
 #[test]
@@ -1025,8 +1001,6 @@ fn a_marked_line_of_a_cut_fence_answers_the_key_however_short_the_line_is_is_no_
     view.drag(Cell::new(1, 2), Cell::new(3, 20));
     let selected = frame::painted(&mut view, 100, 30);
     assert!(!selected.row(29).contains("Shift+"));
-    assert_eq!(view.key(Key::ShiftRight), Outcome::Unchanged);
-    assert_eq!(view.key(Key::ShiftLeft), Outcome::Unchanged);
     let after = frame::painted(&mut view, 100, 30);
     assert_eq!(before.row(1), after.row(1));
     frame::painted(&mut view, 80, 24);
@@ -1046,8 +1020,6 @@ fn a_width_change_drops_the_walk_a_fence_was_left_in_is_no_longer_a_keyboard_bin
     view.drag(Cell::new(1, 2), Cell::new(3, 20));
     let selected = frame::painted(&mut view, 100, 30);
     assert!(!selected.row(29).contains("Shift+"));
-    assert_eq!(view.key(Key::ShiftRight), Outcome::Unchanged);
-    assert_eq!(view.key(Key::ShiftLeft), Outcome::Unchanged);
     let after = frame::painted(&mut view, 100, 30);
     assert_eq!(before.row(1), after.row(1));
     frame::painted(&mut view, 80, 24);
@@ -1565,7 +1537,6 @@ fn submitted_prompt_folds_keep_original_copy_and_reader_opening_after_reflow() {
     let (count, _) = frame.drawn_at("12 rows kept back");
     view.drag(Cell::new(head, 0), Cell::new(count, 40));
     frame::painted(&mut view, 120, 40);
-    assert_eq!(view.key(Key::Copy), Outcome::Unchanged);
     assert_eq!(
         {
             view.pointer(frame.told(), Pointer::Press(Cell::new(count, 10)));
@@ -1966,7 +1937,6 @@ fn illuminated_prompt_opening_keeps_original_copy_and_replaces_only_its_surface(
     let (tail, _) = opened.drawn_at("row 16");
     view.drag(Cell::new(head, 0), Cell::new(tail, 60));
     frame::painted(&mut view, 120, 40);
-    assert_eq!(view.key(Key::Copy), Outcome::Unchanged);
     let narrow = frame::painted(&mut view, 40, 24);
     assert!(
         !narrow
@@ -2127,7 +2097,6 @@ fn short_prompt_copy_returns_original_blank_lines_and_literal_words_in_every_fal
         let (tail, _) = frame.drawn_at("indented words");
         view.drag(Cell::new(head, 0), Cell::new(tail, 50));
         frame::painted(&mut view, 80, 24);
-        assert_eq!(view.key(Key::Copy), Outcome::Unchanged);
     }
 }
 
@@ -2225,7 +2194,6 @@ fn prompt_folds_and_copy_match_in_the_complete_terminal_matrix() {
             let (tail, _) = closed.drawn_at(count);
             view.drag(Cell::new(head, 0), Cell::new(tail, cols - 3));
             frame::painted(&mut view, cols, rows);
-            assert_eq!(view.key(Key::Copy), Outcome::Unchanged);
             assert_eq!(view.key(Key::Fold), Outcome::Edited);
             let opened = frame::painted(&mut view, 120, 40);
             opened.drawn_at("line 16:");
@@ -2544,7 +2512,6 @@ fn result_fold_controls_preserve_reader_choice_and_original_source_across_reflow
         let (tail, _) = closed.drawn_at("6 rows kept back");
         view.drag(Cell::new(head, 0), Cell::new(tail, 110));
         frame::painted(&mut view, 120, 40);
-        assert_eq!(view.key(Key::Copy), Outcome::Unchanged);
         assert_eq!(view.key(Key::Fold), Outcome::Edited);
         for (cols, rows) in [(80, 24), (40, 24), (12, 24), (120, 40)] {
             let open = frame::painted(&mut view, cols, rows);

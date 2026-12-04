@@ -326,28 +326,16 @@ fn ctrl_o_arrives_as_the_key_that_opens_the_newest_works_fold() {
 }
 
 #[test]
-fn a_shifted_arrow_arrives_as_the_key_that_grows_the_mark() {
-    assert_eq!(
-        event(b"\x1b[1;2A"),
-        key(Key::ShiftUp),
-        "a modified arrow carries its modifiers between the bracket and the final \
-         byte, which is how a terminal says shift was held"
-    );
-    assert_eq!(event(b"\x1b[1;2B"), key(Key::ShiftDown));
-}
-
-#[test]
-fn a_shifted_sideways_arrow_arrives_as_the_key_that_walks_a_fence() {
-    assert_eq!(
-        event(b"\x1b[1;2C"),
-        key(Key::ShiftRight),
-        "the right arrow with shift held is the one that walks a marked fence on"
-    );
-    assert_eq!(
-        event(b"\x1b[1;2D"),
-        key(Key::ShiftLeft),
-        "and the left one walks it back"
-    );
+fn a_shifted_arrow_is_no_key_at_all() {
+    for arrow in [b"\x1b[1;2A", b"\x1b[1;2B", b"\x1b[1;2C", b"\x1b[1;2D"] {
+        assert_eq!(
+            events(&[arrow]),
+            [],
+            "a modified arrow carries its modifiers between the bracket and the final byte, \
+             and a frame that has nothing to walk for shift takes none of it: {:?}",
+            String::from_utf8_lossy(arrow)
+        );
+    }
 }
 
 #[test]

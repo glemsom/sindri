@@ -28,7 +28,7 @@ use crate::keys::{self, Act, Body, Mode, Stack};
 use crate::ledger::{self, Rail, RailBand, Share};
 use crate::link::Links;
 use crate::list::ScreenRow;
-use crate::mark::{Cell, Line, Mark, Span};
+use crate::mark::{Cell, Line, Selection, Span};
 use crate::models::Models;
 use crate::palette::Palette;
 use crate::pen::{self, Clip};
@@ -348,7 +348,7 @@ pub struct View {
     stack: Stack,
     facts: Facts,
     read: ReadMark,
-    mark: Option<Mark>,
+    mark: Option<Selection>,
     gesture: Option<(Cell, Rect, bool)>,
     visible: Vec<Line>,
     visible_band: Option<Rect>,
@@ -612,10 +612,10 @@ impl View {
 
     pub fn drag(&mut self, anchor: Cell, head: Cell) {
         self.gesture = None;
-        self.mark = Some(Mark::drag(anchor, head));
+        self.mark = Some(Selection::drag(anchor, head));
     }
 
-    pub fn mark(&self) -> Option<Mark> {
+    pub fn mark(&self) -> Option<Selection> {
         self.mark
     }
 
@@ -1163,7 +1163,7 @@ impl View {
                     cell.column.clamp(band.x, band.right().saturating_sub(1)) - band.x,
                 )
             };
-            self.mark = Some(Mark::drag(local(anchor), local(at)));
+            self.mark = Some(Selection::drag(local(anchor), local(at)));
             if releasing {
                 return self.copy();
             }

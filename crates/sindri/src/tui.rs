@@ -10,7 +10,6 @@ use sindri::capability::{Asked, Capabilities};
 use sindri::composer::{Outcome, Prompt};
 use sindri::decode::{Decoder, Event};
 use sindri::facts::Facts;
-use sindri::pointer;
 use sindri::pulse::{self, Pulse};
 use sindri::view::{Painted, Transcript, View};
 use sindri_core::config::{Config, Environment, Process, Touched};
@@ -77,7 +76,7 @@ pub fn run(cli: &Cli, first_run: sindri_core::first_run::FirstRun) -> ExitCode {
         Process.var("TERM").as_deref(),
         Process.var("TERM_PROGRAM").as_deref(),
     );
-    let pointer = pointer::speaks(
+    let pointer = sindri::link::speaks(
         Process.var("TERM").as_deref(),
         Process.var("TERM_PROGRAM").as_deref(),
         Process.var("VTE_VERSION").as_deref(),

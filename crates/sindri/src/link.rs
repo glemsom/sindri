@@ -100,7 +100,7 @@ impl Way {
     }
 }
 
-/// The terminals that speak `OSC 8`; a window and a mark need the same list.
+/// The terminals that speak `OSC 8`; a window needs the same list.
 pub const HYPERLINKS: &[&str] = &[
     "kitty",
     "ghostty",

@@ -13,18 +13,14 @@ impl Cell {
 pub type Glyph = (u16, char, u16);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Mark {
+pub struct Selection {
     anchor: Cell,
     head: Cell,
 }
 
-impl Mark {
-    pub fn drag(anchor: Cell, head: Cell) -> Mark {
-        Mark { anchor, head }
-    }
-
-    pub fn anchor(self) -> Cell {
-        self.anchor
+impl Selection {
+    pub fn drag(anchor: Cell, head: Cell) -> Selection {
+        Selection { anchor, head }
     }
 
     pub fn head(self) -> Cell {
@@ -65,10 +61,6 @@ impl Marked {
     pub fn width(&self) -> u16 {
         self.width
     }
-
-    pub fn glyphs(&self) -> &str {
-        &self.glyphs
-    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -83,7 +75,7 @@ impl Line {
 }
 
 impl Span {
-    pub fn of(mark: Mark, lines: &[Line]) -> Span {
+    pub fn of(mark: Selection, lines: &[Line]) -> Span {
         let first = mark.first();
         let last = mark.last();
         let (start, end) =
@@ -114,10 +106,6 @@ impl Span {
             .map(|marked| marked.glyphs.as_str())
             .collect::<Vec<&str>>()
             .join("\n")
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.text().is_empty()
     }
 }
 

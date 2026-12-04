@@ -167,12 +167,8 @@ impl Decoder {
         let params = String::from_utf8_lossy(&self.pending[2..last_at]).into_owned();
         self.take(last_at + 1);
         match (last, params.as_str()) {
-            // A modified arrow says so between the bracket and its final byte: the one spelling
-            // terminals use for `Shift+↑`.
-            (b'A', _) if shifted(&params) => Step::Event(Event::Key(Key::ShiftUp)),
-            (b'B', _) if shifted(&params) => Step::Event(Event::Key(Key::ShiftDown)),
-            (b'C', _) if shifted(&params) => Step::Event(Event::Key(Key::ShiftRight)),
-            (b'D', _) if shifted(&params) => Step::Event(Event::Key(Key::ShiftLeft)),
+            // A modified arrow says so between the bracket and its final byte, and names no key.
+            (b'A' | b'B' | b'C' | b'D', _) if shifted(&params) => Step::Taken,
             // `Shift+Tab` is `CSI Z` on every terminal, and `CSI 1;2Z` on one that names the modifier.
             (b'Z', _) => Step::Event(Event::Key(Key::BackTab)),
             // `CSI I` and `CSI O` report a window becoming the one read and stopping: neither names

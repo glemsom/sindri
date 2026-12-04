@@ -2106,31 +2106,6 @@ impl Rows {
         moves && self.fold(at, fold.other())
     }
 
-    pub fn work_of(&self, at: usize) -> Option<Range<usize>> {
-        (at < self.held.len()).then(|| self.work(at))
-    }
-
-    fn prompt_above(&self, at: usize) -> Option<usize> {
-        (0..=at).rev().find(|entry| is_prompt(&self.held[*entry]))
-    }
-
-    pub fn is_answer(&self, at: usize) -> bool {
-        self.held.get(at).is_some_and(|held| {
-            matches!(held.what, What::Fact(Entry::Assistant { .. })) && held.place == Place::Alone
-        })
-    }
-
-    pub fn exchange(&self, at: usize) -> Option<Range<usize>> {
-        if at >= self.held.len() {
-            return None;
-        }
-        let start = self.prompt_above(at)?;
-        let end = (start + 1..self.held.len())
-            .find(|entry| is_prompt(&self.held[*entry]))
-            .unwrap_or(self.held.len());
-        Some(start..end)
-    }
-
     pub fn open(&mut self, at: usize) -> bool {
         if at >= self.held.len() {
             return false;
@@ -2168,21 +2143,6 @@ impl Rows {
         self.held[at].fold = to;
         self.held[at].rows = None;
         true
-    }
-
-    pub fn folded_prompt(&self, at: usize) -> Option<String> {
-        let held = self.held.get(at)?;
-        match &held.what {
-            What::Fact(Entry::Prompt { text }) => Some(text.to_string()),
-            _ => None,
-        }
-    }
-
-    pub fn last_answer(&self) -> Option<String> {
-        self.held.iter().rev().find_map(|held| match &held.what {
-            What::Fact(Entry::Assistant { text, .. }) => Some(text.to_string()),
-            _ => None,
-        })
     }
 
     pub fn source(&self, at: usize, fence: usize) -> Option<String> {

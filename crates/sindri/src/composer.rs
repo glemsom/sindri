@@ -35,15 +35,10 @@ pub enum Key {
     Right,
     Up,
     Down,
-    ShiftUp,
-    ShiftDown,
-    ShiftLeft,
-    ShiftRight,
     Home,
     End,
     PageUp,
     PageDown,
-    Copy,
     Fold,
     Forward,
     Quit,
@@ -308,16 +303,7 @@ impl Composer {
             Key::Down => Composer::edited(self.down()),
             Key::Home => Composer::edited(self.home()),
             Key::End => Composer::edited(self.end()),
-            // The frame's own keys: a draft has no mark to change and no rows to move.
-            Key::ShiftUp
-            | Key::ShiftDown
-            | Key::ShiftLeft
-            | Key::ShiftRight
-            | Key::Copy
-            | Key::Fold
-            | Key::PageUp
-            | Key::PageDown
-            | Key::Forward => Outcome::Unchanged,
+            Key::Fold | Key::PageUp | Key::PageDown | Key::Forward => Outcome::Unchanged,
             Key::Quit => Outcome::Quit,
             Key::Cancel => self.cancel(),
             // `Ctrl-X` is the queue's, `Ctrl-U` the transcript's, `Tab` the settings': the frame
