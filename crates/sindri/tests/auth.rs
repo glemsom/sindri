@@ -1,10 +1,10 @@
 //! Every child gets `env_clear`, so no real `$HOME` and no session already kept in one reaches it.
 
+mod support;
+
 use std::process::{Command, Output};
 
-fn text(bytes: &[u8]) -> String {
-    String::from_utf8_lossy(bytes).into_owned()
-}
+use support::text;
 
 fn sindri(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_sindri"))

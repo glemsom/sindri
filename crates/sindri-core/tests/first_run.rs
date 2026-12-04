@@ -1,9 +1,11 @@
+mod support;
+
 use std::collections::BTreeMap;
 use std::path::Path;
 
 use sindri_core::config::Config;
 use sindri_core::first_run::FirstRun;
-use tempfile::TempDir;
+use support::{bare_home, config_home};
 
 fn first_run_environment(home: &Path, vars: &[(&str, &str)]) -> BTreeMap<String, String> {
     let mut environment: BTreeMap<String, String> = vars
@@ -66,18 +68,6 @@ fn a_row_for_a_wire_that_needs_no_key_names_no_variable() {
         "with no wire there is no per-wire variable to name: {row}"
     );
     assert!(!row.contains("ANTHROPIC_API_KEY"), "{row}");
-}
-
-fn bare_home() -> TempDir {
-    tempfile::tempdir().expect("a temp dir")
-}
-
-fn written_home(text: &str) -> TempDir {
-    let home = bare_home();
-    let directory = home.path().join("sindri");
-    std::fs::create_dir_all(&directory).expect("the sindri directory");
-    std::fs::write(directory.join("config.toml"), text).expect("the config file");
-    home
 }
 
 #[test]
@@ -165,7 +155,7 @@ fn a_copilot_first_run_asks_for_no_key_at_all() {
 
 #[test]
 fn the_row_the_card_offers_names_the_variable_the_config_was_resolved_with() {
-    let home = written_home("provider = \"anthropic\"\nmodel = \"claude-sonnet-4-5\"\n");
+    let home = config_home("provider = \"anthropic\"\nmodel = \"claude-sonnet-4-5\"\n");
     let environment = first_run_environment(
         home.path(),
         &[("ANTHROPIC_API_KEY", "sk-ant-the-exported-one")],
@@ -271,7 +261,7 @@ fn config_and_first_run_inherit_parent_settings_over_child_layers() {
     use std::os::fd::AsRawFd;
 
     let parent = bare_home();
-    let child = written_home("model = \"child-file\"\napi_key = \"child-file-key\"\n");
+    let child = config_home("model = \"child-file\"\napi_key = \"child-file-key\"\n");
     let handoff = sealed_launch(parent.path());
     let environment = first_run_environment(
         child.path(),
@@ -307,7 +297,7 @@ fn a_prepared_child_save_and_model_change_preserve_parent_settings_after_transpo
     use std::os::fd::AsRawFd;
 
     let parent = bare_home();
-    let child = written_home("model = \"child-file\"\n");
+    let child = config_home("model = \"child-file\"\n");
     let handoff = sealed_launch(parent.path());
     let environment = first_run_environment(
         child.path(),

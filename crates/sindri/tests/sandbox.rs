@@ -1,10 +1,12 @@
 mod ground;
 mod modules;
+mod support;
 
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Command;
 
 use ground::Ground;
+use support::{run, text};
 
 impl Ground {
     fn without_bwrap(&self) -> String {
@@ -58,14 +60,6 @@ const UNISOLATABLE: &str = "if [ \"${1:-}\" = --version ]; then\n  \
                             echo 'bubblewrap 0.12.0 (stand-in)'\n  exit 0\nfi\n\
                             case \" $* \" in *--share-net*) exit 0 ;; esac\n\
                             echo 'bwrap: Creating new network namespace: Operation not permitted' >&2\nexit 1";
-
-fn text(bytes: &[u8]) -> String {
-    String::from_utf8_lossy(bytes).into_owned()
-}
-
-fn run(command: &mut Command) -> Output {
-    command.output().expect("the binary should run")
-}
 
 #[test]
 fn a_sandbox_that_cannot_be_created_is_a_card_on_stderr_and_exit_three() {

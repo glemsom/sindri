@@ -1,7 +1,8 @@
 mod modules;
+mod support;
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 struct Source {
     name: String,
@@ -25,35 +26,24 @@ impl Source {
 const PEN: &str = "src/pen.rs";
 
 fn front_end() -> Vec<Source> {
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut sources = Vec::new();
-    walk(&root, &mut sources);
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let sources: Vec<Source> = support::sources(&root.join("src"))
+        .into_iter()
+        .map(|path| Source {
+            name: path
+                .strip_prefix(root)
+                .expect("a path inside the crate")
+                .display()
+                .to_string(),
+            body: fs::read_to_string(&path).expect("a module of the front end"),
+        })
+        .collect();
     assert!(
         sources.len() > 20,
         "the front end is {} modules, so the walk reaches the tree",
         sources.len()
     );
     sources
-}
-
-fn walk(directory: &Path, sources: &mut Vec<Source>) {
-    for entry in fs::read_dir(directory).expect("the front end's own directory") {
-        let path = entry.expect("a directory entry").path();
-        if path.is_dir() {
-            walk(&path, sources);
-            continue;
-        }
-        if path.extension().is_none_or(|extension| extension != "rs") {
-            continue;
-        }
-        let name = path
-            .strip_prefix(Path::new(env!("CARGO_MANIFEST_DIR")))
-            .expect("a path inside the crate")
-            .display()
-            .to_string();
-        let body = fs::read_to_string(&path).expect("a module of the front end");
-        sources.push(Source { name, body });
-    }
 }
 
 fn everywhere(sources: &[Source], needle: &str) -> Vec<String> {

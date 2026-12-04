@@ -1,9 +1,12 @@
+mod support;
+
 use serde_json::{Value, json};
 use sindri_core::provider::replay::{Canned, Replay};
 use sindri_core::provider::transport::Http;
 use sindri_core::provider::{Ask, Client, Credential, Deltas, Route, Turn, Verdict};
 use sindri_core::redact::SecretSet;
 use sindri_core::wire::Wire;
+use support::client_over;
 
 const ANTHROPIC: &str = include_str!("fixtures/providers/anthropic_stream.sse");
 const ANTHROPIC_TRUNCATED: &str = include_str!("fixtures/providers/anthropic_truncated.sse");
@@ -31,10 +34,6 @@ fn anthropic_ask() -> Ask {
     Ask::new(Wire::Anthropic, "claude-sonnet-4-6")
         .key("sk-ant-recorded")
         .prompt("Say hello")
-}
-
-fn client_over(replay: &Replay) -> Client {
-    Client::over(replay.clone(), SecretSet::default())
 }
 
 #[test]

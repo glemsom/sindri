@@ -1,3 +1,5 @@
+mod support;
+
 use std::collections::BTreeMap;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -5,19 +7,8 @@ use std::path::{Path, PathBuf};
 use sindri_core::config::{Config, Touched};
 use sindri_core::provider::Route;
 use sindri_core::wire::Wire;
+use support::{bare_home, config_home};
 use tempfile::TempDir;
-
-fn config_home(text: &str) -> TempDir {
-    let home = tempfile::tempdir().expect("a temp dir");
-    let directory = home.path().join("sindri");
-    std::fs::create_dir_all(&directory).expect("the sindri directory");
-    std::fs::write(directory.join("config.toml"), text).expect("the config file");
-    home
-}
-
-fn bare_home() -> TempDir {
-    tempfile::tempdir().expect("a temp dir")
-}
 
 fn file_in(home: &TempDir) -> PathBuf {
     home.path().join("sindri").join("config.toml")

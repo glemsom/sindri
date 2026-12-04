@@ -1,3 +1,5 @@
+mod support;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -201,27 +203,6 @@ fn remembered(source: &str) -> Vec<usize> {
     found
 }
 
-fn sources(root: &Path) -> Vec<PathBuf> {
-    let mut found = Vec::new();
-    let mut pending = vec![root.to_path_buf()];
-    while let Some(directory) = pending.pop() {
-        let entries = fs::read_dir(&directory).expect("the tree is readable");
-        for entry in entries {
-            let path = entry.expect("a directory entry").path();
-            let name = path.file_name().unwrap_or_default().to_string_lossy();
-            if path.is_dir() {
-                if !name.starts_with('.') && name != "target" {
-                    pending.push(path);
-                }
-            } else if path.extension().is_some_and(|extension| extension == "rs") {
-                found.push(path);
-            }
-        }
-    }
-    found.sort();
-    found
-}
-
 fn workspace() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("..")
@@ -233,7 +214,7 @@ fn workspace() -> PathBuf {
 #[test]
 fn no_source_file_holds_a_list_of_model_names() {
     let root = workspace();
-    let files = sources(&root);
+    let files = support::sources(&root);
     assert!(
         files.len() > 20,
         "the scan read {} sources, which is too few to be the tree",

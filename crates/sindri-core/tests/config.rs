@@ -1,24 +1,11 @@
-use std::collections::BTreeMap;
+mod support;
+
 use std::path::{Path, PathBuf};
 
 use sindri_core::config::{Config, ConfigError, config_path};
 use sindri_core::provider::Route;
 use sindri_core::wire::Wire;
-use tempfile::TempDir;
-
-fn environment(vars: &[(&str, &str)]) -> BTreeMap<String, String> {
-    vars.iter()
-        .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
-        .collect()
-}
-
-fn config_home(text: &str) -> TempDir {
-    let home = tempfile::tempdir().expect("a temp dir");
-    let directory = home.path().join("sindri");
-    std::fs::create_dir_all(&directory).expect("the sindri directory");
-    std::fs::write(directory.join("config.toml"), text).expect("the config file");
-    home
-}
+use support::{config_home, environment};
 
 fn resolved(home: &Path, vars: &[(&str, &str)], flags: Config) -> Result<Config, ConfigError> {
     let mut environment = environment(vars);

@@ -1,4 +1,5 @@
-use std::collections::BTreeMap;
+mod support;
+
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
@@ -8,21 +9,8 @@ use sindri_core::policy::{
     Boundary, BoundaryError, Enforcement, MAX_TIMEOUT_SECONDS, Network, WritableSet,
     agent_known_hosts, agent_ssh_config,
 };
+use support::{config_home, environment};
 use tempfile::TempDir;
-
-fn environment(vars: &[(&str, &str)]) -> BTreeMap<String, String> {
-    vars.iter()
-        .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
-        .collect()
-}
-
-fn config_home(text: &str) -> TempDir {
-    let home = tempfile::tempdir().expect("a temp dir");
-    let directory = home.path().join("sindri");
-    std::fs::create_dir_all(&directory).expect("the sindri directory");
-    std::fs::write(directory.join("config.toml"), text).expect("the config file");
-    home
-}
 
 fn resolved(home: &Path, vars: &[(&str, &str)], flags: Config) -> Config {
     let mut environment = environment(vars);

@@ -1,20 +1,14 @@
-use std::collections::BTreeMap;
-use std::io::Write;
-use std::path::{Path, PathBuf};
-use std::process::Command;
+mod support;
 
-use sindri_core::bash::{self, BashError, Outcome, Persistent};
+use std::path::{Path, PathBuf};
+
+use sindri_core::bash::{BashError, Outcome, Persistent};
 use sindri_core::config::Config;
 use sindri_core::policy::{Boundary, Enforcement};
 use sindri_core::run::Cancel;
 use sindri_core::session::{Session, sessions_root};
+use support::{environment, sandbox};
 use tempfile::TempDir;
-
-fn environment(vars: &[(&str, &str)]) -> BTreeMap<String, String> {
-    vars.iter()
-        .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
-        .collect()
-}
 
 fn state_home() -> TempDir {
     tempfile::tempdir().expect("a temp state home")
@@ -43,43 +37,6 @@ impl Ground {
         Boundary::from_config(&Config::default(), &workspace, Enforcement::Bubblewrap)
             .expect("the boundary holds")
     }
-}
-
-fn said(output: &std::process::Output) -> String {
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let stderr = stderr.trim();
-    match stderr.is_empty() {
-        true => output.status.to_string(),
-        false => stderr.to_owned(),
-    }
-}
-
-fn sandbox() -> Option<()> {
-    let problem = match Command::new(bash::BWRAP).arg("--version").output() {
-        Err(error) => Some(format!("bwrap not on PATH: {error}")),
-        Ok(version) if !version.status.success() => {
-            Some(format!("bwrap --version failed: {}", said(&version)))
-        }
-        Ok(_) => match Command::new(bash::BWRAP)
-            .args(["--unshare-all", "--ro-bind", "/", "/", "--dev", "/dev"])
-            .args(["--proc", "/proc", "--", "true"])
-            .output()
-        {
-            Err(error) => Some(format!("bwrap could not be run: {error}")),
-            Ok(probe) if !probe.status.success() => Some(format!(
-                "bwrap cannot create an unprivileged sandbox: {}",
-                said(&probe)
-            )),
-            Ok(_) => None,
-        },
-    };
-
-    let Some(reason) = problem else {
-        return Some(());
-    };
-    let line = format!("sandbox tier: skipped (bwrap unavailable: {reason})\n");
-    let _ = std::io::stderr().write_all(line.as_bytes());
-    None
 }
 
 fn once(

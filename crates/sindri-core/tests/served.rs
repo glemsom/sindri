@@ -1,3 +1,5 @@
+mod support;
+
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
@@ -12,6 +14,7 @@ use sindri_core::provider::served::{Listing, Served};
 use sindri_core::provider::{Ask, Client, Credential, Route};
 use sindri_core::redact::SecretSet;
 use sindri_core::wire::Wire;
+use support::client_over;
 
 const ANTHROPIC_MODELS: &str = include_str!("fixtures/providers/anthropic_models.json");
 const OPENAI_MODELS: &str = include_str!("fixtures/providers/openai_models.json");
@@ -24,10 +27,6 @@ const NO_LISTING: &str =
 const SONNET: &str = "claude-sonnet-4-6";
 const HAIKU: &str = "claude-haiku-4-5";
 const GPT_5: &str = "gpt-5";
-
-fn client_over(replay: &Replay) -> Client {
-    Client::over(replay.clone(), SecretSet::default()).waits(|_| {})
-}
 
 #[test]
 fn a_listing_is_read_off_the_wire_and_kept_beside_the_pair_that_produced_it() {

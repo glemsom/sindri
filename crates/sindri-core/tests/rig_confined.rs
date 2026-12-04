@@ -1,5 +1,7 @@
+mod support;
+
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 const ALLOWED: [&str; 2] = ["src/provider.rs", "src/provider/"];
 
@@ -20,24 +22,6 @@ fn rig_words(source: &str) -> Vec<String> {
         .collect()
 }
 
-fn sources(root: &Path) -> Vec<PathBuf> {
-    let mut found = Vec::new();
-    let mut pending = vec![root.join("src")];
-    while let Some(directory) = pending.pop() {
-        let entries = fs::read_dir(&directory).expect("the source tree is readable");
-        for entry in entries {
-            let path = entry.expect("a directory entry").path();
-            if path.is_dir() {
-                pending.push(path);
-            } else if path.extension().is_some_and(|extension| extension == "rs") {
-                found.push(path);
-            }
-        }
-    }
-    found.sort();
-    found
-}
-
 fn allowed(path: &Path) -> bool {
     let relative = path.to_string_lossy().replace('\\', "/");
     ALLOWED
@@ -51,7 +35,7 @@ fn only_the_provider_module_tree_names_rig() {
     let mut offenders = Vec::new();
     let mut seam_names_rig = false;
 
-    for path in sources(root) {
+    for path in support::sources(&root.join("src")) {
         let source = fs::read_to_string(&path).expect("a source file is readable");
         let words = rig_words(&source);
         if words.is_empty() {

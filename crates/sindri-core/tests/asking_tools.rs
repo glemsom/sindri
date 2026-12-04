@@ -1,3 +1,5 @@
+mod support;
+
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -6,37 +8,22 @@ use sindri_core::asking::Asking;
 use sindri_core::config::Config;
 use sindri_core::policy::{Boundary, Enforcement};
 use sindri_core::provider::replay::{Canned, Replay};
-use sindri_core::provider::{Ask, Client, Route};
-use sindri_core::redact::{Redacted, SecretSet};
+use sindri_core::provider::{Ask, Route};
+use sindri_core::redact::Redacted;
 use sindri_core::run::{Acted, Call, Executor, Exit, Loaded, Run, State, Stop, Turn};
 use sindri_core::skills::Catalog;
-use sindri_core::tools::{FrontEnd, ToolSet};
 use sindri_core::turn::Usage;
 use sindri_core::wire::Wire;
+use support::{client_over, tools};
 
 const PLAIN: &str = include_str!("fixtures/providers/anthropic_stream.sse");
 
 const TOOL_USE: &str = include_str!("fixtures/providers/anthropic_tool_use.sse");
 
-fn client_over(replay: &Replay) -> Client {
-    Client::over(replay.clone(), SecretSet::default()).waits(|_| {})
-}
-
 fn ask() -> Ask {
     Ask::new(Wire::Anthropic, "claude-sonnet-4-6")
         .key("sk-ant-recorded")
         .preamble("## Persona\n\nYou are Sindri.")
-}
-
-fn tools() -> ToolSet {
-    let workspace = tempfile::tempdir().expect("a temp dir");
-    let boundary = Boundary::from_config(
-        &Config::default(),
-        workspace.path(),
-        Enforcement::Bubblewrap,
-    )
-    .expect("the boundary holds");
-    ToolSet::new(&boundary, &Catalog::default(), FrontEnd::Batch)
 }
 
 #[derive(Clone, Default)]

@@ -1,9 +1,11 @@
 mod ground;
+mod support;
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Output;
 
 use ground::Ground;
+use support::{run, text};
 
 impl Ground {
     fn skill(&self, scope: &Path, name: &str, description: &str) {
@@ -59,14 +61,6 @@ const RESTRICTED: &str = "if [ \"${1:-}\" = --version ]; then\n  \
 const PROVES: &str = "if [ \"${1:-}\" = --version ]; then\n  \
                       echo 'bubblewrap 0.12.0 (stand-in)'\n  exit 0\nfi\n\
                       exit 0";
-
-fn text(bytes: &[u8]) -> String {
-    String::from_utf8_lossy(bytes).into_owned()
-}
-
-fn run(command: &mut Command) -> Output {
-    command.output().expect("the binary should run")
-}
 
 fn a_report_was_made(output: &Output) {
     assert!(

@@ -1,33 +1,17 @@
+mod support;
+
 use serde_json::{Value, json};
 use sindri_core::asking::Asking;
-use sindri_core::config::Config;
-use sindri_core::policy::{Boundary, Enforcement};
 use sindri_core::provider::replay::{Canned, Replay};
-use sindri_core::provider::{Ask, Client, Deltas};
-use sindri_core::redact::{Redacted, SecretSet};
+use sindri_core::provider::{Ask, Deltas};
+use sindri_core::redact::Redacted;
 use sindri_core::run::{Acted, Call, Executor, Loaded, Run, State, Stop, Turn};
-use sindri_core::skills::Catalog;
-use sindri_core::tools::{FrontEnd, ToolSet};
 use sindri_core::wire::Wire;
+use support::{client_over, tools};
 
 const ANTHROPIC: &str = include_str!("fixtures/providers/anthropic_stream.sse");
 
 const BAD_REQUEST: &str = r#"{"error":{"message":"unknown model","type":"invalid_request_error"}}"#;
-
-fn client_over(replay: &Replay) -> Client {
-    Client::over(replay.clone(), SecretSet::default()).waits(|_| {})
-}
-
-fn tools() -> ToolSet {
-    let workspace = tempfile::tempdir().expect("a temp dir");
-    let boundary = Boundary::from_config(
-        &Config::default(),
-        workspace.path(),
-        Enforcement::Bubblewrap,
-    )
-    .expect("the boundary holds");
-    ToolSet::new(&boundary, &Catalog::default(), FrontEnd::Batch)
-}
 
 fn ask() -> Ask {
     Ask::new(Wire::Anthropic, "claude-sonnet-4-6")

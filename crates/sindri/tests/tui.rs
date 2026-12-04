@@ -1,5 +1,6 @@
 mod frame;
 mod ground;
+mod support;
 
 use std::collections::BTreeMap;
 use std::fs::File;
@@ -23,6 +24,7 @@ use ground::Ground;
 use sindri::ledger::Rail;
 use sindri::pen;
 use sindri::rows::MARGIN;
+use support::text;
 
 const PATIENCE: Duration = Duration::from_secs(10);
 
@@ -590,10 +592,6 @@ impl Drop for Session {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
-}
-
-fn text(bytes: &[u8]) -> String {
-    String::from_utf8_lossy(bytes).into_owned()
 }
 
 fn contains(haystack: &[u8], needle: &[u8]) -> bool {

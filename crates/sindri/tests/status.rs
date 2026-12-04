@@ -1,5 +1,6 @@
 mod frame;
 mod ground;
+mod support;
 
 use std::fs::File;
 use std::io::{Read, Write};
@@ -17,6 +18,7 @@ use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
 use rustix::termios::{Winsize, tcsetwinsize};
 
 use ground::Ground;
+use support::{split, text};
 
 const PATIENCE: Duration = Duration::from_secs(10);
 
@@ -115,14 +117,6 @@ fn read_request(stream: &mut TcpStream) {
             }
         }
     }
-}
-
-fn split(request: &[u8]) -> Option<(String, usize)> {
-    let end = request
-        .windows(4)
-        .position(|window| window == b"\r\n\r\n")?;
-    let head = String::from_utf8_lossy(&request[..end]).into_owned();
-    Some((head, request.len() - (end + 4)))
 }
 
 fn answer(stream: &mut TcpStream, body: &str) -> std::io::Result<()> {
@@ -315,10 +309,6 @@ impl Drop for Session {
             let _ = child.wait();
         }
     }
-}
-
-fn text(bytes: &[u8]) -> String {
-    String::from_utf8_lossy(bytes).into_owned()
 }
 
 fn titles(stream: &str) -> Vec<&str> {

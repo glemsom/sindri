@@ -274,34 +274,34 @@ fn report_at(bytes: &[u8]) -> Option<(usize, (u16, u16))> {
     ))
 }
 
-#[cfg(test)]
-pub(crate) mod caps {
+#[doc(hidden)]
+pub mod caps {
     use std::collections::BTreeMap;
 
     use super::*;
 
-    pub(crate) fn pictured() -> Capabilities {
+    pub fn pictured() -> Capabilities {
         probed(
             &[("TERM", "xterm-kitty"), ("COLORTERM", "truecolor")],
             Answers::silent(),
         )
     }
 
-    pub(crate) fn sized() -> Capabilities {
+    pub fn sized() -> Capabilities {
         probed(
             &[("TERM", "xterm-kitty"), ("COLORTERM", "truecolor")],
             Answers::silent().sized(),
         )
     }
 
-    pub(crate) fn pointing() -> Capabilities {
+    pub fn pointing() -> Capabilities {
         probed(
             &[("VTE_VERSION", "5000"), ("COLORTERM", "truecolor")],
             Answers::silent(),
         )
     }
 
-    pub(crate) fn inked(palette: Palette) -> Capabilities {
+    pub fn inked(palette: Palette) -> Capabilities {
         probed(
             match palette {
                 Palette::SLOTS => &[("NO_COLOR", "1")],
@@ -310,6 +310,46 @@ pub(crate) mod caps {
             },
             Answers::silent(),
         )
+    }
+
+    pub fn kitty() -> Capabilities {
+        probed(
+            &[("TERM", "xterm-kitty"), ("COLORTERM", "truecolor")],
+            Answers::at(CellSize::NOMINAL).sized(),
+        )
+    }
+
+    pub fn at(cell: CellSize) -> Capabilities {
+        probed(
+            &[("TERM", "xterm-kitty"), ("COLORTERM", "truecolor")],
+            Answers::at(cell),
+        )
+    }
+
+    pub fn uncoloured() -> Capabilities {
+        probed(
+            &[
+                ("TERM", "xterm-kitty"),
+                ("NO_COLOR", "1"),
+                ("COLORTERM", "truecolor"),
+            ],
+            Answers::at(CellSize::NOMINAL).sized(),
+        )
+    }
+
+    pub fn greys() -> Capabilities {
+        probed(
+            &[("TERM", "xterm-kitty")],
+            Answers::at(CellSize::NOMINAL).sized(),
+        )
+    }
+
+    pub fn faced(face: bool) -> Capabilities {
+        let terms = BTreeMap::from([
+            (String::from("TERM"), String::from("xterm-kitty")),
+            (String::from("COLORTERM"), String::from("truecolor")),
+        ]);
+        Capabilities::probed(&terms, &Answers::at(CellSize::NOMINAL).sized(), face).0
     }
 
     fn probed(terms: &[(&str, &str)], answers: Answers) -> Capabilities {

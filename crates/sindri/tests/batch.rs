@@ -1,4 +1,5 @@
 mod ground;
+mod support;
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -11,6 +12,7 @@ use std::time::Duration;
 use sindri_core::bash::BWRAP;
 
 use ground::Ground;
+use support::{said, split, text};
 
 const ANTHROPIC: &str =
     include_str!("../../sindri-core/tests/fixtures/providers/anthropic_stream.sse");
@@ -147,14 +149,6 @@ fn read_request(stream: &mut TcpStream) -> String {
         }
     }
     String::from_utf8_lossy(&request).into_owned()
-}
-
-fn split(request: &[u8]) -> Option<(String, usize)> {
-    let end = request
-        .windows(4)
-        .position(|window| window == b"\r\n\r\n")?;
-    let head = String::from_utf8_lossy(&request[..end]).into_owned();
-    Some((head, request.len() - (end + 4)))
 }
 
 fn write_reply(stream: &mut TcpStream, reply: Reply) -> std::io::Result<()> {
@@ -309,19 +303,6 @@ fn probe() -> Option<String> {
         )),
         Ok(_) => None,
     }
-}
-
-fn said(output: &std::process::Output) -> String {
-    let stderr = text(&output.stderr);
-    let stderr = stderr.trim();
-    match stderr.is_empty() {
-        true => output.status.to_string(),
-        false => stderr.to_owned(),
-    }
-}
-
-fn text(bytes: &[u8]) -> String {
-    String::from_utf8_lossy(bytes).into_owned()
 }
 
 /// The words a script pipes in, to a child that may have refused them already: a closed pipe is

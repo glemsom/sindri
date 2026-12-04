@@ -1,4 +1,5 @@
-use std::io::Write;
+mod support;
+
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -8,6 +9,7 @@ use sindri_core::bash::{self, BashError, Outcome, Persistent, SANDBOX_PATH, TEMP
 use sindri_core::config::Config;
 use sindri_core::policy::{Boundary, Enforcement, SYSTEM_SSH_CONFIG_D, agent_ssh_config};
 use sindri_core::run::Cancel;
+use support::sandbox;
 use tempfile::TempDir;
 
 struct Ground {
@@ -47,43 +49,6 @@ fn boundary(ground: &Ground, enforcement: Enforcement, timeout_seconds: u64) -> 
         ..Config::default()
     };
     Boundary::from_config(&config, &ground.workspace(), enforcement).expect("the boundary holds")
-}
-
-fn said(output: &std::process::Output) -> String {
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let stderr = stderr.trim();
-    match stderr.is_empty() {
-        true => output.status.to_string(),
-        false => stderr.to_owned(),
-    }
-}
-
-fn sandbox() -> Option<()> {
-    let problem = match Command::new(bash::BWRAP).arg("--version").output() {
-        Err(error) => Some(format!("bwrap not on PATH: {error}")),
-        Ok(version) if !version.status.success() => {
-            Some(format!("bwrap --version failed: {}", said(&version)))
-        }
-        Ok(_) => match Command::new(bash::BWRAP)
-            .args(["--unshare-all", "--ro-bind", "/", "/", "--dev", "/dev"])
-            .args(["--proc", "/proc", "--", "true"])
-            .output()
-        {
-            Err(error) => Some(format!("bwrap could not be run: {error}")),
-            Ok(probe) if !probe.status.success() => Some(format!(
-                "bwrap cannot create an unprivileged sandbox: {}",
-                said(&probe)
-            )),
-            Ok(_) => None,
-        },
-    };
-
-    let Some(reason) = problem else {
-        return Some(());
-    };
-    let line = format!("sandbox tier: skipped (bwrap unavailable: {reason})\n");
-    let _ = std::io::stderr().write_all(line.as_bytes());
-    None
 }
 
 fn quoted(path: &Path) -> String {

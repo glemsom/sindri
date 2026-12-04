@@ -1,7 +1,10 @@
+mod support;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use serde_json::{Value, json};
+use support::text;
 use tempfile::TempDir;
 
 struct State {
@@ -81,10 +84,6 @@ impl State {
             .output()
             .expect("the binary runs")
     }
-}
-
-fn text(bytes: &[u8]) -> String {
-    String::from_utf8_lossy(bytes).into_owned()
 }
 
 #[test]

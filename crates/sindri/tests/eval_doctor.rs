@@ -1,6 +1,5 @@
 mod ground;
-
-use std::process::{Command, Output};
+mod support;
 
 use sindri_core::config::Config;
 use sindri_core::policy::{Boundary, Enforcement};
@@ -8,18 +7,11 @@ use sindri_core::skills::Catalog;
 use sindri_core::tools::{BASH, FrontEnd, ToolSet};
 
 use ground::Ground;
+use support::{run, text};
 
 const PROVES: &str = "if [ \"${1:-}\" = --version ]; then\n  \
                       echo 'bubblewrap 0.12.0 (stand-in)'\n  exit 0\nfi\n\
                       exit 0";
-
-fn text(bytes: &[u8]) -> String {
-    String::from_utf8_lossy(bytes).into_owned()
-}
-
-fn run(command: &mut Command) -> Output {
-    command.output().expect("the binary should run")
-}
 
 fn printed_description(stdout: &str) -> &str {
     let heading = format!("the description the model is given for `{BASH}`\n\n");
