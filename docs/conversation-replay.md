@@ -21,7 +21,7 @@ projection of the completion request: canonical assistant content, instructions,
 retained results, plus output and expected-tool-result headroom. Duplicate native items and
 assistant replay metadata are excluded; opaque items and compacted windows omit known reasoning
 ciphertext and signatures. The projection never changes the retained or transmitted replay.
-The same estimate drives admission, compaction and job-result headroom. This is a cross-model
+The same estimate drives admission, compaction and tool-result headroom. This is a cross-model
 proxy, not the provider's exact token count; protocol serialization still adds overhead and
 opaque compacted context cannot be measured exactly. Capacity refusals report estimated context,
 reserved headroom, required tokens and the configured window. Retained material is never silently

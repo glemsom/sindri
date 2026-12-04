@@ -644,7 +644,7 @@ impl<R: Responder, A: Executor> Run<R, A> {
         self.loaded.clear();
     }
 
-    fn reconcile_jobs(&mut self) {
+    fn reconcile_spending(&mut self) {
         let current = self.executor.background_spending();
         self.spent.charge(
             current.clock.saturating_sub(self.background_spent.clock),
@@ -664,7 +664,7 @@ impl<R: Responder, A: Executor> Run<R, A> {
         if !self.state.is_running() {
             return self.state();
         }
-        self.reconcile_jobs();
+        self.reconcile_spending();
         if self.cancel.is_set() {
             self.settle(Stop::Cancelled);
             return self.state();
@@ -730,7 +730,7 @@ impl<R: Responder, A: Executor> Run<R, A> {
         if self.responder.compacted() {
             witness.told(Told::Compacted { turn: self.turns });
         }
-        self.reconcile_jobs();
+        self.reconcile_spending();
         if let Some(budget) = self.exhausted_budget() {
             self.settle(Stop::Budget(budget));
         }
@@ -764,7 +764,7 @@ impl<R: Responder, A: Executor> Run<R, A> {
             if !self.executor.meters_call(call) {
                 self.spent.charge(acted.elapsed, acted.bytes);
             }
-            self.reconcile_jobs();
+            self.reconcile_spending();
             results.push(acted);
             if self.cancel.is_set() {
                 self.settle(Stop::Cancelled);

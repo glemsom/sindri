@@ -447,8 +447,6 @@ pub struct Status {
     message: Redacted,
     turn: u32,
     workspace: String,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub jobs: Vec<JobFact>,
 }
 impl Status {
     pub fn new(told: Told, workspace: &Path) -> Status {
@@ -457,7 +455,6 @@ impl Status {
             message: SecretSet::default().redact(told.line()),
             turn: told.turn(),
             workspace: name_of(workspace),
-            jobs: Vec::new(),
         }
     }
     pub fn json(&self) -> Vec<u8> {
@@ -748,14 +745,4 @@ impl Transcript {
         }
         transcript
     }
-}
-
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
-pub struct JobFact {
-    pub id: String,
-    pub command: String,
-    pub state: String,
-    pub elapsed_ms: u64,
-    pub exit: Option<i32>,
-    pub signal: Option<i32>,
 }

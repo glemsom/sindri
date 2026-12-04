@@ -62,7 +62,6 @@ pub enum Exit {
     Code(i32),
     Signalled,
     TimedOut,
-    Promoted,
     Cancelled,
 }
 
@@ -71,7 +70,6 @@ impl Exit {
         match self {
             Exit::Code(code) => format!("exit {code}"),
             Exit::Signalled => String::from("killed by a signal"),
-            Exit::Promoted => String::from("promoted"),
             Exit::TimedOut => String::from("timed out"),
             Exit::Cancelled => String::from("cancelled"),
         }
