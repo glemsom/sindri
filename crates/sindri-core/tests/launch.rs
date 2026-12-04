@@ -1139,7 +1139,7 @@ fn a_launch_hands_the_front_end_every_turn_it_took() {
 fn two_prompts_replay_every_completed_tool_turn_on_each_wire() {
     use sindri_core::asking::Asking;
     use sindri_core::conversation::Conversation;
-    use sindri_core::provider::transport::{Canned, Replay};
+    use sindri_core::provider::replay::{Canned, Replay};
     use sindri_core::provider::{Client, Route};
 
     #[derive(Default)]
@@ -1411,7 +1411,7 @@ fn two_prompts_replay_every_completed_tool_turn_on_each_wire() {
 #[test]
 fn a_responses_launch_refuses_a_call_whose_original_item_never_completed() {
     use sindri_core::asking::Asking;
-    use sindri_core::provider::transport::{Canned, Replay};
+    use sindri_core::provider::replay::{Canned, Replay};
     use sindri_core::provider::{Client, Route};
 
     let homes = Homes::new();
@@ -1458,7 +1458,7 @@ fn a_responses_launch_refuses_a_call_whose_original_item_never_completed() {
 fn two_prompts_keep_activated_skill_snapshots_on_each_wire() {
     use sindri_core::asking::Asking;
     use sindri_core::conversation::Conversation;
-    use sindri_core::provider::transport::{Canned, Replay};
+    use sindri_core::provider::replay::{Canned, Replay};
     use sindri_core::provider::{Client, Route};
 
     #[derive(Default)]
@@ -1598,7 +1598,7 @@ fn two_prompts_keep_activated_skill_snapshots_on_each_wire() {
 fn human_activation_delivers_and_retains_skill_snapshots_on_each_wire() {
     use sindri_core::asking::Asking;
     use sindri_core::conversation::Conversation;
-    use sindri_core::provider::transport::{Canned, Replay};
+    use sindri_core::provider::replay::{Canned, Replay};
     use sindri_core::provider::{Client, Route};
 
     #[derive(Default)]
@@ -1768,7 +1768,7 @@ fn human_activation_delivers_and_retains_skill_snapshots_on_each_wire() {
 fn interrupted_sequential_work_replays_truthful_outcomes_without_reexecution() {
     use sindri_core::asking::Asking;
     use sindri_core::conversation::Conversation;
-    use sindri_core::provider::transport::{Canned, Replay};
+    use sindri_core::provider::replay::{Canned, Replay};
     use sindri_core::provider::{Client, Route};
 
     #[derive(Default)]
@@ -2036,7 +2036,7 @@ fn interrupted_sequential_work_replays_truthful_outcomes_without_reexecution() {
 fn known_capacity_refuses_large_retained_material_before_the_wire() {
     use sindri_core::asking::Asking;
     use sindri_core::provider::Client;
-    use sindri_core::provider::transport::Replay;
+    use sindri_core::provider::replay::Replay;
 
     let homes = Homes::new();
     let replay = Replay::new([]);
@@ -2078,7 +2078,7 @@ fn known_capacity_refuses_large_retained_material_before_the_wire() {
 fn capacity_admission_preserves_full_replay_and_unknown_rejections() {
     use sindri_core::asking::Asking;
     use sindri_core::provider::Client;
-    use sindri_core::provider::transport::{Canned, Replay};
+    use sindri_core::provider::replay::{Canned, Replay};
 
     for capacity in [None, Some(200_000), Some(1)] {
         let homes = Homes::new();
@@ -2141,7 +2141,7 @@ fn capacity_headroom_settings_reject_zero_negative_and_overflow() {
 #[test]
 fn target_switch_keeps_evidence_without_transferring_opaque_reasoning() {
     use sindri_core::asking::Asking;
-    use sindri_core::provider::transport::{Canned, Replay};
+    use sindri_core::provider::replay::{Canned, Replay};
     use sindri_core::provider::{Client, Route};
     #[derive(Default)]
     struct Retaining(Vec<Turn>, usize);
@@ -2229,7 +2229,7 @@ fn target_switch_keeps_evidence_without_transferring_opaque_reasoning() {
 fn near_capacity_launch_requests_a_model_summary_before_continuing() {
     use sindri_core::asking::Asking;
     use sindri_core::provider::Client;
-    use sindri_core::provider::transport::{Canned, Replay};
+    use sindri_core::provider::replay::{Canned, Replay};
 
     let homes = Homes::new();
     let fixture = include_str!("fixtures/providers/anthropic_stream.sse");
@@ -2258,7 +2258,6 @@ fn near_capacity_launch_requests_a_model_summary_before_continuing() {
         r#"{"command":"printf evidence"}"#,
     ));
     evidence.results.push(sindri_core::turn::Acted {
-        original_text: None,
         text: "EXACT_EVIDENCE_616".into(),
         bytes: 18,
         elapsed: std::time::Duration::ZERO,
@@ -2314,7 +2313,7 @@ fn near_capacity_launch_requests_a_model_summary_before_continuing() {
 fn failed_model_summary_retains_material_and_sends_no_continuation() {
     use sindri_core::asking::Asking;
     use sindri_core::provider::Client;
-    use sindri_core::provider::transport::{Canned, Replay};
+    use sindri_core::provider::replay::{Canned, Replay};
 
     let homes = Homes::new();
     let replay = Replay::new([Canned::reply(
@@ -2345,7 +2344,6 @@ fn failed_model_summary_retains_material_and_sends_no_continuation() {
         r#"{"command":"printf evidence"}"#,
     ));
     evidence.results.push(sindri_core::turn::Acted {
-        original_text: None,
         text: "EXACT_EVIDENCE_616".into(),
         bytes: 18,
         elapsed: std::time::Duration::ZERO,
@@ -2377,7 +2375,7 @@ fn failed_model_summary_retains_material_and_sends_no_continuation() {
 fn real_tool_and_skill_work_is_summarized_without_unbounded_exchange_pinning() {
     use sindri_core::asking::Asking;
     use sindri_core::conversation::Conversation;
-    use sindri_core::provider::transport::{Canned, Replay};
+    use sindri_core::provider::replay::{Canned, Replay};
     use sindri_core::provider::{Client, Route};
 
     #[derive(Default)]
@@ -2546,7 +2544,7 @@ fn real_tool_and_skill_work_is_summarized_without_unbounded_exchange_pinning() {
 fn responses_continuation_sends_only_new_input_and_resupplies_instructions() {
     use sindri_core::asking::Asking;
     use sindri_core::conversation::Conversation;
-    use sindri_core::provider::transport::{Canned, Replay};
+    use sindri_core::provider::replay::{Canned, Replay};
     use sindri_core::provider::{Client, Route};
     #[derive(Default)]
     struct Retaining(Conversation);
@@ -2620,7 +2618,7 @@ fn responses_continuation_sends_only_new_input_and_resupplies_instructions() {
 fn responses_rejected_handle_replays_tool_evidence_once_and_reset_excludes_late_work() {
     use sindri_core::asking::Asking;
     use sindri_core::conversation::Conversation;
-    use sindri_core::provider::transport::{Canned, Replay};
+    use sindri_core::provider::replay::{Canned, Replay};
     use sindri_core::provider::{Client, Route};
     #[derive(Default)]
     struct Retaining(Conversation);
@@ -2738,7 +2736,7 @@ fn responses_rejected_handle_replays_tool_evidence_once_and_reset_excludes_late_
 #[test]
 fn responses_continuation_refuses_unverified_endpoints_and_inherited_storage() {
     use sindri_core::asking::Asking;
-    use sindri_core::provider::transport::{Canned, Replay};
+    use sindri_core::provider::replay::{Canned, Replay};
     use sindri_core::provider::{Client, Route};
     for (wire, route, store, verified) in [
         (Wire::Openai, Route::Responses, Some(true), false),
@@ -2784,7 +2782,7 @@ fn responses_continuation_refuses_unverified_endpoints_and_inherited_storage() {
 #[test]
 fn continuation_target_switch_replays_visible_evidence_without_reusing_handles() {
     use sindri_core::asking::Asking;
-    use sindri_core::provider::transport::{Canned, Replay};
+    use sindri_core::provider::replay::{Canned, Replay};
     use sindri_core::provider::{Client, Route};
     #[derive(Default)]
     struct Retaining(Vec<Turn>, usize);
@@ -2881,7 +2879,7 @@ fn continuation_target_switch_replays_visible_evidence_without_reusing_handles()
 #[test]
 fn native_responses_compaction_replays_the_whole_canonical_window() {
     use sindri_core::asking::Asking;
-    use sindri_core::provider::transport::{Canned, Replay};
+    use sindri_core::provider::replay::{Canned, Replay};
     use sindri_core::provider::{Client, Route};
     let homes = Homes::new();
     let fixture = include_str!("fixtures/providers/openai_responses_stream.sse");
@@ -2990,7 +2988,7 @@ fn native_responses_compaction_replays_the_whole_canonical_window() {
 fn native_anthropic_compaction_replays_complete_blocks() {
     use sindri_core::asking::Asking;
     use sindri_core::provider::Client;
-    use sindri_core::provider::transport::{Canned, Replay};
+    use sindri_core::provider::replay::{Canned, Replay};
     let homes = Homes::new();
     let fixture = include_str!("fixtures/providers/anthropic_stream.sse");
     let blocks = serde_json::json!([
@@ -3096,7 +3094,7 @@ fn native_anthropic_compaction_replays_complete_blocks() {
 #[test]
 fn native_compaction_rejections_keep_original_material_and_refuse_chains() {
     use sindri_core::asking::Asking;
-    use sindri_core::provider::transport::{Canned, Replay};
+    use sindri_core::provider::replay::{Canned, Replay};
     use sindri_core::provider::{Client, Route};
     for (verified, chained, status, body, expected_requests) in [
         (false, false, 200, "{}", 0),
@@ -3167,7 +3165,7 @@ fn native_compaction_rejections_keep_original_material_and_refuse_chains() {
 fn responses_cross_run_handle_forwards_completed_outputs_before_new_prompt() {
     use sindri_core::asking::Asking;
     use sindri_core::conversation::Conversation;
-    use sindri_core::provider::transport::{Canned, Replay};
+    use sindri_core::provider::replay::{Canned, Replay};
     use sindri_core::provider::{Client, Route};
     #[derive(Default)]
     struct Retaining(Conversation);
@@ -3243,7 +3241,7 @@ fn responses_cross_run_handle_forwards_completed_outputs_before_new_prompt() {
 #[test]
 fn native_compaction_admits_prefix_when_protected_suffix_exceeds_window() {
     use sindri_core::asking::Asking;
-    use sindri_core::provider::transport::{Canned, Replay};
+    use sindri_core::provider::replay::{Canned, Replay};
     use sindri_core::provider::{Client, Route};
     let homes = Homes::new();
     let fixture = include_str!("fixtures/providers/openai_responses_stream.sse");
@@ -3322,7 +3320,7 @@ fn native_compaction_admits_prefix_when_protected_suffix_exceeds_window() {
 fn successful_summary_usage_is_reported_when_continuation_fails() {
     use sindri_core::asking::Asking;
     use sindri_core::provider::Client;
-    use sindri_core::provider::transport::{Canned, Replay};
+    use sindri_core::provider::replay::{Canned, Replay};
 
     let homes = Homes::new();
     let fixture = include_str!("fixtures/providers/anthropic_stream.sse");
@@ -3357,7 +3355,6 @@ fn successful_summary_usage_is_reported_when_continuation_fails() {
         r#"{"command":"printf evidence"}"#,
     ));
     evidence.results.push(sindri_core::turn::Acted {
-        original_text: None,
         text: "EXACT_EVIDENCE_616".into(),
         bytes: 18,
         elapsed: std::time::Duration::ZERO,
@@ -3402,7 +3399,7 @@ fn successful_summary_usage_is_reported_when_continuation_fails() {
 fn completed_visible_partial_discovery_is_labelled_and_replayed_after_failure() {
     use sindri_core::asking::Asking;
     use sindri_core::conversation::Conversation;
-    use sindri_core::provider::transport::{Canned, Replay};
+    use sindri_core::provider::replay::{Canned, Replay};
     use sindri_core::provider::{Client, Route};
     #[derive(Default)]
     struct Retaining(Conversation);
@@ -3477,7 +3474,7 @@ fn completed_visible_partial_discovery_is_labelled_and_replayed_after_failure() 
 fn oversized_summary_is_charged_without_replacing_original_material() {
     use sindri_core::asking::Asking;
     use sindri_core::provider::Client;
-    use sindri_core::provider::transport::{Canned, Replay};
+    use sindri_core::provider::replay::{Canned, Replay};
 
     let homes = Homes::new();
     let fixture = include_str!("fixtures/providers/anthropic_stream.sse");
@@ -3507,7 +3504,6 @@ fn oversized_summary_is_charged_without_replacing_original_material() {
         r#"{"command":"printf evidence"}"#,
     ));
     evidence.results.push(sindri_core::turn::Acted {
-        original_text: None,
         text: "EXACT_EVIDENCE_616".into(),
         bytes: 18,
         elapsed: std::time::Duration::ZERO,
@@ -3580,7 +3576,7 @@ fn launches_hand_reports_the_default_or_named_window_without_changing_config() {
 fn the_default_window_refuses_an_oversized_prompt_before_the_wire() {
     use sindri_core::asking::Asking;
     use sindri_core::provider::Client;
-    use sindri_core::provider::transport::Replay;
+    use sindri_core::provider::replay::Replay;
 
     let homes = Homes::new();
     let replay = Replay::new([]);
@@ -3620,7 +3616,7 @@ fn the_default_window_refuses_an_oversized_prompt_before_the_wire() {
 #[test]
 fn length_recovery_sends_a_final_user_message_after_history_including_native_continuation() {
     use sindri_core::asking::Asking;
-    use sindri_core::provider::transport::{Canned, Replay};
+    use sindri_core::provider::replay::{Canned, Replay};
     use sindri_core::provider::{Client, Route};
 
     for native in [false, true] {

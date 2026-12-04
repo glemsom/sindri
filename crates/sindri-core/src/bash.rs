@@ -7,7 +7,7 @@ use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::Duration;
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::policy::{Boundary, BoundaryError, Enforcement, Network, SYSTEM_SSH_CONFIG_D};
 use crate::run::Cancel;
@@ -56,15 +56,6 @@ pub struct Outcome {
     pub cancelled: bool,
     pub stdout: String,
     pub stderr: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Completion {
-    pub id: String,
-    pub path: PathBuf,
-    pub exit: Option<i32>,
-    pub signal: Option<i32>,
-    pub text: String,
 }
 
 #[derive(Debug)]

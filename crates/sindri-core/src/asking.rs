@@ -36,29 +36,11 @@ impl Asking {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    fn redacted_turn(&self, mut turn: crate::turn::Turn) -> crate::turn::Turn {
-        for completion in &mut turn.completions {
-            completion.text = self.client.secrets().redact(&completion.text).to_string();
-        }
-        turn
-    }
-
     fn ask(&self, request: &Request) -> Ask {
         self.ask
             .clone()
-            .earlier(
-                request
-                    .earlier()
-                    .iter()
-                    .map(|turn| self.redacted_turn(replay(turn))),
-            )
-            .turns(request.history().iter().enumerate().map(|(index, turn)| {
-                self.redacted_turn(if index + 1 == request.history().len() {
-                    turn.clone()
-                } else {
-                    replay(turn)
-                })
-            }))
+            .earlier(request.earlier().to_vec())
+            .turns(request.history().to_vec())
             .tools(self.tools.tools())
             .prompt(request.prompt())
             .recovery(request.continuation())
@@ -81,11 +63,7 @@ impl Responder for Asking {
         self.ask.transition(earlier).1
     }
     fn respond(&self, request: &Request, deltas: &mut dyn Deltas) -> Result<Reply, Failure> {
-        let mut earlier: Vec<_> = request
-            .earlier()
-            .iter()
-            .map(|turn| self.redacted_turn(replay(turn)))
-            .collect();
+        let mut earlier = request.earlier().to_vec();
         let mut cache = self
             .compacted
             .lock()
@@ -140,14 +118,4 @@ impl From<Answer> for Reply {
             usage: answer.usage,
         }
     }
-}
-
-pub(crate) fn replay(turn: &crate::turn::Turn) -> crate::turn::Turn {
-    let mut turn = turn.clone();
-    for result in &mut turn.results {
-        if let Some(original) = result.original_text.take() {
-            result.text = original;
-        }
-    }
-    turn
 }

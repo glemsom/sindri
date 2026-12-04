@@ -2,7 +2,7 @@ use serde_json::{Value, json};
 use sindri_core::asking::Asking;
 use sindri_core::config::Config;
 use sindri_core::policy::{Boundary, Enforcement};
-use sindri_core::provider::transport::{Canned, Replay};
+use sindri_core::provider::replay::{Canned, Replay};
 use sindri_core::provider::{Ask, Client, Deltas};
 use sindri_core::redact::{Redacted, SecretSet};
 use sindri_core::run::{Acted, Call, Executor, Loaded, Run, State, Stop, Turn};
@@ -330,7 +330,6 @@ fn replay_preserves_ordinary_output_that_looks_like_a_jobs_header() {
         .push(Call::new("ordinary", "bash", r#"{"command":"printf"}"#));
     let output = "ordinary\n\njobs:\nlegitimate output\noutput preview:\nalso legitimate";
     earlier.results.push(Acted {
-        original_text: None,
         text: output.into(),
         bytes: output.len() as u64,
         elapsed: std::time::Duration::ZERO,

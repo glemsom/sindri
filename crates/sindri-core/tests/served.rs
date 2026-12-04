@@ -7,8 +7,8 @@ use rig_core::http_client::{
 use sindri_core::config::Config;
 use sindri_core::provider::copilot::{self, Signing};
 use sindri_core::provider::endpoint::Endpoint;
+use sindri_core::provider::replay::{Canned, Replay};
 use sindri_core::provider::served::{Listing, Served};
-use sindri_core::provider::transport::{Canned, Replay};
 use sindri_core::provider::{Ask, Client, Credential, Route};
 use sindri_core::redact::SecretSet;
 use sindri_core::wire::Wire;

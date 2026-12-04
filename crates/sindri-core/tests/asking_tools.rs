@@ -5,7 +5,7 @@ use serde_json::Value;
 use sindri_core::asking::Asking;
 use sindri_core::config::Config;
 use sindri_core::policy::{Boundary, Enforcement};
-use sindri_core::provider::transport::{Canned, Replay};
+use sindri_core::provider::replay::{Canned, Replay};
 use sindri_core::provider::{Ask, Client, Route};
 use sindri_core::redact::{Redacted, SecretSet};
 use sindri_core::run::{Acted, Call, Executor, Exit, Loaded, Run, State, Stop, Turn};
@@ -60,7 +60,6 @@ impl Executor for Ran {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .push(call.clone());
         Ok(Acted {
-            original_text: None,
             text: String::from("Cargo.toml\nGLOSSARY.md\n"),
             bytes: 26,
             elapsed: Duration::ZERO,
@@ -328,7 +327,6 @@ fn read(which: char, command: &str, answered: &str) -> (Call, Acted) {
             format!(r#"{{"command":"{command}"}}"#),
         ),
         Acted {
-            original_text: None,
             text: String::from(answered),
             bytes: u64::try_from(answered.len()).expect("a short result"),
             elapsed: Duration::from_millis(20),
@@ -344,7 +342,6 @@ fn a_turn_is_replayed_with_each_call_beside_the_text_that_call_answered() {
     let (listing, listed) = read('a', "ls", "Cargo.toml");
     let (counting, counted) = read('b', "wc -l", "12 Cargo.toml");
     let ended = Turn {
-        completions: Vec::new(),
         assistant: Default::default(),
         turn: 1,
         prompt: String::from("read the crate"),

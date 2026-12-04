@@ -12,8 +12,8 @@ use sindri::pointer::Pointer;
 use sindri::view::{Transcript, View};
 
 use sindri_core::provider::endpoint::Endpoint;
+use sindri_core::provider::replay::{Canned, Replay};
 use sindri_core::provider::served::Listing;
-use sindri_core::provider::transport::{Canned, Replay};
 use sindri_core::provider::{Client, Credential};
 use sindri_core::redact::SecretSet;
 

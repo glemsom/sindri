@@ -1,5 +1,5 @@
 use serde_json::Value;
-use sindri_core::provider::transport::{Canned, Replay};
+use sindri_core::provider::replay::{Canned, Replay};
 use sindri_core::provider::{Ask, Client, Route};
 use sindri_core::redact::SecretSet;
 use sindri_core::wire::Wire;

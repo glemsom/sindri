@@ -721,7 +721,6 @@ impl<R: Responder, A: Executor> Run<R, A> {
                 Ok(acted) => acted,
                 Err(message) => {
                     results.push(Acted {
-                        original_text: None,
                         text: format!("tool execution failed: {message}"),
                         bytes: 0,
                         elapsed: Duration::ZERO,
@@ -748,7 +747,6 @@ impl<R: Responder, A: Executor> Run<R, A> {
 
         while results.len() < reply.calls.len() {
             results.push(Acted {
-                original_text: None,
                 text: if reply.length_limited {
                     "tool not executed: response reached its output limit; resend complete arguments in smaller calls. Prior completed actions remain in effect; do not repeat them.".into()
                 } else {
@@ -760,7 +758,6 @@ impl<R: Responder, A: Executor> Run<R, A> {
             });
         }
         self.history.push(Turn {
-            completions: Vec::new(),
             assistant: reply.assistant.clone(),
             turn: self.turns,
             prompt: self.prompt.clone(),
@@ -950,7 +947,6 @@ impl Shell {
             )
             .map_err(|error| SecretSet::default().redact(error.to_string()))?;
         Ok(Acted {
-            original_text: None,
             text: rendered(&outcome),
             bytes: (outcome.stdout.len() + outcome.stderr.len()) as u64,
             elapsed: started.elapsed(),
@@ -961,7 +957,6 @@ impl Shell {
     fn open(&self, arguments: &str) -> Result<Acted, Redacted> {
         let started = Instant::now();
         let settled = |words: String, exit: Exit| Acted {
-            original_text: None,
             text: SecretSet::default().redact(words).to_string(),
             bytes: 0,
             elapsed: started.elapsed(),
@@ -1014,7 +1009,6 @@ impl Shell {
 
         let (_, text) = loaded.activate(skill);
         Ok(Acted {
-            original_text: None,
             text,
             bytes: 0,
             elapsed: Duration::ZERO,
@@ -1108,7 +1102,6 @@ impl Executor for Shell {
             };
             if let Some(message) = invalid {
                 return Ok(Acted {
-                    original_text: None,
                     text: format!(
                         "invalid tool arguments: {message}; resend complete, valid arguments"
                     ),
@@ -1134,9 +1127,6 @@ impl Executor for Shell {
                 )))
             }
         }?;
-        acted.original_text = acted
-            .original_text
-            .map(|text| self.secrets.redact(text).to_string());
         acted.text = self.secrets.redact(acted.text).to_string();
         Ok(acted)
     }

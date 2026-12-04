@@ -143,7 +143,6 @@ impl Executor for Tools {
             return Err(SecretSet::default().redact("the command could not be run"));
         }
         Ok(Acted {
-            original_text: None,
             text: String::from("exit 0\n"),
             bytes: self.bytes,
             elapsed: self.elapsed,
@@ -532,14 +531,12 @@ fn a_responder_is_handed_the_very_turn_the_run_keeps() {
     run.drive(&mut Transcript::default(), &mut ());
 
     let asked = Turn {
-        completions: Vec::new(),
         assistant: Default::default(),
         turn: 1,
         prompt: String::from("why does the retry test fail?"),
         text: String::from("running it"),
         calls: vec![Call::new("toolu_1", "bash", r#"{"command":"true"}"#)],
         results: vec![Acted {
-            original_text: None,
             text: String::from("exit 0\n"),
             bytes: 0,
             elapsed: Duration::ZERO,
@@ -604,14 +601,12 @@ fn a_run_keeps_the_very_turn_it_took() {
     run.turn(&mut Transcript::default(), &mut ());
 
     let took = Turn {
-        completions: Vec::new(),
         assistant: Default::default(),
         turn: 1,
         prompt: String::from("count the files"),
         text: String::from("let me list them"),
         calls: vec![Call::new("toolu_1", "bash", r#"{"command":"true"}"#)],
         results: vec![Acted {
-            original_text: None,
             text: String::from("exit 0\n"),
             bytes: 0,
             elapsed: Duration::ZERO,

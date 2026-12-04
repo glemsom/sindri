@@ -6,7 +6,6 @@ use crate::provider::{Assistant, Responses};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Turn {
-    pub completions: Vec<crate::bash::Completion>,
     pub assistant: Assistant,
     pub turn: u32,
     pub prompt: String,
@@ -21,7 +20,6 @@ pub struct Turn {
 impl Turn {
     pub fn answered(turn: u32, prompt: impl Into<String>, text: impl Into<String>) -> Turn {
         Turn {
-            completions: Vec::new(),
             assistant: Assistant::default(),
             turn,
             prompt: prompt.into(),
@@ -82,7 +80,6 @@ impl Exit {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Acted {
-    pub original_text: Option<String>,
     pub text: String,
     pub bytes: u64,
     pub elapsed: Duration,

@@ -1,4 +1,4 @@
-use sindri_core::provider::transport::{Canned, Replay};
+use sindri_core::provider::replay::{Canned, Replay};
 use sindri_core::provider::{Ask, Client, Deltas, Route};
 use sindri_core::redact::SecretSet;
 use sindri_core::wire::Wire;

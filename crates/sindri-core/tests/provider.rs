@@ -1,5 +1,6 @@
 use serde_json::{Value, json};
-use sindri_core::provider::transport::{Canned, Http, Replay};
+use sindri_core::provider::replay::{Canned, Replay};
+use sindri_core::provider::transport::Http;
 use sindri_core::provider::{Ask, Client, Credential, Deltas, Route, Turn, Verdict};
 use sindri_core::redact::SecretSet;
 use sindri_core::wire::Wire;
@@ -416,7 +417,6 @@ fn failed_tool_outcomes_are_explicit_on_chat_and_responses() {
             arguments: r#"{"command":"exit 1"}"#.into(),
         });
         turn.results.push(Acted {
-            original_text: None,
             text: "plausible success prefix".into(),
             bytes: 0,
             elapsed: std::time::Duration::ZERO,

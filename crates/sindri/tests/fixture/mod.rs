@@ -20,7 +20,7 @@ use sindri_core::policy::{
 };
 use sindri_core::provider::Route;
 use sindri_core::provider::endpoint::Endpoint;
-use sindri_core::provider::transport::{Canned, Replay};
+use sindri_core::provider::replay::{Canned, Replay};
 use sindri_core::provider::{Client, Credential, Deltas};
 use sindri_core::records::{Dials, Entry, SessionDocument, Usage};
 use sindri_core::redact::SecretSet;

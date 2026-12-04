@@ -1,8 +1,9 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use sindri_core::provider::replay::{Canned, Replay};
 use sindri_core::provider::retry::{BACKOFF, Backoff, until_final};
-use sindri_core::provider::transport::{Canned, Http, Replay};
+use sindri_core::provider::transport::Http;
 use sindri_core::provider::{Ask, Client, Deltas, Failure, Verdict};
 use sindri_core::redact::SecretSet;
 use sindri_core::wire::Wire;

@@ -1,6 +1,6 @@
 use serde::Serialize;
 use sindri_core::config::Config;
-use sindri_core::provider::transport::{Canned, Replay};
+use sindri_core::provider::replay::{Canned, Replay};
 use sindri_core::provider::{Ask, Client, Verdict};
 use sindri_core::redact::{Redacted, SecretSet};
 use sindri_core::wire::Wire;

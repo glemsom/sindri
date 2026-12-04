@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use sindri_core::config::config_path;
 use sindri_core::provider::copilot::{self, DeviceCode, SignIn, Signing, Store, store_dir};
 use sindri_core::provider::endpoint::Endpoint;
-use sindri_core::provider::transport::{Canned, Replay};
+use sindri_core::provider::replay::{Canned, Replay};
 use sindri_core::provider::{Ask, Client, Credential, Verdict};
 use sindri_core::redact::{MASK, SecretSet};
 use sindri_core::wire::Wire;
