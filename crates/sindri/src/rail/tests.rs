@@ -1,6 +1,7 @@
 use ratatui::style::Color;
 
 use sindri_core::policy::Enforcement;
+use sindri_core::provider::summarization_threshold;
 use sindri_core::records::Usage;
 
 use super::*;
@@ -557,7 +558,7 @@ fn a_rail_drawn_in_no_colour_draws_no_edge() {
 }
 
 #[test]
-fn a_gauge_stands_on_the_row_the_window_is_stated_on() {
+fn the_ctx_row_keeps_the_meter_and_is_handed_no_instrument() {
     let facts = windowed();
     let rail = Rect {
         x: LEFT,
@@ -580,22 +581,16 @@ fn a_gauge_stands_on_the_row_the_window_is_stated_on() {
         .find(|row| row.kind() == Some(Kind::Ctx))
         .expect("the row the ctx fact is stated on");
 
-    assert_eq!(
-        ids(&placements)[1],
-        PlaneId::Gauge,
-        "a rail whose terminal places pictures is handed its band's shade and then the gauge the \
-         window's own fill draws"
+    assert!(
+        placements[1..]
+            .iter()
+            .all(|placement| placement.cells().y != rail.y + ctx.y()),
+        "the ctx row is drawn as a meter and a pair of figures like every other fact the rail \
+         states, and no instrument stands on it"
     );
-    assert_eq!(
-        placements[1].cells(),
-        Rect {
-            x: rail.x + MARGIN,
-            y: rail.y + ctx.y(),
-            width: rail.width - margins(),
-            height: 1,
-        },
-        "the gauge stands on the row the ctx fact is stated on, in the rail's columns inside the \
-         Margin on both edges"
+    assert!(
+        glyphs(&buffer, ctx.y()).contains("48.2k / 200k"),
+        "the row the ctx fact is stated on keeps the glyph meter and the window it fills"
     );
 }
 
@@ -646,7 +641,7 @@ fn each_bar_stands_on_the_row_its_figure_is_stated_on() {
 }
 
 #[test]
-fn a_rail_that_states_no_spend_is_handed_its_gauge_and_no_bezel() {
+fn a_rail_that_states_no_spend_is_handed_no_instrument_and_no_bezel() {
     let facts = unspent();
     let rail = Rect {
         x: LEFT,
@@ -666,9 +661,9 @@ fn a_rail_that_states_no_spend_is_handed_its_gauge_and_no_bezel() {
 
     assert_eq!(
         ids(&placements),
-        vec![PlaneId::Rail, PlaneId::Gauge],
-        "a rail whose foot states no figure is handed its band's shade and the gauge and no \
-         bezel at all, the room under its last fact being plain air"
+        vec![PlaneId::Rail],
+        "a rail whose foot states no figure is handed its band's shade and no instrument at all, \
+         the room under its last fact being plain air"
     );
 }
 
@@ -724,7 +719,7 @@ fn installed() -> (Facts, RailBand) {
 }
 
 #[test]
-fn the_rails_instruments_are_the_gauge_the_two_bars_and_the_bezel() {
+fn the_rails_instruments_are_the_two_bars_and_the_bezel() {
     let (facts, band) = installed();
     let mut buffer = Buffer::empty(framed(band.area));
 
@@ -742,13 +737,12 @@ fn the_rails_instruments_are_the_gauge_the_two_bars_and_the_bezel() {
         ids(&placements),
         vec![
             PlaneId::Rail,
-            PlaneId::Gauge,
             PlaneId::Bar(Bar::Input),
             PlaneId::Bar(Bar::Output),
             PlaneId::Bezel,
         ],
-        "the band's shade is handed first and then its instruments, the gauge before the two \
-         bars and the bars before the bezel, each under an identity of its own"
+        "the band's shade is handed first and then its instruments, the two bars before the \
+         bezel, each under an identity of its own"
     );
 }
 
@@ -777,7 +771,7 @@ fn an_instrument_moves_no_word_of_the_row_it_stands_on() {
         &PALETTE,
     );
 
-    assert_eq!(ids(&placements).len(), 5, "a rail of four instruments");
+    assert_eq!(ids(&placements).len(), 4, "a rail of three instruments");
     for placement in &placements[1..] {
         let area = placement.cells();
         for y in area.y..area.bottom() {
@@ -807,7 +801,7 @@ fn every_instrument_keeps_the_rails_margin_and_stands_inside_the_block_it_is_dra
         &PALETTE,
     );
 
-    assert_eq!(ids(&placements).len(), 5, "a rail of four instruments");
+    assert_eq!(ids(&placements).len(), 4, "a rail of three instruments");
     for placement in &placements[1..] {
         let area = placement.cells();
         assert_eq!(
@@ -997,17 +991,20 @@ fn a_run_with_a_window_draws_the_window_and_the_meter_of_the_share_it_fills() {
 }
 
 #[test]
-fn a_nearly_full_window_is_the_one_share_the_rail_raises_its_voice_about() {
+fn the_meter_wears_the_accent_from_the_compaction_point_on() {
+    let window = 200_000;
+    let due = summarization_threshold(window);
     for (size, meter, ink) in [
-        (178_000, "█████░", Ink::Plain),
-        (180_000, "█████░", Ink::Accent),
+        (145_000, "████░░", Ink::Plain),
+        (149_000, "█████░", Ink::Plain),
+        (due, "█████░", Ink::Accent),
         (200_000, "██████", Ink::Accent),
         (240_000, "██████", Ink::Accent),
     ] {
         let facts = Facts {
             ctx: Some(Ctx {
                 size,
-                window: Some(200_000),
+                window: Some(window),
             }),
             ..Facts::default()
         };
@@ -1023,16 +1020,17 @@ fn a_nearly_full_window_is_the_one_share_the_rail_raises_its_voice_about() {
         );
 
         let filled = meter.chars().filter(|cell| *cell == FULL_CELL).count();
+        let figures = format!("{} / 200k", tokens(size));
         assert_eq!(
             glyphs(&ledger, 0),
-            ctx_line(COLUMNS, &format!("{meter} {} / 200k", tokens(size))),
+            ctx_line(COLUMNS, &format!("{meter} {figures}")),
             "{size} tokens of two hundred thousand fills {filled} of the meter's six cells"
         );
         let at = usize::from(COLUMNS)
             - usize::from(MARGIN)
             - METER
             - 1
-            - usize::from(pen::cells("178k / 200k"));
+            - usize::from(pen::cells(&figures));
         for cell in 0..METER {
             let column = u16::try_from(at + cell).unwrap_or(u16::MAX);
             let drawn = Ink::of(
@@ -1046,8 +1044,8 @@ fn a_nearly_full_window_is_the_one_share_the_rail_raises_its_voice_about() {
                     false => Ink::Dim,
                 }),
                 "cell {cell} of the meter {size} tokens fills is drawn in {drawn:?}: a share \
-                     under ninety percent is read in `{}` and one at it in the accent, so a run \
-                     one turn from a full window is the one the eye lands on",
+                     under the {due} tokens a run compacts at is read in `{}` and one at it in the \
+                     accent, so the meter raises its voice as the run is due to compact",
                 ink.name()
             );
         }

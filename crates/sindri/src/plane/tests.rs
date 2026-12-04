@@ -259,22 +259,9 @@ fn lit_bands(palette: &Palette) -> Vec<(&'static str, Band, Placement)> {
 fn band_of(placement: &Placement) -> Band {
     match placement.shade().id() {
         PlaneId::Transcript => Band::Well,
-        PlaneId::Rail | PlaneId::Gauge | PlaneId::Bar(_) | PlaneId::Bezel => Band::Rail,
+        PlaneId::Rail | PlaneId::Bar(_) | PlaneId::Bezel => Band::Rail,
         PlaneId::Prompt(_) | PlaneId::Composer | PlaneId::Caret => Band::Prompt,
     }
-}
-
-fn gauge_ink(area: Rect, share: u8, turned: bool, palette: &Palette) -> Placement {
-    Placement::gauge(
-        area,
-        Some(CELL),
-        instrument::Gauge {
-            share: instrument::Share::of(share),
-            turned,
-        },
-        palette,
-    )
-    .expect("an instrument to shade")
 }
 
 fn bar_ink(area: Rect, bar: Bar, share: u8, palette: &Palette) -> Placement {
@@ -289,18 +276,6 @@ fn instruments(
 ) -> Vec<(&'static str, Option<Placement>)> {
     let share = instrument::Share::of(50);
     vec![
-        (
-            "a gauge",
-            Placement::gauge(
-                area,
-                cell,
-                instrument::Gauge {
-                    share,
-                    turned: false,
-                },
-                palette,
-            ),
-        ),
         (
             "a bar",
             Placement::bar(area, cell, Bar::Input, share, palette),
@@ -1819,180 +1794,6 @@ fn over(placement: &Placement, pixel: [u8; 4]) -> [i32; 3] {
 }
 
 #[test]
-fn a_gauges_fill_is_the_pixels_of_the_share_it_is_drawn_at_and_its_trace_the_pixel_that_ends_it() {
-    let area = Rect::new(4, 7, 8, 1);
-    let width = u32::from(area.width) * CELL.width();
-    for (spelling, palette) in SPELLED {
-        let proved = proved(&palette);
-        for percent in [0, 13, 50, 87, 100] {
-            let placement = gauge_ink(area, percent, false, &palette);
-            let plane = drawn(placement);
-            let at = placement.shows().expect("the gauge's ladder to be placed");
-            let fill = instrument::Share::of(percent).pixels(width);
-            assert_eq!(
-                (at.x, at.width),
-                (0, width),
-                "{spelling} crops a gauge at {percent}% from anywhere but the first band of the \
-                 {width} pixels it is drawn over"
-            );
-            let fill_light = palette.peak(Band::Rail) / 4 * 3;
-            let mut traced = None;
-            for x in 0..width {
-                let pixel = plane.get_pixel(at.x + x, at.y).0;
-                if pixel[3] == 0 {
-                    assert!(
-                        x >= fill,
-                        "{spelling} leaves column {x} of a gauge at {percent}% to the band it \
-                         stands on, and no pixel of its {fill} of fill is drawn"
-                    );
-                    continue;
-                }
-                let light = over(&placement, pixel);
-                if light.iter().any(|channel| *channel < 0) {
-                    panic!(
-                        "{spelling} draws column {x} of a gauge at {percent}% darker than the rung \
-                         it stands on: {:?}",
-                        &pixel[..3]
-                    );
-                }
-                if light.iter().any(|channel| *channel > i32::from(proved)) {
-                    panic!(
-                        "{spelling} draws column {x} of a gauge at {percent}% at {light:?} \
-                         channels over its rung, and the most the palette proves the rung can \
-                         take is {proved}"
-                    );
-                }
-                if x + 1 == fill {
-                    traced = Some(light);
-                } else if x < fill {
-                    assert!(
-                        light
-                            .iter()
-                            .all(|channel| channel.abs_diff(i32::from(fill_light)) <= 1),
-                        "{spelling} draws column {x} of a gauge at {percent}% in {light:?} \
-                         channels of light, where every pixel of its fill spends the one \
-                         {fill_light} of the {proved} the rail proves, in the hue of the ink the \
-                         fact is stated in"
-                    );
-                }
-            }
-            match traced {
-                None => assert_eq!(fill, 0, "a gauge of no pixels is one no fill"),
-                Some(light) => {
-                    let peak = palette.peak(Band::Rail);
-                    let spent = light.iter().copied().max().expect("three channels");
-                    assert_eq!(
-                        spent,
-                        i32::from(peak),
-                        "{spelling} ends a gauge at {percent}% on a trace of {light:?} channels, \
-                         where the pixel that ends the fill spends all of the {peak} the rail's \
-                         light is proved at of the {proved} the palette proves"
-                    );
-                    assert!(
-                        peak <= proved,
-                        "{spelling} spends {peak} channels of light where the most the palette \
-                         proves the rail's rung can take is {proved}"
-                    );
-                }
-            }
-        }
-    }
-}
-
-#[test]
-fn a_gauges_track_is_ticked_on_the_quarters_its_fill_has_not_reached() {
-    let area = Rect::new(0, 0, 8, 1);
-    let palette = Palette::TRUECOLOR;
-    let width = u32::from(area.width) * CELL.width();
-    let placement = gauge_ink(area, 50, false, &palette);
-    let plane = drawn(placement);
-    let fill = instrument::Share::of(50).pixels(width);
-    let quarters: Vec<u32> = (1..4)
-        .map(|quarter| quarter * (width / 4))
-        .filter(|quarter| *quarter >= fill)
-        .collect();
-    let ticks: Vec<u32> = (fill..width)
-        .filter(|x| plane.get_pixel(*x, 0).0[3] == 255)
-        .collect();
-    assert_eq!(
-        ticks, quarters,
-        "a gauge is ticked on every quarter of the {width}-pixel track its {fill} pixels of fill \
-         have not reached, and never through the fill"
-    );
-    let at = placement.shows().expect("the gauge's ladder to be placed");
-    let fill_light = over(&placement, plane.get_pixel(0, at.y).0);
-    for x in quarters {
-        let tick = over(&placement, plane.get_pixel(x, 0).0);
-        assert!(
-            tick.iter().zip(fill_light).all(|(tick, fill)| tick < &fill),
-            "column {x} of the track is drawn at {tick:?} channels of light, and a tick is \
-             quieter than the {fill_light:?} of the fill it stands beside"
-        );
-    }
-}
-
-#[test]
-fn a_gauges_ladder_holds_every_hundredth_of_the_block_and_its_hundredth_rung_the_whole_width() {
-    let area = Rect::new(0, 0, 8, 1);
-    let palette = Palette::TRUECOLOR;
-    let width = u32::from(area.width) * CELL.width();
-    let placement = gauge_ink(area, 50, false, &palette);
-    let plane = drawn(placement);
-    assert_eq!(
-        plane.dimensions(),
-        (width * 2, 101),
-        "a gauge's ladder is two bands of the {width} pixels it is drawn over, and one rung per \
-         hundredth of the block"
-    );
-    for rung in 0..101u32 {
-        let fill = instrument::Share::of(u8::try_from(rung).expect("a rung")).pixels(width);
-        for x in 0..fill {
-            assert!(
-                plane.get_pixel(x, rung).0[3] == 255,
-                "rung {rung} of the ladder leaves column {x} of its {fill} pixels of fill to the \
-                 band, where its hundredth of the block is {fill}"
-            );
-        }
-    }
-}
-
-#[test]
-fn a_gauges_second_band_is_the_ink_the_frames_own_meter_turns_to() {
-    let area = Rect::new(2, 5, 8, 1);
-    let palette = Palette::TRUECOLOR;
-    let width = u32::from(area.width) * CELL.width();
-    let calm = gauge_ink(area, 60, false, &palette);
-    let turned = gauge_ink(area, 60, true, &palette);
-    let at = turned.shows().expect("the gauge's ladder to be placed");
-    assert_eq!(
-        (calm.shows().expect("a placement").x, at.x),
-        (0, width),
-        "a gauge whose run is near its ceiling is placed on the second band of its ladder, where \
-         one that is not is placed on the first"
-    );
-    assert_eq!(
-        at.y,
-        calm.shows().expect("a placement").y,
-        "and the band it turns to is no rung of its own"
-    );
-    let calm_light = over(&calm, drawn(calm).get_pixel(20, at.y).0);
-    let turned_light = over(&turned, drawn(turned).get_pixel(at.x + 20, at.y).0);
-    let (low, high) = (
-        *calm_light.iter().min().expect("three channels"),
-        *calm_light.iter().max().expect("three channels"),
-    );
-    assert!(
-        high - low <= 1,
-        "the light a calm run's fill spends is the plain ink's own, which is grey: {calm_light:?}"
-    );
-    assert!(
-        turned_light[2] > turned_light[1] && turned_light[1] > turned_light[0],
-        "a run near its ceiling spends the accent's hue, which is blue before it is green and \
-         green before it is red, and this fill is {turned_light:?}"
-    );
-}
-
-#[test]
 fn a_bar_is_the_pixels_its_figure_takes_and_no_pixel_beside_them() {
     let area = Rect::new(12, 30, 6, 1);
     let width = u32::from(area.width) * CELL.width();
@@ -2139,7 +1940,6 @@ fn an_instrument_claims_no_cell_of_the_band_it_is_drawn_under() {
     pen::claim(&mut buffer, Rect::new(20, 4, 24, 6), palette.over(ground));
     let claimed = buffer.clone();
     let instruments = [
-        ("a gauge", gauge_ink(area, 40, false, &palette)),
         ("a bar", bar_ink(area, Bar::Input, 40, &palette)),
         ("a bezel", bezelled(Rect::new(20, 6, 24, 3), &palette)),
     ];
@@ -2183,43 +1983,6 @@ fn an_instrument_in_a_palette_that_spells_no_colour_is_no_shade_at_all() {
             "{what} over no cell of the frame is no shade at all"
         );
     }
-}
-
-#[test]
-fn a_gauge_that_moved_one_hundredth_carries_the_same_image_and_a_placement_on_its_rung() {
-    let area = Rect::new(0, 0, 8, 1);
-    let palette = Palette::TRUECOLOR;
-    let first = gauge_ink(area, 40, false, &palette);
-    let moved = gauge_ink(area, 41, false, &palette);
-    assert_eq!(
-        first.shade(),
-        moved.shade(),
-        "a gauge that moved a hundredth carries the image the terminal already holds, so no \
-         pixel of it travels"
-    );
-    assert_eq!(
-        moved.shows().expect("a placement").y,
-        41,
-        "and the placement it is put under picks the rung it moved to"
-    );
-    let mut held = Held::default();
-    let wire = written(&pass(&mut held, &[first, moved]));
-
-    assert_eq!(
-        held.rastered(),
-        1,
-        "a gauge that moved a hundredth makes no image, and the terminal holds the one already \
-         made"
-    );
-    assert_eq!(
-        wire.matches("a=T").count(),
-        1,
-        "and the pass sends the one image the two placements share: {wire:?}"
-    );
-    assert!(
-        wire.contains("y=41,w=80,h=1"),
-        "and it is put on the rung the gauge moved to: {wire:?}"
-    );
 }
 
 /// The bytes as the sequence a terminal reads them as: every byte of the format is ASCII.
@@ -2295,11 +2058,11 @@ fn a_pass_that_added_moved_and_removed_a_picture_answers_the_delete_first_then_t
     let band = Rect::new(2, 3, 40, 4);
     let palette = Palette::TRUECOLOR;
     let composer = Placement::composer(band, Some(CELL), &palette).expect("a band to shade");
-    let gauge = gauge_ink(Rect::new(0, 20, 8, 1), 40, false, &palette);
+    let bar = bar_ink(Rect::new(0, 20, 8, 1), Bar::Input, 40, &palette);
     let mut held = Held::default();
     pass(&mut held, &[composer, caret_light(band, 6, &palette)]);
 
-    let after = [caret_light(band, 7, &palette), gauge];
+    let after = [caret_light(band, 7, &palette), bar];
     let wire = written(&pass(&mut held, &after));
 
     let given = wire
@@ -2308,7 +2071,7 @@ fn a_pass_that_added_moved_and_removed_a_picture_answers_the_delete_first_then_t
     let placed = wire
         .find("a=p")
         .expect("the light is put on the cells it moved to");
-    let sent = wire.find("a=T").expect("the gauge is sent");
+    let sent = wire.find("a=T").expect("the bar is sent");
     assert!(
         given < placed && placed < sent,
         "the band the frame left is given back before anything is put on the screen, and the \
@@ -2420,14 +2183,14 @@ fn a_rail_whose_face_moved_keeps_the_image_it_stood_on() {
 }
 
 #[test]
-fn a_percentage_that_moved_places_the_gauge_again_and_sends_no_pixel_of_it() {
+fn a_percentage_that_moved_places_the_bar_again_and_sends_no_pixel_of_it() {
     let mut held = Held::default();
     let mut wire = Vec::new();
     for share in [40, 41, 42] {
-        let placements = [gauge_ink(
+        let placements = [bar_ink(
             Rect::new(40, 12, 8, 1),
+            Bar::Input,
             share,
-            false,
             &Palette::TRUECOLOR,
         )];
         wire.extend(pass(&mut held, &placements));
@@ -2437,7 +2200,7 @@ fn a_percentage_that_moved_places_the_gauge_again_and_sends_no_pixel_of_it() {
     assert_eq!(
         wire.matches("a=T").count(),
         1,
-        "a gauge is sent once, and a share that moved a hundredth sends no pixel of it: {wire:?}"
+        "a bar is sent once, and a share that moved a hundredth sends no pixel of it: {wire:?}"
     );
     assert_eq!(
         wire.matches("a=p").count(),
@@ -2452,17 +2215,17 @@ fn a_percentage_that_moved_places_the_gauge_again_and_sends_no_pixel_of_it() {
     );
     assert!(
         wire.contains("C=1,c=8,r=1,x=0,y=41,w=80,h=1"),
-        "the gauge is put on the rung it moved to, one pixel of the ladder deep: {wire:?}"
+        "the bar is put on the rung it moved to, one pixel of the ladder deep: {wire:?}"
     );
 }
 
 #[test]
-fn a_gauge_the_rail_no_longer_states_is_given_back() {
+fn a_bar_the_rail_no_longer_states_is_given_back() {
     let mut held = Held::default();
-    let stated = [gauge_ink(
+    let stated = [bar_ink(
         Rect::new(40, 12, 8, 1),
+        Bar::Input,
         40,
-        false,
         &Palette::TRUECOLOR,
     )];
     let mut wire = pass(&mut held, &stated);
@@ -2472,13 +2235,13 @@ fn a_gauge_the_rail_no_longer_states_is_given_back() {
     assert_eq!(
         wire.matches("a=d").count(),
         1,
-        "a gauge the rail no longer states is given back, or the terminal is left holding an \
+        "a bar the rail no longer states is given back, or the terminal is left holding an \
          instrument that stands nowhere: {wire:?}"
     );
     assert_eq!(
         wire.matches("a=T").count(),
         1,
-        "and the gauge is made once and no image of another is made for it: {wire:?}"
+        "and the bar is made once and no image of another is made for it: {wire:?}"
     );
 }
 

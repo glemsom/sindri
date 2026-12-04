@@ -72,9 +72,6 @@ fn instruments(
             .map(|row| cells(row.y()..row.y().saturating_add(1)))
     };
     let mut placements = Vec::new();
-    if let (Some(area), Some(gauge)) = (stated(Kind::Ctx), instrument::Gauge::of(facts)) {
-        placements.extend(Placement::gauge(area, Some(cell), gauge, palette));
-    }
     let spend = instrument::Spend::of(&facts.spend);
     for (kind, bar, share) in [
         (Kind::Input, Bar::Input, spend.and_then(|spend| spend.input)),

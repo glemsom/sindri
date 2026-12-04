@@ -2,7 +2,7 @@ use ratatui::layout::Rect;
 use sindri_core::records::Usage;
 
 use super::*;
-use crate::ledger::{self, Ctx, FLOOR, Facts, Shape};
+use crate::ledger::{self, FLOOR, Facts, Shape};
 
 #[test]
 fn a_share_is_the_pixels_of_the_blocks_width_it_names() {
@@ -44,70 +44,6 @@ fn a_share_names_the_hundredth_of_the_block_it_stands_for() {
         Share::of(255).hundredth(),
         100,
         "and no share of it names a hundredth past the hundredth"
-    );
-}
-
-fn measured(size: u64, window: u64) -> Facts {
-    Facts {
-        ctx: Some(Ctx {
-            size,
-            window: Some(window),
-        }),
-        ..Facts::default()
-    }
-}
-
-#[test]
-fn the_gauge_is_the_pixels_of_the_window_the_run_has_filled() {
-    let gauge =
-        Gauge::of(&measured(48_200, 100_000)).expect("a run with a window named is a gauge");
-
-    assert_eq!(
-        gauge.share.pixels(120),
-        58,
-        "a window 48% full of a block 120 pixels wide covers 58 pixels"
-    );
-}
-
-#[test]
-fn a_run_at_the_meters_own_turn_has_turned() {
-    let turned = |size: u64| {
-        Gauge::of(&measured(size, 100_000))
-            .expect("a run with a window named")
-            .turned
-    };
-
-    assert!(
-        !turned(89_000),
-        "a window 89% full is drawn in the ink the meter's glyphs are calm in"
-    );
-    assert!(
-        turned(90_000),
-        "90% is where the frame's own meter glyphs turn to the accent"
-    );
-    assert!(
-        turned(120_000),
-        "and a run past the whole of its window is no calmer than one at its ceiling"
-    );
-}
-
-#[test]
-fn a_run_that_has_no_window_named_is_no_gauge() {
-    assert_eq!(
-        Gauge::of(&Facts::default()),
-        None,
-        "no measured window is no share of one to draw"
-    );
-    assert_eq!(
-        Gauge::of(&Facts {
-            ctx: Some(Ctx {
-                size: 48_200,
-                window: None,
-            }),
-            ..Facts::default()
-        }),
-        None,
-        "a size with no window named is a size and no share of one"
     );
 }
 

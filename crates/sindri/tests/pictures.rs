@@ -23,7 +23,7 @@ use sindri::plane::{Placement, PlaneId, Shade};
 use sindri::pulse::Pulse;
 use sindri::view::{Transcript, View};
 use sindri_core::policy::Enforcement;
-use sindri_core::records::Entry;
+use sindri_core::records::{Entry, Usage};
 use sindri_core::redact::SecretSet;
 use sindri_core::wire::Wire;
 
@@ -935,6 +935,18 @@ fn railed_facts() -> Facts {
             "/home/glemsom/.local/state/sindri/sessions/9f2c7a41-6a1e-4b3d-8f5c-0d2e7a4b9c61/tmp",
         )),
         ..Facts::default()
+    }
+}
+
+fn spending() -> Facts {
+    Facts {
+        spend: Usage {
+            input: Some(48_200),
+            output: Some(3_100),
+            total: Some(51_300),
+            ..Usage::default()
+        },
+        ..railed_facts()
     }
 }
 
@@ -2368,15 +2380,9 @@ fn a_rails_band_is_a_plane_of_its_own_beside_the_composers() {
             .iter()
             .map(|placement| placement.shade().id())
             .collect::<Vec<PlaneId>>(),
-        vec![
-            PlaneId::Rail,
-            PlaneId::Gauge,
-            PlaneId::Transcript,
-            PlaneId::Composer
-        ],
-        "the frame hands back the rail's shading and the instruments it is handed under it, \
-         beside the transcript band's and the composer's, each under \
-         its own identity"
+        vec![PlaneId::Rail, PlaneId::Transcript, PlaneId::Composer],
+        "the frame hands back the rail's shading beside the transcript band's and the \
+         composer's, each under its own identity"
     );
     let band = plane_of(&frame, PlaneId::Rail);
     assert_eq!(
@@ -2432,8 +2438,8 @@ fn a_rails_band_is_a_plane_of_its_own_beside_the_composers() {
 }
 
 #[test]
-fn a_frames_rail_stands_its_gauge_on_the_row_the_ctx_fact_is_stated_on() {
-    let mut view = railed_words(true);
+fn a_frames_rail_states_the_ctx_fact_as_a_meter_and_stands_no_instrument_on_it() {
+    let mut view = railed_words(true, railed_facts());
     let frame = frame::painted(&mut view, 120, 40);
     let rail = frame
         .told()
@@ -2442,8 +2448,6 @@ fn a_frames_rail_stands_its_gauge_on_the_row_the_ctx_fact_is_stated_on() {
         .rail
         .expect("a rail")
         .1;
-    let at = placement_of(&frame, PlaneId::Gauge);
-    let plane = plane_of(&frame, PlaneId::Gauge);
     let stated: Vec<u16> = (rail.area.y..rail.area.bottom())
         .filter(|y| {
             rail_row(frame.cells(), rail.area, *y)
@@ -2452,35 +2456,42 @@ fn a_frames_rail_stands_its_gauge_on_the_row_the_ctx_fact_is_stated_on() {
         })
         .collect();
 
-    let cells = at.cells();
-    let shows = at.shows().expect("the gauge to be placed");
     assert_eq!(
-        stated,
-        vec![cells.y],
-        "the frame holds the gauge's plane over row {} where the ctx fact is stated on \
-         {stated:?}: an instrument stands on the row of the fact it states",
-        cells.y
+        stated.len(),
+        1,
+        "the rail states the ctx fact on one row of the frame, and this frame states it on \
+         {stated:?}"
     );
-    assert_eq!(
-        (shows.x, shows.y, shows.height),
-        (0, 24, 1),
-        "the gauge is placed on the twenty-fourth hundredth of the first band, where 48.2k of a \
-         200k window is 24 hundredths of its block"
+    let row = rail_row(frame.cells(), rail.area, stated[0]);
+    assert!(
+        row.contains('\u{2588}') || row.contains('\u{2591}'),
+        "the row the ctx fact is stated on draws the meter of the window its run has filled: \
+         {row:?}"
     );
-    assert_eq!(
-        plane.dimensions(),
-        (2 * u32::from(at.cells().width) * cell().width(), 101),
-        "a gauge's plane is two bands of the row's own pixels, one for every hundredth of the \
-         block, and one pixel deep where it is placed"
+    assert!(
+        row.trim_end().ends_with("48.2k / 200k"),
+        "and the meter stands beside the size the window is a share of: {row:?}"
     );
+    for placement in frame
+        .told()
+        .placements()
+        .iter()
+        .filter(|placement| placement.shade().id() != PlaneId::Rail)
+    {
+        assert_ne!(
+            placement.cells().y,
+            stated[0],
+            "the {:?} stands on the row the ctx fact is stated on, and a rail of plain \
+             label and value rows is handed no instrument under that row",
+            placement.shade().id()
+        );
+    }
 }
 
-fn railed_words(face: bool) -> View {
+fn railed_words(face: bool, facts: Facts) -> View {
     View::of(
         caps::faced(face),
-        sindri::facts::Facts::default()
-            .asked()
-            .railed(railed_facts()),
+        sindri::facts::Facts::default().asked().railed(facts),
         Transcript::of(vec![
             Entry::Assistant {
                 turn: 1,
@@ -2502,7 +2513,7 @@ fn railed_words(face: bool) -> View {
 
 #[test]
 fn a_frames_three_bands_are_three_planes_of_their_own() {
-    let mut view = railed_words(true);
+    let mut view = railed_words(true, railed_facts());
     let frame = frame::painted(&mut view, 120, 40);
     let palette = *frame.palette();
     let laid = frame.told().layout().expect("a laid out frame");
@@ -2523,13 +2534,8 @@ fn a_frames_three_bands_are_three_planes_of_their_own() {
             .iter()
             .map(|placement| placement.shade().id())
             .collect::<Vec<PlaneId>>(),
-        vec![
-            PlaneId::Rail,
-            PlaneId::Gauge,
-            PlaneId::Transcript,
-            PlaneId::Composer
-        ],
-        "a frame hands back a plane for each of the three bands it draws, with the rail's instruments where the rail paints them, each under its own \
+        vec![PlaneId::Rail, PlaneId::Transcript, PlaneId::Composer],
+        "a frame hands back a plane for each of the three bands it draws, each under its own \
          identity, in the order it paints them"
     );
     for (id, area) in bands {
@@ -2611,7 +2617,7 @@ fn ratio(one: [u8; 3], other: [u8; 3]) -> f64 {
 
 #[test]
 fn every_ink_a_frame_draws_keeps_its_floor_on_the_pixel_its_cell_stands_on() {
-    let mut view = railed_words(true);
+    let mut view = railed_words(true, spending());
     let frame = frame::painted(&mut view, 120, 40);
     let palette = *frame.palette();
     let area = frame.area();

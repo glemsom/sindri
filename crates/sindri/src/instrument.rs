@@ -23,24 +23,6 @@ impl Share {
     }
 }
 
-/// The context window's fill, and whether it is near the ceiling the frame's own meter turns its
-/// ink at.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Gauge {
-    pub share: Share,
-    pub turned: bool,
-}
-
-impl Gauge {
-    pub(crate) fn of(facts: &ledger::Facts) -> Option<Gauge> {
-        let fill = facts.ctx?.fill()?;
-        Some(Gauge {
-            share: Share::of(fill.percent()),
-            turned: fill.turned(),
-        })
-    }
-}
-
 /// The foot's two figures, each drawn as its share of the larger, so both bars read on one scale.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Spend {

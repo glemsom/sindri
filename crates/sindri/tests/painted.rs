@@ -2563,7 +2563,6 @@ fn calls_take_no_picture_placements_across_terminal_changes() {
                     | PlaneId::Rail
                     | PlaneId::Transcript
                     | PlaneId::Caret
-                    | PlaneId::Gauge
                     | PlaneId::Bar(_)
                     | PlaneId::Bezel
                     | PlaneId::Prompt(_)

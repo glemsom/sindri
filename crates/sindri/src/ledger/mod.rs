@@ -4,7 +4,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use sindri_core::config::Config;
 use sindri_core::policy::Enforcement;
-use sindri_core::provider::Route;
+use sindri_core::provider::{Route, summarization_threshold};
 use sindri_core::records::{SessionDocument, Usage, branch};
 use sindri_core::run::{Loaded, State};
 use sindri_core::session::Session;
@@ -88,8 +88,6 @@ pub(crate) const METER: usize = 6;
 pub(crate) const FULL_CELL: char = '█';
 pub(crate) const EMPTY_CELL: char = '░';
 
-const FULL: u8 = 90;
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ctx {
     pub size: u64,
@@ -110,11 +108,10 @@ impl Ctx {
 
     pub(crate) fn fill(&self) -> Option<Fill> {
         let window = self.window?;
-        let percent = share(self.size, window)?;
         Some(Fill {
-            percent,
+            percent: share(self.size, window)?,
             window,
-            ink: if percent >= FULL {
+            ink: if self.size >= summarization_threshold(window) {
                 Ink::Accent
             } else {
                 Ink::Plain
@@ -131,14 +128,6 @@ pub(crate) struct Fill {
 }
 
 impl Fill {
-    pub(crate) fn percent(&self) -> u8 {
-        self.percent
-    }
-
-    pub(crate) fn turned(&self) -> bool {
-        self.percent >= FULL
-    }
-
     fn cells(&self) -> usize {
         (usize::from(self.percent) * METER + 50) / 100
     }

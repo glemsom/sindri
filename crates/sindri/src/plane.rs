@@ -28,7 +28,6 @@ pub enum PlaneId {
     Rail,
     Transcript,
     Caret,
-    Gauge,
     Bar(Bar),
     Bezel,
     Prompt(u32),
@@ -90,17 +89,6 @@ enum Kind {
         rail: Color,
         seam: Option<Seam>,
     },
-    /// One picture carries both bands; which one is shown is the placement's, so a gauge that
-    /// turned sends no new pixel.
-    Gauge {
-        size: Size,
-        cell: CellSize,
-        tone: Color,
-        calm: Color,
-        accent: Color,
-        tick: Color,
-        peak: u8,
-    },
     Bar {
         size: Size,
         cell: CellSize,
@@ -133,7 +121,6 @@ impl Shade {
             Kind::Rail { .. } => PlaneId::Rail,
             Kind::Composer { .. } => PlaneId::Composer,
             Kind::Caret { .. } => PlaneId::Caret,
-            Kind::Gauge { .. } => PlaneId::Gauge,
             Kind::Bar { bar, .. } => PlaneId::Bar(bar),
             Kind::Bezel { .. } => PlaneId::Bezel,
         }
@@ -143,10 +130,7 @@ impl Shade {
         match self.kind {
             Kind::Bounded { tone, .. } => tone,
             Kind::Transcript { well, .. } => well,
-            Kind::Rail { tone, .. }
-            | Kind::Gauge { tone, .. }
-            | Kind::Bar { tone, .. }
-            | Kind::Bezel { tone, .. } => tone,
+            Kind::Rail { tone, .. } | Kind::Bar { tone, .. } | Kind::Bezel { tone, .. } => tone,
             Kind::Composer {
                 size, prompt, rail, ..
             } => match closes(row, size.rows) {
@@ -172,7 +156,6 @@ impl Shade {
             | Kind::Transcript { size, .. }
             | Kind::Rail { size, .. }
             | Kind::Composer { size, .. }
-            | Kind::Gauge { size, .. }
             | Kind::Bar { size, .. }
             | Kind::Bezel { size, .. }
             | Kind::Caret { size, .. } => size,
@@ -185,7 +168,6 @@ impl Shade {
             Kind::Bounded { .. }
             | Kind::Transcript { .. }
             | Kind::Caret { .. }
-            | Kind::Gauge { .. }
             | Kind::Bar { .. }
             | Kind::Bezel { .. } => None,
         }
@@ -198,7 +180,6 @@ impl Shade {
             | Kind::Composer { cell, .. } => cell,
             Kind::Bounded { cell, .. }
             | Kind::Caret { cell, .. }
-            | Kind::Gauge { cell, .. }
             | Kind::Bar { cell, .. }
             | Kind::Bezel { cell, .. } => Some(cell),
         }
@@ -218,7 +199,7 @@ impl Shade {
             | Kind::Transcript { .. }
             | Kind::Rail { .. }
             | Kind::Composer { .. } => Light::NONE,
-            Kind::Gauge { .. } | Kind::Bar { .. } | Kind::Bezel { .. } => Light::NONE,
+            Kind::Bar { .. } | Kind::Bezel { .. } => Light::NONE,
             Kind::Caret { size, peak, .. } => Light::lamp(
                 peak,
                 At {
@@ -279,23 +260,6 @@ impl Shade {
                         tone.map(|at| (i32::from(at) + spend).clamp(0, 255) as u8),
                     ))
                 }));
-            }
-            Kind::Gauge {
-                tone,
-                calm,
-                accent,
-                tick,
-                peak,
-                ..
-            } => {
-                return Some(gauge_pixels(
-                    size.cols,
-                    cell,
-                    channels(tone)?,
-                    [channels(calm)?, channels(accent)?],
-                    channels(tick)?,
-                    peak,
-                ));
             }
             Kind::Bar {
                 tone, ink, peak, ..
@@ -380,30 +344,6 @@ fn hundredth(depth: u32) -> instrument::Share {
     instrument::Share::of(u8::try_from(depth).unwrap_or(100))
 }
 
-fn gauge_pixels(
-    cols: u16,
-    cell: CellSize,
-    tone: [u8; 3],
-    bands: [[u8; 3]; 2],
-    tick: [u8; 3],
-    peak: u8,
-) -> image::RgbaImage {
-    let width = u32::from(cols) * cell.width();
-    let quarter = (width / 4).max(1);
-    image::RgbaImage::from_fn(width * 2, HUNDREDTHS, |x, depth| {
-        let (ink, x) = match x < width {
-            true => (bands[0], x),
-            false => (bands[1], x - width),
-        };
-        let fill = hundredth(depth).pixels(width);
-        image::Rgba(match x < fill {
-            true => lit(tone, ink, spend_of_edge(peak, x, fill)),
-            false if x > 0 && x % quarter == 0 => lit(tone, tick, peak / 3),
-            false => NOTHING,
-        })
-    })
-}
-
 fn bar_pixels(
     cols: u16,
     cell: CellSize,
@@ -432,13 +372,6 @@ fn bezel_pixels(size: Size, cell: CellSize, tone: [u8; 3], weight: u8) -> image:
             },
         )
     })
-}
-
-fn spend_of_edge(peak: u8, x: u32, fill: u32) -> u8 {
-    match x + 1 == fill {
-        true => peak,
-        false => peak / 4 * 3,
-    }
 }
 
 /// `tone` lifted by `spend` channels in `ink`'s hue, never reaching the ink: the palette proves
@@ -684,53 +617,6 @@ impl Placement {
         ))
     }
 
-    /// Claims none of the cells under it: the row's own shade has filled them.
-    pub fn gauge(
-        area: Rect,
-        cell: Option<CellSize>,
-        gauge: instrument::Gauge,
-        palette: &Palette,
-    ) -> Option<Placement> {
-        let cell = cell.filter(|_| covers(area))?;
-        let tone = palette.band(Band::Rail);
-        let calm = palette.colour(Ink::Plain);
-        let accent = palette.colour(Ink::Accent);
-        let tick = palette.colour(Ink::Dim);
-        if [tone, calm, accent, tick]
-            .iter()
-            .any(|colour| channels(*colour).is_none())
-        {
-            return None;
-        }
-        let width = u32::from(area.width) * cell.width();
-        Some(Placement {
-            shade: Shade {
-                kind: Kind::Gauge {
-                    size: Size {
-                        cols: area.width,
-                        rows: 1,
-                    },
-                    cell,
-                    tone,
-                    calm,
-                    accent,
-                    tick,
-                    peak: palette.peak(Band::Rail),
-                },
-            },
-            cells: area,
-            shows: Some(image::math::Rect {
-                x: match gauge.turned {
-                    true => width,
-                    false => 0,
-                },
-                y: u32::from(gauge.share.hundredth()),
-                width,
-                height: 1,
-            }),
-        })
-    }
-
     pub fn bar(
         area: Rect,
         cell: Option<CellSize>,
@@ -883,7 +769,7 @@ impl Placement {
     pub fn claim(&self, buffer: &mut Buffer, palette: &Palette) {
         if matches!(
             self.shade.kind,
-            Kind::Caret { .. } | Kind::Gauge { .. } | Kind::Bar { .. } | Kind::Bezel { .. }
+            Kind::Caret { .. } | Kind::Bar { .. } | Kind::Bezel { .. }
         ) {
             return;
         }
