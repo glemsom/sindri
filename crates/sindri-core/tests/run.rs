@@ -2932,7 +2932,9 @@ fn background_output_drains_between_runs_and_counts_discarded_bytes() {
     run.drive(&mut Transcript::default(), &mut ());
     std::fs::write(workspace.join("release"), "").unwrap();
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    while !workspace.join("drained").exists() && std::time::Instant::now() < deadline {
+    while (shell.captured_bytes() < 9_437_184 || !workspace.join("drained").exists())
+        && std::time::Instant::now() < deadline
+    {
         std::thread::sleep(Duration::from_millis(1));
     }
     assert!(
