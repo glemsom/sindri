@@ -2,24 +2,12 @@ mod frame;
 
 use std::path::Path;
 
-use frame::Frame;
+use frame::{Frame, workspace};
 
 use sindri::capability::Capabilities;
 use sindri::composer::{Key, Outcome};
 use sindri::facts::Facts;
 use sindri::view::{Transcript, View};
-
-fn workspace(files: &[&str]) -> tempfile::TempDir {
-    let root = tempfile::tempdir().expect("a temp workspace");
-    for file in files {
-        let path = root.path().join(file);
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).expect("the directories a file sits in");
-        }
-        std::fs::write(&path, "").expect("a file");
-    }
-    root
-}
 
 fn typing(root: &Path, draft: &str) -> View {
     let mut view = View::of(

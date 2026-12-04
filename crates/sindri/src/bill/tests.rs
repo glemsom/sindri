@@ -1,5 +1,7 @@
 use super::*;
 
+use crate::readback::workspace;
+
 #[test]
 fn a_draft_that_names_no_file_and_opens_with_no_command_bills_nothing() {
     let files = Files::default();
@@ -14,18 +16,6 @@ fn a_draft_that_names_no_file_and_opens_with_no_command_bills_nothing() {
         None,
         "an empty draft bills nothing at all"
     );
-}
-
-fn workspace(files: &[&str]) -> tempfile::TempDir {
-    let root = tempfile::tempdir().expect("a temp workspace");
-    for file in files {
-        let path = root.path().join(file);
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).expect("the directories a file sits in");
-        }
-        std::fs::write(&path, "").expect("a file");
-    }
-    root
 }
 
 #[test]

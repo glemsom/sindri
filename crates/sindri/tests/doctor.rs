@@ -1,43 +1,11 @@
-use std::fs::Permissions;
-use std::os::unix::fs::PermissionsExt;
+mod ground;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use tempfile::TempDir;
-
-struct Ground {
-    _root: TempDir,
-    workspace: PathBuf,
-    config: PathBuf,
-    state: PathBuf,
-}
+use ground::Ground;
 
 impl Ground {
-    fn new() -> Ground {
-        let root = tempfile::tempdir().expect("a temp ground");
-        let ground = Ground {
-            workspace: root.path().join("workspace"),
-            config: root.path().join("config"),
-            state: root.path().join("state"),
-            _root: root,
-        };
-        for path in [&ground.workspace, &ground.config, &ground.state] {
-            std::fs::create_dir_all(path).expect("a directory");
-        }
-        ground.naming_a_run();
-        ground
-    }
-
-    fn naming_a_run(&self) {
-        let directory = self.config.join("sindri");
-        std::fs::create_dir_all(&directory).expect("the config directory");
-        std::fs::write(
-            directory.join("config.toml"),
-            "provider = \"anthropic\"\nmodel = \"claude-sonnet-4-5\"\n",
-        )
-        .expect("a config naming a run");
-    }
-
     fn skill(&self, scope: &Path, name: &str, description: &str) {
         let directory = scope.join(name);
         std::fs::create_dir_all(&directory).expect("a skill directory");
@@ -70,28 +38,6 @@ impl Ground {
 
     fn user_skill_path(&self, name: &str) -> PathBuf {
         self.config.join(".agents").join("skills").join(name)
-    }
-
-    fn machine(&self, body: &str) -> String {
-        let bin = self.config.join("machine");
-        std::fs::create_dir_all(&bin).expect("a machine directory");
-        let bwrap = bin.join("bwrap");
-        std::fs::write(&bwrap, format!("#!/bin/sh\n{body}\n")).expect("a stand-in bwrap");
-        std::fs::set_permissions(&bwrap, Permissions::from_mode(0o755))
-            .expect("the stand-in is executable");
-        format!("{}:/usr/bin:/bin", bin.display())
-    }
-
-    fn command(&self, path: &str) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_sindri"));
-        command
-            .env_clear()
-            .env("PATH", path)
-            .env("XDG_CONFIG_HOME", &self.config)
-            .env("XDG_STATE_HOME", &self.state)
-            .env("HOME", &self.config)
-            .current_dir(&self.workspace);
-        command
     }
 }
 
@@ -143,11 +89,11 @@ const WIRE_KEY: &str = "sk-ant-a-key-no-report-may-draw";
 
 #[test]
 fn a_key_in_the_wires_own_variable_is_a_run_the_doctor_describes() {
-    let ground = Ground::new();
+    let ground = Ground::named();
     let path = ground.machine(PROVES);
 
     let output = run(ground
-        .command(&path)
+        .binary(&path)
         .env("ANTHROPIC_API_KEY", WIRE_KEY)
         .args(["doctor"]));
 
@@ -166,12 +112,12 @@ fn a_key_in_the_wires_own_variable_is_a_run_the_doctor_describes() {
 
 #[test]
 fn a_config_that_names_no_run_is_refused_in_the_runs_own_words() {
-    let ground = Ground::new();
+    let ground = Ground::named();
     std::fs::write(ground.config.join("sindri").join("config.toml"), "")
         .expect("a config that names no run");
     let path = std::env::var("PATH").expect("this machine has a PATH");
 
-    let output = run(ground.command(&path).args(["doctor"]));
+    let output = run(ground.binary(&path).args(["doctor"]));
 
     let out = text(&output.stdout);
     let err = text(&output.stderr);
@@ -194,12 +140,12 @@ fn a_config_that_names_no_run_is_refused_in_the_runs_own_words() {
 
 #[test]
 fn every_skill_found_is_listed_with_the_scope_it_came_from() {
-    let ground = Ground::new();
+    let ground = Ground::named();
     ground.user_skill("greet", "say hello to whoever is there");
     ground.repo_skill("review", "read the diff before you commit it");
     let path = ground.machine(PROVES);
 
-    let output = run(ground.command(&path).args(["doctor"]));
+    let output = run(ground.binary(&path).args(["doctor"]));
 
     let out = text(&output.stdout);
     a_report_was_made(&output);
@@ -238,12 +184,12 @@ fn column_of(line: &str, description: &str) -> usize {
 
 #[test]
 fn a_name_of_wide_glyphs_leaves_the_column_every_description_starts_in() {
-    let ground = Ground::new();
+    let ground = Ground::named();
     ground.repo_skill("日本語", "the row that says so");
     ground.repo_skill("review", "read the diff before you commit it");
     let path = ground.machine(PROVES);
 
-    let output = run(ground.command(&path).args(["doctor"]));
+    let output = run(ground.binary(&path).args(["doctor"]));
     let out = text(&output.stdout);
     a_report_was_made(&output);
 
@@ -268,12 +214,12 @@ fn shadow<'a>(stdout: &'a str, name: &str) -> &'a str {
 
 #[test]
 fn a_shadowed_name_reports_both_sides_and_the_nearer_scope_wins() {
-    let ground = Ground::new();
+    let ground = Ground::named();
     ground.user_skill("greet", "the user's own hello");
     ground.repo_skill("greet", "the repository's hello");
     let path = ground.machine(PROVES);
 
-    let output = run(ground.command(&path).args(["doctor"]));
+    let output = run(ground.binary(&path).args(["doctor"]));
 
     let out = text(&output.stdout);
     a_report_was_made(&output);
@@ -309,10 +255,10 @@ fn a_shadowed_name_reports_both_sides_and_the_nearer_scope_wins() {
 
 #[test]
 fn a_sandbox_that_will_not_build_is_refused_as_a_run_is_and_exits_three() {
-    let ground = Ground::new();
+    let ground = Ground::named();
     let path = ground.machine(RESTRICTED);
 
-    let output = run(ground.command(&path).args(["doctor"]));
+    let output = run(ground.binary(&path).args(["doctor"]));
 
     let out = text(&output.stdout);
     let err = text(&output.stderr);
@@ -350,12 +296,12 @@ const RUN_KEY: &str = "sk-ant-a-key-no-refusal-may-draw";
 
 #[test]
 fn a_sandbox_refusal_is_the_words_a_run_refuses_in_byte_for_byte() {
-    let ground = Ground::new();
+    let ground = Ground::named();
     let path = ground.machine(RESTRICTED);
 
-    let doctor = run(ground.command(&path).args(["doctor"]));
+    let doctor = run(ground.binary(&path).args(["doctor"]));
     let asked = run(ground
-        .command(&path)
+        .binary(&path)
         .env("ANTHROPIC_API_KEY", RUN_KEY)
         .args(["-b", "triage this"]));
 
@@ -377,7 +323,7 @@ fn a_sandbox_refusal_is_the_words_a_run_refuses_in_byte_for_byte() {
 
 #[test]
 fn the_proof_is_a_real_bubblewrap_invocation_rather_than_a_version_probe() {
-    let ground = Ground::new();
+    let ground = Ground::named();
     let log = ground.config.join("argv.log");
     let body = format!(
         "echo \"$@\" >> {}\n\
@@ -388,7 +334,7 @@ fn the_proof_is_a_real_bubblewrap_invocation_rather_than_a_version_probe() {
     );
     let path = ground.machine(&body);
 
-    let output = run(ground.command(&path).args(["doctor"]));
+    let output = run(ground.binary(&path).args(["doctor"]));
 
     let out = text(&output.stdout);
     assert_eq!(output.status.code(), Some(0), "stdout:\n{out}");
@@ -440,10 +386,10 @@ fn the_proof_is_a_real_bubblewrap_invocation_rather_than_a_version_probe() {
 
 #[test]
 fn a_report_that_was_made_leaves_no_session_behind() {
-    let ground = Ground::new();
+    let ground = Ground::named();
     let path = ground.machine(PROVES);
 
-    let output = run(ground.command(&path).args(["doctor"]));
+    let output = run(ground.binary(&path).args(["doctor"]));
 
     let out = text(&output.stdout);
     let err = text(&output.stderr);
@@ -462,12 +408,12 @@ fn a_report_that_was_made_leaves_no_session_behind() {
 
 #[test]
 fn a_skill_file_that_will_not_parse_is_reported_where_it_lies() {
-    let ground = Ground::new();
+    let ground = Ground::named();
     let broken = ground.broken_repo_skill("nameless");
     ground.repo_skill("review", "read the diff before you commit it");
     let path = ground.machine(PROVES);
 
-    let output = run(ground.command(&path).args(["doctor"]));
+    let output = run(ground.binary(&path).args(["doctor"]));
 
     let out = text(&output.stdout);
     a_report_was_made(&output);
@@ -490,11 +436,11 @@ fn a_skill_file_that_will_not_parse_is_reported_where_it_lies() {
 
 #[test]
 fn a_builtin_shadowed_by_a_nearer_scope_is_named_by_the_scope_alone() {
-    let ground = Ground::new();
+    let ground = Ground::named();
     ground.repo_skill("web-access", "the repository's own way with a subject");
     let path = ground.machine(PROVES);
 
-    let output = run(ground.command(&path).args(["doctor"]));
+    let output = run(ground.binary(&path).args(["doctor"]));
 
     let out = text(&output.stdout);
     a_report_was_made(&output);
@@ -511,12 +457,12 @@ fn a_builtin_shadowed_by_a_nearer_scope_is_named_by_the_scope_alone() {
 
 #[test]
 fn an_unsafe_run_is_told_so_and_has_no_sandbox_to_prove() {
-    let ground = Ground::new();
+    let ground = Ground::named();
     let empty = ground.config.join("no-bwrap");
     std::fs::create_dir_all(&empty).expect("an empty machine directory");
 
     let output = run(ground
-        .command(&empty.display().to_string())
+        .binary(&empty.display().to_string())
         .args(["--yolo-unsafe", "doctor"]));
 
     let out = text(&output.stdout);
@@ -541,7 +487,7 @@ fn an_unsafe_run_is_told_so_and_has_no_sandbox_to_prove() {
 
 #[test]
 fn a_report_states_the_network_directly_after_its_enforcement() {
-    let ground = Ground::new();
+    let ground = Ground::named();
     std::fs::write(
         ground.config.join("sindri").join("config.toml"),
         "provider = \"anthropic\"\nmodel = \"claude-sonnet-4-5\"\nnetwork_isolation = true\n",
@@ -549,7 +495,7 @@ fn a_report_states_the_network_directly_after_its_enforcement() {
     .expect("a config asking for isolation");
     let path = ground.machine(PROVES);
 
-    let output = run(ground.command(&path).args(["doctor"]));
+    let output = run(ground.binary(&path).args(["doctor"]));
 
     let out = text(&output.stdout);
     a_report_was_made(&output);
@@ -567,9 +513,9 @@ fn a_report_states_the_network_directly_after_its_enforcement() {
 
 #[test]
 fn doctor_reports_recommended_helpers_without_requiring_them() {
-    let ground = Ground::new();
+    let ground = Ground::named();
     let output = run(ground
-        .command("/usr/bin:/bin")
+        .binary("/usr/bin:/bin")
         .args(["--yolo-unsafe", "doctor"]));
     assert!(output.status.success(), "{}", text(&output.stderr));
     let out = text(&output.stdout);

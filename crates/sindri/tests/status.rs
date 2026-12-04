@@ -1,4 +1,5 @@
 mod frame;
+mod ground;
 
 use std::fs::File;
 use std::io::{Read, Write};
@@ -14,7 +15,8 @@ use std::time::{Duration, Instant};
 use rustix::fs::{Mode, OFlags, open};
 use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
 use rustix::termios::{Winsize, tcsetwinsize};
-use tempfile::TempDir;
+
+use ground::Ground;
 
 const PATIENCE: Duration = Duration::from_secs(10);
 
@@ -27,28 +29,7 @@ const ANSWER: &str =
 const TOOL_USE: &str =
     include_str!("../../sindri-core/tests/fixtures/providers/anthropic_tool_use.sse");
 
-struct Ground {
-    _root: TempDir,
-    workspace: PathBuf,
-    config: PathBuf,
-    state: PathBuf,
-}
-
 impl Ground {
-    fn new() -> Ground {
-        let root = tempfile::tempdir().expect("a temp ground");
-        let ground = Ground {
-            workspace: root.path().join("workspace"),
-            config: root.path().join("config"),
-            state: root.path().join("state"),
-            _root: root,
-        };
-        for path in [&ground.workspace, &ground.config, &ground.state] {
-            std::fs::create_dir_all(path).expect("a directory");
-        }
-        ground
-    }
-
     fn command(&self, wire: &Wire) -> Command {
         let mut command = Command::new(env!("CARGO_BIN_EXE_sindri"));
         command

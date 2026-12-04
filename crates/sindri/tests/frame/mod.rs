@@ -431,3 +431,15 @@ fn assert_band(frame: &Frame, fixture: &str, name: &str, band: Rect, air: u16, c
         }
     }
 }
+
+pub fn workspace(files: &[&str]) -> tempfile::TempDir {
+    let root = tempfile::tempdir().expect("a temp workspace");
+    for file in files {
+        let path = root.path().join(file);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).expect("the directories a file sits in");
+        }
+        std::fs::write(&path, "").expect("a file");
+    }
+    root
+}

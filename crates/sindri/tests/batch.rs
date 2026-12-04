@@ -1,3 +1,5 @@
+mod ground;
+
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
@@ -7,7 +9,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use sindri_core::bash::BWRAP;
-use tempfile::TempDir;
+
+use ground::Ground;
 
 const ANTHROPIC: &str =
     include_str!("../../sindri-core/tests/fixtures/providers/anthropic_stream.sse");
@@ -166,31 +169,7 @@ fn write_reply(stream: &mut TcpStream, reply: Reply) -> std::io::Result<()> {
     stream.flush()
 }
 
-struct Ground {
-    /// Held so the directories outlive the paths that name them.
-    _root: TempDir,
-    workspace: PathBuf,
-    state: PathBuf,
-    config: PathBuf,
-}
-
 impl Ground {
-    fn new() -> Ground {
-        let root = tempfile::tempdir().expect("a temp ground");
-        let workspace = root.path().join("workspace");
-        let state = root.path().join("state");
-        let config = root.path().join("config");
-        for path in [&workspace, &state, &config] {
-            std::fs::create_dir_all(path).expect("a directory");
-        }
-        Ground {
-            _root: root,
-            workspace,
-            state,
-            config,
-        }
-    }
-
     fn launch(&self) -> Command {
         let mut command = Command::new(env!("CARGO_BIN_EXE_sindri"));
         command

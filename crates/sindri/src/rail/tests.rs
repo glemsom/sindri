@@ -1,5 +1,3 @@
-use std::path::PathBuf;
-
 use ratatui::style::Color;
 
 use sindri_core::policy::Enforcement;
@@ -8,13 +6,14 @@ use sindri_core::records::Usage;
 use super::*;
 use crate::graphics::Footprint;
 use crate::ink::Ink;
+use crate::ledger::tests::{BRANCH, CUT, frame};
 use crate::ledger::{Ctx, FIELD, FLOOR, FULL_CELL, GAP, METER, Rail, tokens};
 
 const COLUMNS: u16 = FLOOR;
 use crate::palette::{Band, channels};
 use crate::pen;
 use crate::plane::{Axis, Bar, Placement, PlaneId};
-use crate::readback::{column_of, inks, under};
+use crate::readback::{column_of, glyphs, inks, under};
 use crate::rows::{MARGIN, margins};
 use crate::size::{Laid, Sizes};
 
@@ -77,24 +76,6 @@ fn framed(rail: Rect) -> Rect {
     }
 }
 
-fn glyphs(buffer: &Buffer, y: u16) -> String {
-    (buffer.area.x..buffer.area.right())
-        .map(|x| {
-            buffer
-                .cell((x, y))
-                .unwrap_or_else(|| panic!("row {y}, column {x} is outside the band"))
-                .symbol()
-                .to_owned()
-        })
-        .collect()
-}
-
-const SERVED: &str = "claude-sonnet-4-5-20250929";
-
-const CUT: &str = "claude-sonnet-4-5…";
-
-const BRANCH: &str = "spec/1-capability";
-
 fn ctx_line(width: u16, value: &str) -> String {
     let room = width
         .saturating_sub(margins())
@@ -107,31 +88,6 @@ fn ctx_line(width: u16, value: &str) -> String {
         pen::blank(room),
         pen::blank(MARGIN)
     )
-}
-
-fn frame() -> Facts {
-    Facts {
-        wire: Some(String::from("anthropic")),
-        model: Some(String::from(SERVED)),
-        think: Some(String::from("high")),
-        turns: Some((3, 250)),
-        ctx: Some(Ctx {
-            size: 48_200,
-            window: None,
-        }),
-        cache: Some(88),
-        workspace: Some(PathBuf::from(
-            "/home/glemsom/Documents/git/sindri/.worktrees/46-rail",
-        )),
-        branch: Some(String::from("spec/1-capability")),
-        loaded: ["bash", "records"].into_iter().collect(),
-        sandbox: Some(Enforcement::Bubblewrap),
-        session: Some(String::from("9f2c7a41-6a1e-4b3d-8f5c-0d2e7a4b9c61")),
-        temp: Some(PathBuf::from(
-            "/home/glemsom/.local/state/sindri/sessions/9f2c7a41-6a1e-4b3d-8f5c-0d2e7a4b9c61/tmp",
-        )),
-        ..Facts::default()
-    }
 }
 
 fn windowed() -> Facts {

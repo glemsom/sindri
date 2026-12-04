@@ -11,7 +11,7 @@ use sindri_core::wire::Wire;
 use super::*;
 use crate::graphics::Footprint;
 use crate::pen;
-use crate::readback::{column_of, inks};
+use crate::readback::{column_of, glyphs, inks};
 use crate::rows::margins;
 
 const ROOM: usize = (FLOOR - FIELD) as usize;
@@ -520,9 +520,11 @@ const SERVED: &str = "claude-sonnet-4-5-20250929";
 
 const GATEWAY: &str = "anthropic.claude-3-5-sonnet-20241022-v2:0";
 
-const CUT: &str = "claude-sonnet-4-5…";
+pub(crate) const CUT: &str = "claude-sonnet-4-5…";
 
-fn frame() -> Facts {
+pub(crate) const BRANCH: &str = "spec/1-capability";
+
+pub(crate) fn frame() -> Facts {
     Facts {
         wire: Some(String::from("anthropic")),
         model: Some(String::from(SERVED)),
@@ -950,18 +952,6 @@ fn hung_row(label: &str, value: &str, width: u16) -> String {
 
 fn said_row(label: &str, value: &str, width: u16) -> String {
     margined_row(&format!("{}{value}", pen::pad(label, FIELD)), width)
-}
-
-fn glyphs(buffer: &Buffer, y: u16) -> String {
-    (buffer.area.x..buffer.area.right())
-        .map(|x| {
-            buffer
-                .cell((x, y))
-                .unwrap_or_else(|| panic!("row {y}, column {x} is outside the band"))
-                .symbol()
-                .to_owned()
-        })
-        .collect()
 }
 
 #[test]

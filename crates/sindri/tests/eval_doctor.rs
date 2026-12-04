@@ -1,77 +1,17 @@
-use std::fs::Permissions;
-use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
+mod ground;
+
 use std::process::{Command, Output};
 
 use sindri_core::config::Config;
 use sindri_core::policy::{Boundary, Enforcement};
 use sindri_core::skills::Catalog;
 use sindri_core::tools::{BASH, FrontEnd, ToolSet};
-use tempfile::TempDir;
+
+use ground::Ground;
 
 const PROVES: &str = "if [ \"${1:-}\" = --version ]; then\n  \
                       echo 'bubblewrap 0.12.0 (stand-in)'\n  exit 0\nfi\n\
                       exit 0";
-
-struct Ground {
-    _root: TempDir,
-    workspace: PathBuf,
-    config: PathBuf,
-    state: PathBuf,
-}
-
-impl Ground {
-    fn new() -> Ground {
-        let root = tempfile::tempdir().expect("a temp ground");
-        let ground = Ground {
-            workspace: root.path().join("workspace"),
-            config: root.path().join("config"),
-            state: root.path().join("state"),
-            _root: root,
-        };
-        for path in [&ground.workspace, &ground.config, &ground.state] {
-            std::fs::create_dir_all(path).expect("a directory");
-        }
-        ground.naming_a_run();
-        ground
-    }
-
-    fn naming_a_run(&self) {
-        let directory = self.config.join("sindri");
-        std::fs::create_dir_all(&directory).expect("the config directory");
-        std::fs::write(
-            directory.join("config.toml"),
-            "provider = \"anthropic\"\nmodel = \"claude-sonnet-4-5\"\n",
-        )
-        .expect("a config naming a run");
-    }
-
-    fn workspace(&self) -> PathBuf {
-        std::fs::canonicalize(&self.workspace).expect("the workspace resolves")
-    }
-
-    fn machine(&self) -> String {
-        let bin = self.config.join("machine");
-        std::fs::create_dir_all(&bin).expect("a machine directory");
-        let bwrap = bin.join("bwrap");
-        std::fs::write(&bwrap, format!("#!/bin/sh\n{PROVES}\n")).expect("a stand-in bwrap");
-        std::fs::set_permissions(&bwrap, Permissions::from_mode(0o755))
-            .expect("the stand-in is executable");
-        format!("{}:/usr/bin:/bin", bin.display())
-    }
-
-    fn command(&self, path: &str) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_sindri"));
-        command
-            .env_clear()
-            .env("PATH", path)
-            .env("XDG_CONFIG_HOME", &self.config)
-            .env("XDG_STATE_HOME", &self.state)
-            .env("HOME", &self.config)
-            .current_dir(&self.workspace);
-        command
-    }
-}
 
 fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
@@ -125,14 +65,14 @@ fn diff(printed: &str, registered: &str) -> String {
 #[test]
 #[ignore = "an eval is judged by `make evals`, not by `make test`"]
 fn doctor_prints_the_bash_description_the_model_is_given_byte_for_byte() {
-    let ground = Ground::new();
-    let path = ground.machine();
+    let ground = Ground::named();
+    let path = ground.machine(PROVES);
 
     for (flags, enforcement) in [
         (Vec::<&str>::new(), Enforcement::Bubblewrap),
         (vec!["--yolo-unsafe"], Enforcement::Unsafe),
     ] {
-        let output = run(ground.command(&path).args(&flags).arg("doctor"));
+        let output = run(ground.binary(&path).args(&flags).arg("doctor"));
         let out = text(&output.stdout);
         assert_eq!(
             output.status.code(),

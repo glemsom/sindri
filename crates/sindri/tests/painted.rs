@@ -1,6 +1,4 @@
 mod caps;
-#[allow(dead_code)]
-mod fixture;
 mod frame;
 
 use frame::Frame;
@@ -891,8 +889,7 @@ fn a_card_that_leaves_the_carets_cell_leaves_the_cursor_in_that_same_cell() {
 }
 
 #[test]
-fn a_marked_fence_answers_the_sideways_key_and_the_footer_names_it_only_there_is_no_longer_a_keyboard_binding()
- {
+fn a_drag_leaves_the_footer_without_a_sideways_key_and_a_re_measure_drops_the_mark() {
     let mut view = View::of(
         caps::pointing(),
         Facts::default().asked(),
@@ -939,26 +936,6 @@ fn a_mark_that_covers_no_fence_line_answers_no_sideways_key() {
 }
 
 #[test]
-fn a_mark_that_opens_on_the_prose_and_runs_into_the_fence_still_walks_it_is_no_longer_a_keyboard_binding()
- {
-    let mut view = View::of(
-        caps::pointing(),
-        Facts::default().asked(),
-        Transcript::of(answer(
-            "```text\nabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz\n```",
-        )),
-    );
-    let before = frame::painted(&mut view, 100, 30);
-    view.drag(Cell::new(1, 2), Cell::new(3, 20));
-    let selected = frame::painted(&mut view, 100, 30);
-    assert!(!selected.row(29).contains("Shift+"));
-    let after = frame::painted(&mut view, 100, 30);
-    assert_eq!(before.row(1), after.row(1));
-    frame::painted(&mut view, 80, 24);
-    assert!(view.mark().is_none());
-}
-
-#[test]
 fn a_marked_fence_the_band_holds_whole_names_no_sideways_key() {
     let mut view = View::of(
         Capabilities::default(),
@@ -985,45 +962,6 @@ fn a_marked_fence_the_band_holds_whole_names_no_sideways_key() {
          would walk it: {}",
         footer(&marked, &laid)
     );
-}
-
-#[test]
-fn a_marked_line_of_a_cut_fence_answers_the_key_however_short_the_line_is_is_no_longer_a_keyboard_binding()
- {
-    let mut view = View::of(
-        caps::pointing(),
-        Facts::default().asked(),
-        Transcript::of(answer(
-            "```text\nabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz\n```",
-        )),
-    );
-    let before = frame::painted(&mut view, 100, 30);
-    view.drag(Cell::new(1, 2), Cell::new(3, 20));
-    let selected = frame::painted(&mut view, 100, 30);
-    assert!(!selected.row(29).contains("Shift+"));
-    let after = frame::painted(&mut view, 100, 30);
-    assert_eq!(before.row(1), after.row(1));
-    frame::painted(&mut view, 80, 24);
-    assert!(view.mark().is_none());
-}
-
-#[test]
-fn a_width_change_drops_the_walk_a_fence_was_left_in_is_no_longer_a_keyboard_binding() {
-    let mut view = View::of(
-        caps::pointing(),
-        Facts::default().asked(),
-        Transcript::of(answer(
-            "```text\nabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz\n```",
-        )),
-    );
-    let before = frame::painted(&mut view, 100, 30);
-    view.drag(Cell::new(1, 2), Cell::new(3, 20));
-    let selected = frame::painted(&mut view, 100, 30);
-    assert!(!selected.row(29).contains("Shift+"));
-    let after = frame::painted(&mut view, 100, 30);
-    assert_eq!(before.row(1), after.row(1));
-    frame::painted(&mut view, 80, 24);
-    assert!(view.mark().is_none());
 }
 
 #[test]

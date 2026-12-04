@@ -1,4 +1,5 @@
 mod frame;
+mod ground;
 
 use std::collections::BTreeMap;
 use std::fs::File;
@@ -16,7 +17,8 @@ use std::time::{Duration, Instant};
 use rustix::fs::{Mode, OFlags, open};
 use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
 use rustix::termios::{InputModes, LocalModes, Termios, Winsize, tcgetattr, tcsetwinsize};
-use tempfile::TempDir;
+
+use ground::Ground;
 
 use sindri::ledger::Rail;
 use sindri::pen;
@@ -147,28 +149,7 @@ const SERVED: &str =
 const FIRST_SERVED: &str = "claude-sonnet-4-6";
 const SECOND_SERVED: &str = "claude-haiku-4-5";
 
-struct Ground {
-    _root: TempDir,
-    workspace: PathBuf,
-    config: PathBuf,
-    state: PathBuf,
-}
-
 impl Ground {
-    fn new() -> Ground {
-        let root = tempfile::tempdir().expect("a temp ground");
-        let ground = Ground {
-            workspace: root.path().join("workspace"),
-            config: root.path().join("config"),
-            state: root.path().join("state"),
-            _root: root,
-        };
-        for path in [&ground.workspace, &ground.config, &ground.state] {
-            std::fs::create_dir_all(path).expect("a directory");
-        }
-        ground
-    }
-
     fn at(&self, relative: &str) -> PathBuf {
         self._root.path().join(relative)
     }

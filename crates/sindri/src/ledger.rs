@@ -1671,4 +1671,4 @@ fn aligned<'a>(facts: &mut [Fact], blocks: impl IntoIterator<Item = &'a [Kind]>)
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

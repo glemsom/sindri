@@ -1,6 +1,8 @@
 mod caps;
 mod frame;
 
+use frame::workspace;
+
 use sindri::capability::Capabilities;
 use sindri::commands;
 use sindri::composer::{Key, Outcome};
@@ -35,18 +37,6 @@ fn listed() -> Listing {
     )
     .waits(|_| {})
     .served(&at, &Credential::new("sk-ant-recorded"), &at)
-}
-
-fn workspace(files: &[&str]) -> tempfile::TempDir {
-    let root = tempfile::tempdir().expect("a temp workspace");
-    for file in files {
-        let path = root.path().join(file);
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).expect("the directories a file sits in");
-        }
-        std::fs::write(&path, "").expect("a file");
-    }
-    root
 }
 
 fn screen(mode: Mode, capabilities: Capabilities) -> (tempfile::TempDir, View) {

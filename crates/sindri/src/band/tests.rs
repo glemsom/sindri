@@ -2,21 +2,9 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
 use super::*;
-use crate::readback::inks;
+use crate::readback::{glyphs, inks};
 
 const PALETTE: Palette = Palette::TRUECOLOR;
-
-fn glyphs(buffer: &Buffer, y: u16) -> String {
-    (buffer.area.x..buffer.area.right())
-        .map(|x| {
-            buffer
-                .cell((x, y))
-                .unwrap_or_else(|| panic!("row {y}, column {x} is outside the band"))
-                .symbol()
-                .to_owned()
-        })
-        .collect()
-}
 
 #[test]
 fn a_row_of_one_run_draws_the_prompts_gutter_then_the_words_in_the_runs_ink() {

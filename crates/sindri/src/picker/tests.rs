@@ -1,16 +1,6 @@
 use super::*;
 
-fn workspace(files: &[&str]) -> tempfile::TempDir {
-    let root = tempfile::tempdir().expect("a temp workspace");
-    for file in files {
-        let path = root.path().join(file);
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).expect("the directories a file sits in");
-        }
-        std::fs::write(&path, "").expect("a file");
-    }
-    root
-}
+use crate::readback::workspace;
 
 fn offered(picker: &Picker) -> Vec<String> {
     picker

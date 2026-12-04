@@ -1,44 +1,12 @@
+mod ground;
 mod modules;
 
-use std::fs::Permissions;
-use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Output};
 
-use tempfile::TempDir;
-
-struct Ground {
-    _root: TempDir,
-    workspace: PathBuf,
-    config: PathBuf,
-    state: PathBuf,
-}
+use ground::Ground;
 
 impl Ground {
-    fn new() -> Ground {
-        let root = tempfile::tempdir().expect("a temp ground");
-        let ground = Ground {
-            workspace: root.path().join("workspace"),
-            config: root.path().join("config"),
-            state: root.path().join("state"),
-            _root: root,
-        };
-        for path in [&ground.workspace, &ground.config, &ground.state] {
-            std::fs::create_dir_all(path).expect("a directory");
-        }
-        ground
-    }
-
-    fn machine(&self, body: &str) -> String {
-        let bin = self.config.join("machine");
-        std::fs::create_dir_all(&bin).expect("a machine directory");
-        let bwrap = bin.join("bwrap");
-        std::fs::write(&bwrap, format!("#!/bin/sh\n{body}\n")).expect("a stand-in bwrap");
-        std::fs::set_permissions(&bwrap, Permissions::from_mode(0o755))
-            .expect("the stand-in is executable");
-        format!("{}:/usr/bin:/bin", bin.display())
-    }
-
     fn without_bwrap(&self) -> String {
         let empty = self.config.join("no-bwrap");
         std::fs::create_dir_all(&empty).expect("an empty machine directory");

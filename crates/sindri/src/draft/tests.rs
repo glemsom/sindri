@@ -4,21 +4,9 @@ use ratatui::layout::Rect;
 use super::*;
 use crate::band::{self, Gutter};
 use crate::palette::Palette;
-use crate::readback::inks;
+use crate::readback::{inks, workspace};
 
 const PALETTE: Palette = Palette::TRUECOLOR;
-
-fn workspace(files: &[&str]) -> tempfile::TempDir {
-    let root = tempfile::tempdir().expect("a temp workspace");
-    for file in files {
-        let path = root.path().join(file);
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).expect("the directories a file sits in");
-        }
-        std::fs::write(&path, "").expect("a file");
-    }
-    root
-}
 
 fn joined(row: &str, opens: bool, files: &Files) -> Vec<(String, Ink)> {
     let mut joined: Vec<(String, Ink)> = Vec::new();

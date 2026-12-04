@@ -31,3 +31,27 @@ pub(crate) fn column_of(row: &str, glyph: char) -> Option<u16> {
     let at = row.find(glyph)?;
     Some(pen::cells(&row[..at]))
 }
+
+pub(crate) fn glyphs(buffer: &Buffer, y: u16) -> String {
+    (buffer.area.x..buffer.area.right())
+        .map(|x| {
+            buffer
+                .cell((x, y))
+                .unwrap_or_else(|| panic!("row {y}, column {x} is outside the band"))
+                .symbol()
+                .to_owned()
+        })
+        .collect()
+}
+
+pub(crate) fn workspace(files: &[&str]) -> tempfile::TempDir {
+    let root = tempfile::tempdir().expect("a temp workspace");
+    for file in files {
+        let path = root.path().join(file);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).expect("the directories a file sits in");
+        }
+        std::fs::write(&path, "").expect("a file");
+    }
+    root
+}

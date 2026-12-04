@@ -3160,24 +3160,7 @@ fn the_key_that_opens_a_fold_opens_the_folded_fence_the_mark_stands_on_and_close
 }
 
 #[test]
-fn a_fold_the_mark_opened_stays_open_through_a_scroll_and_a_resize_is_replaced_by_release_only_selection()
- {
-    let mut view = View::of(
-        pointing(),
-        Facts::default().asked(),
-        Transcript::of(exchanges(3)),
-    );
-    let (_, told) = painted_and_told(&mut view, 120, 40);
-    let at = Cell::new(2, 10);
-    view.pointer(&told, Pointer::Press(at));
-    assert!(!matches!(
-        view.pointer(&told, Pointer::Release(at)),
-        Outcome::Copy(_)
-    ));
-}
-
-#[test]
-fn a_mark_grown_over_a_row_opens_the_fold_it_belongs_to_is_replaced_by_release_only_selection() {
+fn a_press_and_release_on_one_cell_copies_nothing() {
     let mut view = View::of(
         pointing(),
         Facts::default().asked(),
@@ -7051,74 +7034,6 @@ fn a_press_folds_a_prompt_that_stands_under_the_blank_row_a_prompt_opens_on() {
         holds(&painted(&mut view, 120, 40), "rows kept back"),
         "so the rows the prompt kept back are its own again"
     );
-}
-
-#[test]
-fn a_copy_of_a_folded_prompt_takes_every_word_the_reader_typed_is_replaced_by_release_only_selection()
- {
-    let mut view = View::of(
-        pointing(),
-        Facts::default().asked(),
-        Transcript::of(exchanges(3)),
-    );
-    let (_, told) = painted_and_told(&mut view, 120, 40);
-    let at = Cell::new(2, 10);
-    view.pointer(&told, Pointer::Press(at));
-    assert!(!matches!(
-        view.pointer(&told, Pointer::Release(at)),
-        Outcome::Copy(_)
-    ));
-}
-
-#[test]
-fn a_press_on_an_answers_first_row_marks_the_exchange_it_ended_is_replaced_by_release_only_selection()
- {
-    let mut view = View::of(
-        pointing(),
-        Facts::default().asked(),
-        Transcript::of(exchanges(3)),
-    );
-    let (_, told) = painted_and_told(&mut view, 120, 40);
-    let at = Cell::new(2, 10);
-    view.pointer(&told, Pointer::Press(at));
-    assert!(!matches!(
-        view.pointer(&told, Pointer::Release(at)),
-        Outcome::Copy(_)
-    ));
-}
-
-#[test]
-fn a_press_on_a_row_the_band_cut_from_the_middle_of_a_work_opens_nothing_is_replaced_by_release_only_selection()
- {
-    let mut view = View::of(
-        pointing(),
-        Facts::default().asked(),
-        Transcript::of(exchanges(3)),
-    );
-    let (_, told) = painted_and_told(&mut view, 120, 40);
-    let at = Cell::new(2, 10);
-    view.pointer(&told, Pointer::Press(at));
-    assert!(!matches!(
-        view.pointer(&told, Pointer::Release(at)),
-        Outcome::Copy(_)
-    ));
-}
-
-#[test]
-fn a_press_that_stands_on_no_row_that_opens_or_marks_is_no_act_is_replaced_by_release_only_selection()
- {
-    let mut view = View::of(
-        pointing(),
-        Facts::default().asked(),
-        Transcript::of(exchanges(3)),
-    );
-    let (_, told) = painted_and_told(&mut view, 120, 40);
-    let at = Cell::new(2, 10);
-    view.pointer(&told, Pointer::Press(at));
-    assert!(!matches!(
-        view.pointer(&told, Pointer::Release(at)),
-        Outcome::Copy(_)
-    ));
 }
 
 #[test]
