@@ -269,8 +269,9 @@ fn sandbox_refusal() -> Option<&'static str> {
         .as_deref()
 }
 
-/// The checks `scripts/sandbox-probe.sh` makes, in its order, with the network in the argv as
-/// boot's own invocation has it.
+/// The cheap two-step availability probe `batch` needs to decide whether to print the `skip batch:`
+/// line — not the sandbox tier's full check list. The network stays in the argv, as boot's own
+/// invocation has it.
 fn probe() -> Option<String> {
     let version = match Command::new(BWRAP).arg("--version").output() {
         Ok(version) => version,

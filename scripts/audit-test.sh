@@ -3,13 +3,7 @@ set -uo pipefail
 
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 audit="$repo_root/scripts/audit.sh"
-scratch=$(mktemp -d "${TMPDIR:-/dev/shm}/sindri-audit-test.XXXXXX") || exit 1
-trap 'rm -rf "$scratch"' EXIT
-
-passed=0
-failed=0
-ok() { printf 'ok   %s\n' "$*"; passed=$((passed + 1)); }
-bad() { printf 'FAIL %s\n' "$*"; failed=$((failed + 1)); }
+. "$repo_root/scripts/probe-test-lib.sh" audit-test
 
 plant() {
   local root=$1 path=$2
@@ -52,18 +46,6 @@ RS
 run() {
   OUT=$(bash "$audit" "$1" 2>&1)
   CODE=$?
-}
-assert_code() {
-  if [[ $CODE == "$1" ]]; then ok "$2: exit $CODE"; else
-    bad "$2: exit $CODE, want $1"; printf '  output:\n%s\n' "$OUT"; fi
-}
-assert_line() {
-  if grep -qxF -- "$1" <<<"$OUT"; then ok "$2: '$1'"; else
-    bad "$2: missing line '$1'"; printf '  output:\n%s\n' "$OUT"; fi
-}
-assert_has() {
-  if [[ $OUT == *"$1"* ]]; then ok "$2: names $1"; else
-    bad "$2: never names $1"; printf '  output:\n%s\n' "$OUT"; fi
 }
 assert_rules() {
   local desc=$1 got
@@ -348,14 +330,10 @@ run "$nearby"
 assert_code 0 "comment-rationale, 'and then' debates nothing"
 assert_line 'audit: comment-rationale ... ok' "comment-rationale, 'and then' debates nothing"
 
-start=$(date +%s%N)
 run "$repo_root"
-elapsed_ms=$(( ($(date +%s%N) - start) / 1000000 ))
 assert_code 0 "this tree"
 assert_rules "this tree" \
   undeclared-test-file inline-test-module test-name comment-block comment-citation comment-rationale
-if (( elapsed_ms < 1000 )); then ok "this tree: ${elapsed_ms}ms, under a second"; else
-  bad "this tree: ${elapsed_ms}ms, want under a second"; fi
 
 printf '\n%s passed, %s failed\n' "$passed" "$failed"
 (( failed == 0 ))

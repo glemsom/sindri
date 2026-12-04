@@ -3,15 +3,7 @@ set -uo pipefail
 
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 probe="$repo_root/scripts/check-probe.sh"
-bash_path=$(command -v bash)
-make_path=$(command -v make)
-scratch=$(mktemp -d "${TMPDIR:-/dev/shm}/sindri-check-probe-test.XXXXXX") || exit 1
-trap 'rm -rf "$scratch"' EXIT
-
-passed=0
-failed=0
-ok() { printf 'ok   %s\n' "$*"; passed=$((passed + 1)); }
-bad() { printf 'FAIL %s\n' "$*"; failed=$((failed + 1)); }
+. "$repo_root/scripts/probe-test-lib.sh" check-probe-test
 
 export CHECK_PROBE_RECORD="$scratch/make-saw.status"
 
@@ -88,34 +80,6 @@ for tool in bash git make; do
   path=$(command -v "$tool") && ln -s "$path" "$no_cargo/$tool"
 done
 
-run_probe() {
-  OUT=$(env PATH="$1" "$bash_path" "$probe" 2>&1)
-  CODE=$?
-}
-
-run_make() {
-  OUT=$(env PATH="$1" "$make_path" --no-print-directory -C "$repo_root" gate-tier 2>&1)
-  CODE=$?
-}
-
-assert_code() {
-  if [[ $CODE == "$1" ]]; then ok "$2: exit $CODE"; else
-    bad "$2: exit $CODE, want $1"; printf '  output:\n%s\n' "$OUT"; fi
-}
-assert_line() {
-  if grep -qxF -- "$1" <<<"$OUT"; then ok "$2: '$1'"; else
-    bad "$2: missing line '$1'"; printf '  output:\n%s\n' "$OUT"; fi
-}
-assert_has() {
-  if [[ $OUT == *"$1"* ]]; then ok "$2: names $1"; else
-    bad "$2: never names $1"; printf '  output:\n%s\n' "$OUT"; fi
-}
-refute() {
-  if grep -qF -- "$1" <<<"$OUT"; then
-    bad "$2: output carries '$1'"; printf '  output:\n%s\n' "$OUT"; else
-    ok "$2: never says '$1'"; fi
-}
-
 run_probe "$no_make"
 assert_code 77 "no make"
 assert_line 'gate: skipped (make unavailable)' "no make"
@@ -162,11 +126,11 @@ assert_code 0 "loud make"
 assert_line 'gate: ok (5 checks)' "loud make"
 refute 'gate: FAIL' "loud make"
 
-run_make "$scratch/machine-honest:$PATH"
+run_make "$scratch/machine-honest:$PATH" gate-tier
 assert_code 0 "make gate-tier, honest make"
 assert_line 'check: gate ... ok' "make gate-tier, honest make"
 
-run_make "$scratch/machine-blind:$PATH"
+run_make "$scratch/machine-blind:$PATH" gate-tier
 assert_code 2 "make gate-tier, blind make"
 assert_line 'check: gate ... FAIL' "make gate-tier, blind make"
 refute 'check: gate ... ok' "make gate-tier, blind make"

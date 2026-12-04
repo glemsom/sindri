@@ -35,6 +35,7 @@ clippy:
 	$(call stage,clippy,cargo clippy --all-targets -- -D warnings)
 
 audit:
+	$(call stage,audit-test,bash scripts/audit-test.sh)
 	$(call stage,audit,bash scripts/audit.sh .)
 
 test:

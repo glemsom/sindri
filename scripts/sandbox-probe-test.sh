@@ -3,15 +3,7 @@ set -uo pipefail
 
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 probe="$repo_root/scripts/sandbox-probe.sh"
-bash_path=$(command -v bash)
-make_path=$(command -v make)
-scratch=$(mktemp -d "${TMPDIR:-/dev/shm}/sindri-sandbox-probe-test.XXXXXX") || exit 1
-trap 'rm -rf "$scratch"' EXIT
-
-passed=0
-failed=0
-ok() { printf 'ok   %s\n' "$*"; passed=$((passed + 1)); }
-bad() { printf 'FAIL %s\n' "$*"; failed=$((failed + 1)); }
+. "$repo_root/scripts/probe-test-lib.sh" sandbox-probe-test
 
 none="$scratch/machine-none"
 mkdir -p "$none"
@@ -51,33 +43,6 @@ exit 0
 SH
 chmod +x "$scratch"/machine-{broken,restricted,working}/bwrap
 
-run_probe() {
-  OUT=$(env PATH="$1" "$bash_path" "$probe" 2>&1)
-  CODE=$?
-}
-
-run_make() {
-  OUT=$(env PATH="$1" "$make_path" --no-print-directory -C "$repo_root" sandbox-tier 2>&1)
-  CODE=$?
-}
-
-assert_code() {
-  if [[ $CODE == "$1" ]]; then ok "$2: exit $CODE"; else
-    bad "$2: exit $CODE, want $1"; printf '  output:\n%s\n' "$OUT"; fi
-}
-assert_line() {
-  if grep -qxF -- "$1" <<<"$OUT"; then ok "$2: '$1'"; else
-    bad "$2: missing line '$1'"; printf '  output:\n%s\n' "$OUT"; fi
-}
-assert_has() {
-  if [[ $OUT == *"$1"* ]]; then ok "$2: names $1"; else
-    bad "$2: never names $1"; printf '  output:\n%s\n' "$OUT"; fi
-}
-refute() {
-  if grep -qF -- "$1" <<<"$OUT"; then
-    bad "$2: output carries '$1'"; printf '  output:\n%s\n' "$OUT"; else
-    ok "$2: never says '$1'"; fi
-}
 
 run_probe "$none"
 assert_code 77 "no bwrap"
@@ -102,26 +67,26 @@ assert_has 'ok   sandbox: bwrap --version: bubblewrap 0.12.0 (fake)' "working bw
 assert_has 'bwrap unshares a pid namespace' "working bwrap"
 refute 'sandbox tier: skipped' "working bwrap is not a skip"
 
-run_make "$working"
+run_make "$working" sandbox-tier
 assert_code 0 "make sandbox-tier, working bwrap"
 assert_line 'check: sandbox ... ok' "make sandbox-tier, working bwrap"
 
-run_make "$none"
+run_make "$none" sandbox-tier
 assert_code 0 "make sandbox-tier, no bwrap"
 assert_line 'check: sandbox ... SKIPPED' "make sandbox-tier, no bwrap"
 refute 'check: sandbox ... ok' "make sandbox-tier, no bwrap"
 
-run_make "$restricted"
+run_make "$restricted" sandbox-tier
 assert_code 0 "make sandbox-tier, restricted kernel"
 assert_line 'check: sandbox ... SKIPPED' "make sandbox-tier, restricted kernel"
 assert_line 'sandbox tier: skipped (bwrap unavailable)' "make sandbox-tier, restricted kernel"
 
-run_make "$broken"
+run_make "$broken" sandbox-tier
 assert_code 2 "make sandbox-tier, broken bwrap"
 assert_line 'check: sandbox ... FAIL' "make sandbox-tier, broken bwrap"
 refute 'check: sandbox ... SKIPPED' "make sandbox-tier, broken bwrap"
 
-run_make "$PATH"
+run_make "$PATH" sandbox-tier
 assert_code 0 "this machine"
 if grep -q '^sandbox tier: ' <<<"$OUT"; then
   ok "this machine: prints a verdict line"
