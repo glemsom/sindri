@@ -20,7 +20,7 @@ use sindri::pen;
 use sindri::picture::Surface;
 use sindri::pulse::Pulse;
 use sindri::rows::{
-    FAILED, Fence, MARGIN, Measure, Row, Rows, Scroll, Sideways, THUMB, Window, layout, layout_on,
+    FAILED, Fence, MARGIN, Measure, Row, Rows, Scroll, THUMB, Window, layout, layout_on,
 };
 use sindri::size::Sizes;
 use sindri::view::{Transcript, View};
@@ -807,117 +807,6 @@ fn answered(text: &str) -> Entry {
 
 const TWO_FENCES: &str = "```rust\nlet a_line_wider_than_the_band_it_is_drawn_in = 1;\n```\n\n\
                            between the two fences\n\n```rust\nlet short = 2;\n```";
-
-fn walks(rows: &mut Rows, at: usize) -> Vec<(Option<usize>, u16)> {
-    rows.rows(at)
-        .iter()
-        .map(|row| {
-            (
-                row.fence().map(Fence::id),
-                row.fence().map_or(0, Fence::walk),
-            )
-        })
-        .collect()
-}
-
-fn walked(rows: &[(Option<usize>, u16)], fence: usize) -> Vec<u16> {
-    rows.iter()
-        .filter(|(id, _)| *id == Some(fence))
-        .map(|(_, walk)| *walk)
-        .collect()
-}
-
-#[test]
-fn a_walk_moves_every_row_of_one_fence_and_leaves_the_other_fence_and_the_other_entry_alone() {
-    let mut rows = Rows::new();
-    rows.measure(Measure::new(20, Surface::none(), None));
-    rows.push(answered(TWO_FENCES));
-    rows.push(answered(TWO_FENCES));
-    let before = walks(&mut rows, 0);
-    let beside = walks(&mut rows, 1);
-    assert!(
-        !walked(&before, 0).is_empty() && !walked(&before, 1).is_empty(),
-        "the answer holds two fences to walk: {before:?}"
-    );
-
-    assert!(rows.sideways(0, 0, Sideways::Forward));
-    let moved = walks(&mut rows, 0);
-    assert_eq!(
-        walked(&moved, 0),
-        vec![8; walked(&before, 0).len()],
-        "every row of the fence the reader walked moved by the one step: {moved:?}"
-    );
-    assert_eq!(
-        walked(&moved, 1),
-        vec![0; walked(&before, 1).len()],
-        "and the fence beside it did not move"
-    );
-    assert_eq!(
-        walks(&mut rows, 1),
-        beside,
-        "and no row of the entry beside it moved either"
-    );
-    assert!(rows.sideways(0, 0, Sideways::Back), "the walk goes back");
-    assert_eq!(walks(&mut rows, 0), before, "and the fence is where it was");
-}
-
-#[test]
-fn a_fence_walked_as_far_as_its_widest_line_goes_no_further() {
-    let mut rows = Rows::new();
-    rows.measure(Measure::new(20, Surface::none(), None));
-    rows.push(answered(TWO_FENCES));
-    let widest = rows
-        .rows(0)
-        .iter()
-        .filter(|row| row.fence().map(Fence::id) == Some(0))
-        .map(Row::width)
-        .max()
-        .expect("a fence with a line of it drawn");
-
-    let mut steps = 0;
-    while rows.sideways(0, 0, Sideways::Forward) {
-        steps += 1;
-        assert!(steps < 40, "the walk ran past the widest line of its fence");
-    }
-    assert!(steps > 0, "a fence wider than the band is walked at all");
-    assert_eq!(
-        walked(&walks(&mut rows, 0), 0).into_iter().max(),
-        Some(widest.saturating_sub(20)),
-        "the walk stops where the tail of the widest line stands at the band's edge"
-    );
-    assert!(
-        !rows.sideways(0, 0, Sideways::Forward),
-        "and a fence walked that far goes no further"
-    );
-}
-
-#[test]
-fn a_walk_outlives_a_line_laid_again_and_a_width_change_drops_it() {
-    let mut rows = Rows::new();
-    rows.measure(Measure::new(20, Surface::none(), None));
-    rows.text("```rust\nlet a_line_wider_than_the_band_it_is_drawn_in = 1;\n");
-    rows.live(None);
-    assert!(
-        rows.sideways(0, 0, Sideways::Forward),
-        "the line the run is still writing is wider than the band, so the reader walks it"
-    );
-
-    rows.text("and a word more");
-    rows.live(None);
-    assert_eq!(
-        walked(&walks(&mut rows, 0), 0).into_iter().max(),
-        Some(8),
-        "the fragment the wire sent laid the line again, and the reader's walk is still on it"
-    );
-
-    rows.measure(Measure::new(24, Surface::none(), None));
-    assert!(
-        walked(&walks(&mut rows, 0), 0)
-            .iter()
-            .all(|walk| *walk == 0),
-        "a width change drops the walk with the rows it was made at"
-    );
-}
 
 #[test]
 fn the_readers_own_words_open_the_exchange_and_no_row_names_them() {

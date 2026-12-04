@@ -1,4 +1,3 @@
-use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::ops::Range;
 
@@ -170,7 +169,6 @@ pub struct Row {
 pub struct Fence {
     id: usize,
     gutter: u16,
-    walk: u16,
 }
 
 impl Fence {
@@ -180,10 +178,6 @@ impl Fence {
 
     pub fn gutter(self) -> u16 {
         self.gutter
-    }
-
-    pub fn walk(self) -> u16 {
-        self.walk
     }
 }
 
@@ -248,11 +242,7 @@ impl Row {
     }
 
     pub fn fenced(mut self, id: usize, gutter: u16) -> Row {
-        self.fence = Some(Fence {
-            id,
-            gutter,
-            walk: 0,
-        });
+        self.fence = Some(Fence { id, gutter });
         self
     }
 
@@ -291,15 +281,8 @@ impl Row {
         self.fence.is_some_and(|line| line.id() == id)
     }
 
-    pub(crate) fn walked(&mut self, by: u16) {
-        if let Some(fence) = &mut self.fence {
-            fence.walk = by;
-        }
-    }
-
     pub fn cut(&self, room: u16) -> bool {
-        let walked = self.fence.map_or(0, |fence| fence.walk);
-        u32::from(walked) + u32::from(room) < u32::from(self.width())
+        room < self.width()
     }
 
     pub fn linking(mut self, left: u16, width: u16, destination: impl Into<String>) -> Row {
@@ -399,8 +382,7 @@ impl Row {
         if let Some(band) = self.band {
             pen::claim(buffer, plate(area), palette.ground(Some(band)));
         }
-        let spans = self.written();
-        let clip = pen::write(buffer, area, &spans, Clip::Edge, palette);
+        let clip = pen::write(buffer, area, &self.spans, Clip::Edge, palette);
         if area.width > 0 && self.cut(area.width) {
             pen::glyph(
                 buffer,
@@ -413,17 +395,7 @@ impl Row {
         }
         links.lay(area.y, area.x, &self.links);
         sizes.lay(area.y, area.x, &self.sizes);
-        self.line(&spans, clip)
-    }
-
-    fn written(&self) -> Cow<'_, [(String, Look)]> {
-        let Some(fence) = self.fence.filter(|fence| fence.walk > 0) else {
-            return Cow::Borrowed(&self.spans);
-        };
-        let (gutter, words) = gutter_and_words(&self.spans, fence.gutter);
-        let mut spans = gutter;
-        spans.extend(walked(&words, fence.walk));
-        Cow::Owned(spans)
+        self.line(&self.spans, clip)
     }
 
     fn line(&self, spans: &[(String, Look)], clip: u16) -> mark::Line {
@@ -459,56 +431,6 @@ impl Row {
         }
         mark::Line::of(glyphs)
     }
-}
-
-type Spans = Vec<(String, Look)>;
-
-fn gutter_and_words(spans: &[(String, Look)], columns: u16) -> (Spans, Spans) {
-    let mut left = Vec::new();
-    let mut right = Vec::new();
-    let mut at = 0u16;
-    for (text, look) in spans {
-        let room = columns.saturating_sub(at);
-        if room == 0 {
-            right.push((text.clone(), *look));
-            continue;
-        }
-        let width = pen::cells(text);
-        if width <= room {
-            left.push((text.clone(), *look));
-            at = at.saturating_add(width);
-            continue;
-        }
-        let (head, tail) = split_at(text, usize::from(room));
-        left.push((head, *look));
-        right.push((String::from(tail), *look));
-        at = columns;
-    }
-    (left, right)
-}
-
-fn walked(spans: &[(String, Look)], columns: u16) -> Spans {
-    let mut past = columns;
-    let mut kept = Vec::new();
-    for (text, look) in spans {
-        let (dropped, rest) = drop_columns(text, past);
-        past = past.saturating_sub(dropped);
-        if !rest.is_empty() {
-            kept.push((String::from(rest), *look));
-        }
-    }
-    kept
-}
-
-fn drop_columns(text: &str, columns: u16) -> (u16, &str) {
-    let mut at = 0u16;
-    for (index, glyph) in text.char_indices() {
-        if at >= columns {
-            return (at, &text[index..]);
-        }
-        at = at.saturating_add(pen::cell(glyph));
-    }
-    (at, "")
 }
 
 pub fn layout(entry: &Entry, cols: u16) -> Vec<Row> {
@@ -1348,14 +1270,6 @@ impl Thumb {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Sideways {
-    Back,
-    Forward,
-}
-
-const WALK: u16 = 8;
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Measure {
     cols: u16,
@@ -1404,18 +1318,6 @@ struct Held {
     fold: Fold,
     kept: Option<usize>,
     open: Vec<usize>,
-    walks: Vec<(usize, u16)>,
-}
-
-impl Held {
-    fn walk(&self, row: &mut Row) {
-        let Some(fence) = row.fence() else {
-            return;
-        };
-        if let Some((_, walk)) = self.walks.iter().find(|(id, _)| *id == fence.id()) {
-            row.walked(*walk);
-        }
-    }
 }
 
 #[derive(Clone, Debug)]
@@ -1506,7 +1408,6 @@ impl Rows {
             fold: Fold::Closed,
             kept: None,
             open: Vec::new(),
-            walks: Vec::new(),
         });
     }
 
@@ -1587,10 +1488,9 @@ impl Rows {
         {
             return;
         }
-        let mut rows = self.live_rows(head.as_ref());
+        let rows = self.live_rows(head.as_ref());
         match at {
             Some(at) => {
-                self.walking(at, &mut rows);
                 let held = &mut self.held[at];
                 held.what = What::Live { revision, head };
                 held.rows = Some(rows);
@@ -1604,7 +1504,6 @@ impl Rows {
                     fold: Fold::Closed,
                     kept: None,
                     open: Vec::new(),
-                    walks: Vec::new(),
                 };
                 match self.ended {
                     true => self.held.insert(self.held.len() - 1, held),
@@ -1755,56 +1654,6 @@ impl Rows {
         reflowed
     }
 
-    pub fn sideways(&mut self, at: usize, fence: usize, way: Sideways) -> bool {
-        let cols = self.measure.cols;
-        let Some(held) = self.held.get_mut(at) else {
-            return false;
-        };
-        let Some(rows) = held.rows.as_ref() else {
-            return false;
-        };
-        let widest = rows
-            .iter()
-            .filter(|row| row.line_of(fence))
-            .map(Row::width)
-            .max();
-        let Some(widest) = widest else {
-            return false;
-        };
-        let walk = held
-            .walks
-            .iter()
-            .find(|(id, _)| *id == fence)
-            .map_or(0, |(_, walk)| *walk);
-        let most = widest.saturating_sub(cols);
-        let to = match way {
-            Sideways::Back => walk.saturating_sub(WALK),
-            Sideways::Forward => walk.saturating_add(WALK).min(most),
-        };
-        if to == walk {
-            return false;
-        }
-        if let Some(rows) = held.rows.as_mut() {
-            for row in rows {
-                if row.line_of(fence) {
-                    row.walked(to);
-                }
-            }
-        }
-        match held.walks.iter_mut().find(|(id, _)| *id == fence) {
-            Some((_, walk)) => *walk = to,
-            None => held.walks.push((fence, to)),
-        }
-        true
-    }
-
-    fn walking(&self, at: usize, rows: &mut [Row]) {
-        let held = &self.held[at];
-        for row in rows {
-            held.walk(row);
-        }
-    }
-
     pub fn fence_at(&self, at: usize, row: u16) -> Option<usize> {
         self.held
             .get(at)?
@@ -1842,7 +1691,6 @@ impl Rows {
     fn unlay(&mut self) {
         for held in &mut self.held {
             held.rows = None;
-            held.walks.clear();
         }
         self.head_at = None;
     }
@@ -1921,7 +1769,6 @@ impl Rows {
                     }
                 }
                 self.lays += 1;
-                self.walking(at, &mut rows);
                 if at == 0 && is_prompt(&self.held[at]) {
                     rows.remove(0);
                 }

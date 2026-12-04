@@ -345,10 +345,18 @@ fn railed(config: &Config) -> View {
         enforcement: Enforcement::Bubblewrap,
     };
     View::of(
-        crate::caps::pictured().faced(config.draws_face()),
+        pictured(config.draws_face()),
         Facts::boot(boot, None),
         Transcript::none(),
     )
+}
+
+fn pictured(face: bool) -> Capabilities {
+    let terms = std::collections::BTreeMap::from([
+        (String::from("TERM"), String::from("xterm-kitty")),
+        (String::from("COLORTERM"), String::from("truecolor")),
+    ]);
+    Capabilities::probed(&terms, &sindri::capability::Answers::silent(), face).0
 }
 
 fn painted(view: &mut View) -> ratatui::buffer::Buffer {
