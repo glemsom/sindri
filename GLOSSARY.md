@@ -46,7 +46,7 @@ writes.
 ## Sessions and skills
 
 - **Session** — a GUID directory under `$XDG_STATE_HOME/sindri/sessions`, holding `session.json`,
-  `transcript.jsonl`, `status.json`, and its `tmp` and `spill` directories.
+  `transcript.jsonl`, `status.json`, and its `tmp` directory.
 - **Record** — a launch writing what its run did into that session.
 - **Recall** — the reader's own past prompts, across launches, walked with the arrow keys. Not a
   run's history.

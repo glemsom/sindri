@@ -7,7 +7,6 @@ use std::path::{Component, Path, PathBuf};
 const APPLICATION: &str = "sindri";
 const SESSIONS: &str = "sessions";
 const TEMP: &str = "tmp";
-const SPILL: &str = "spill";
 pub fn state_home(environment: &impl Environment) -> Result<PathBuf, SessionError> {
     match spoken(environment, "XDG_STATE_HOME") {
         Some(state) => Ok(PathBuf::from(state)),
@@ -25,7 +24,6 @@ pub struct Session {
     guid: String,
     directory: PathBuf,
     temp: PathBuf,
-    spill: PathBuf,
 }
 impl Session {
     pub fn create(state_home: &Path) -> Result<Session, SessionError> {
@@ -51,18 +49,14 @@ impl Session {
             })?;
         let directory = root.join(APPLICATION).join(SESSIONS).join(&guid);
         let temp = directory.join(TEMP);
-        let spill = directory.join(SPILL);
-        for path in [&temp, &spill] {
-            std::fs::create_dir_all(path).map_err(|error| SessionError::Uncreatable {
-                path: path.to_path_buf(),
-                reason: error.to_string(),
-            })?;
-        }
+        std::fs::create_dir_all(&temp).map_err(|error| SessionError::Uncreatable {
+            path: temp.clone(),
+            reason: error.to_string(),
+        })?;
         Ok(Session {
             guid,
             directory,
             temp,
-            spill,
         })
     }
     pub fn guid(&self) -> &str {
@@ -73,9 +67,6 @@ impl Session {
     }
     pub fn temp(&self) -> &Path {
         &self.temp
-    }
-    pub fn spill_dir(&self) -> &Path {
-        &self.spill
     }
     pub fn discard(&self) {
         let _ = std::fs::remove_dir_all(&self.directory);

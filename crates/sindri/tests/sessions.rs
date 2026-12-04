@@ -27,7 +27,6 @@ impl State {
     fn session(&self, guid: &str, wire: &str, model: &str, start: &str, stopped: &str) -> PathBuf {
         let directory = self.sessions().join(guid);
         std::fs::create_dir_all(directory.join("tmp")).expect("a session temp");
-        std::fs::create_dir_all(directory.join("spill")).expect("a spill directory");
         let document = json!({
             "session": guid,
             "provider": wire,

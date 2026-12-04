@@ -1700,10 +1700,7 @@ fn finishing_empties_the_temp_and_keeps_the_record() {
         !scratch.exists(),
         "the session temp is scratch for the life of the session and nothing after it"
     );
-    assert!(
-        session.temp().is_dir() && session.spill_dir().is_dir(),
-        "the temp directory and spill are kept"
-    );
+    assert!(session.temp().is_dir(), "the temp directory is kept");
     assert_eq!(
         json(&session.directory().join("session.json"))["turns"],
         json!(1),

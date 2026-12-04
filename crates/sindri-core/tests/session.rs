@@ -106,16 +106,10 @@ fn a_session_owns_one_directory_named_by_its_guid() {
         root.join("sindri").join("sessions").join(&guid)
     );
     assert_eq!(session.temp(), session.directory().join("tmp"));
-    assert_eq!(session.spill_dir(), session.directory().join("spill"));
     assert!(
         session.temp().is_dir(),
         "the temp is a directory the moment the session exists: {}",
         session.temp().display()
-    );
-    assert!(
-        session.spill_dir().is_dir(),
-        "spill/ is beside the temp, created with it: {}",
-        session.spill_dir().display()
     );
 }
 
@@ -138,7 +132,6 @@ fn a_session_a_caller_names_answers_to_that_name_where_it_stands() {
         "the temp exists the moment the session does: {}",
         session.temp().display()
     );
-    assert!(session.spill_dir().is_dir(), "so does spill/ beside it");
 }
 
 #[test]
@@ -194,7 +187,7 @@ fn a_name_that_is_not_one_path_component_is_refused_by_name() {
 }
 
 #[test]
-fn ending_a_session_empties_the_temp_and_keeps_the_directory_and_the_spill() {
+fn ending_a_session_empties_the_temp_and_keeps_the_directory() {
     let state = state_home();
     let mut session = Session::create(state.path()).expect("a session");
     std::fs::write(session.temp().join("scratch.txt"), "scratch\n").expect("a scratch file");
@@ -219,7 +212,6 @@ fn ending_a_session_empties_the_temp_and_keeps_the_directory_and_the_spill() {
         session.directory().is_dir(),
         "the session directory is kept"
     );
-    assert!(session.spill_dir().is_dir(), "spill/ is kept");
     assert_eq!(
         session
             .directory()
@@ -365,8 +357,5 @@ fn no_session_sees_another_sessions_temp() {
         !one.temp().exists() || std::fs::read_dir(one.temp()).expect("its temp").count() == 0,
         "the temp is emptied at the end"
     );
-    assert!(
-        one.directory().is_dir() && one.spill_dir().is_dir(),
-        "and the rest is kept"
-    );
+    assert!(one.directory().is_dir(), "and the rest is kept");
 }

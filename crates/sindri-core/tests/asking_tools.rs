@@ -1,5 +1,6 @@
 mod support;
 
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -12,6 +13,7 @@ use sindri_core::provider::{Ask, Route};
 use sindri_core::redact::Redacted;
 use sindri_core::run::{Acted, Call, Executor, Exit, Loaded, Run, State, Stop, Turn};
 use sindri_core::skills::Catalog;
+use sindri_core::tools::{FrontEnd, ToolSet};
 use sindri_core::turn::Usage;
 use sindri_core::wire::Wire;
 use support::{client_over, tools};
@@ -75,6 +77,70 @@ fn the_wire_is_asked_with_the_bash_tool_the_run_holds() {
     assert!(
         body.contains("\"command\""),
         "and the one argument it takes: {body}"
+    );
+}
+
+fn terminal_tools(catalog: &Catalog) -> ToolSet {
+    let workspace = tempfile::tempdir().expect("a temp dir");
+    let boundary = Boundary::from_config(
+        &Config::default(),
+        workspace.path(),
+        Enforcement::Bubblewrap,
+    )
+    .expect("the boundary holds");
+    ToolSet::new(&boundary, catalog, FrontEnd::Terminal)
+}
+
+fn skill_catalog(workspace: &Path, name: &str) -> Catalog {
+    let directory = workspace.join(".agents").join("skills").join(name);
+    std::fs::create_dir_all(&directory).expect("a skill directory");
+    std::fs::write(
+        directory.join("SKILL.md"),
+        format!(
+            "---\nname: {name}\ndescription: the one skill this workspace holds\n---\n\nBody.\n"
+        ),
+    )
+    .expect("the skill file");
+    Catalog::discover(workspace, None)
+}
+
+fn asked_tools(catalog: &Catalog) -> Vec<String> {
+    let replay = Replay::new([Canned::stream(PLAIN)]);
+    let mut run = Run::new(
+        "List files in this folder",
+        Asking::new(client_over(&replay), ask(), terminal_tools(catalog)),
+        Ran::default(),
+    );
+
+    run.drive(&mut (), &mut ());
+
+    let body: Value =
+        serde_json::from_str(&replay.requests()[0].body).expect("a wire's body is JSON");
+    body["tools"]
+        .as_array()
+        .expect("the tools are a list")
+        .iter()
+        .map(|tool| {
+            tool["name"]
+                .as_str()
+                .expect("every tool is named")
+                .to_owned()
+        })
+        .collect()
+}
+
+#[test]
+fn the_body_names_exactly_the_tools_the_front_end_registered() {
+    assert_eq!(
+        asked_tools(&Catalog::default()),
+        ["bash", "open_in_browser"],
+        "an empty catalog registers no skill tool, and the browser tool reaches the wire"
+    );
+    let workspace = tempfile::tempdir().expect("a temp dir");
+    assert_eq!(
+        asked_tools(&skill_catalog(workspace.path(), "deploy")),
+        ["bash", "skill", "open_in_browser"],
+        "a catalog with a skill adds the skill tool after bash"
     );
 }
 
