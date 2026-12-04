@@ -59,10 +59,8 @@ These are canned HTTP tests, not authorized live-provider experiments.
 Required verification:
 
 ```sh
-devbox run -- cargo test --workspace -- --test-threads=1
-devbox run -- cargo clippy --workspace --all-targets -- -D warnings
-devbox run -- cargo fmt --all -- --check
-devbox run -- cargo test -p sindri-core --test eval_wire -- --ignored --nocapture --test-threads=1
+devbox run -- make check
+devbox run -- make evals
 ```
 
 ## Capability diagnostics

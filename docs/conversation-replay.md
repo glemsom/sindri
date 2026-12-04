@@ -28,10 +28,11 @@ reserved headroom, required tokens and the configured window. Retained material 
 truncated.
 
 Verification uses canned streaming responses and real launch request capture, not
-live-provider compatibility evidence. Run the wire goldens explicitly with:
+live-provider compatibility evidence. The wire goldens sit among the ignored eval
+suites, which run with:
 
 ```sh
-cargo test -p sindri-core --test eval_wire -- --ignored --nocapture --test-threads=1
+devbox run -- make evals
 ```
 
 ## Conversation reset

@@ -40,7 +40,8 @@ writes.
 
 - **Wire** — the API family Sindri speaks: `anthropic`, `openai`, `copilot`.
 - **Endpoint** — a wire at an address.
-- **Route** — `chat` or `responses`; only OpenAI serves both.
+- **Route** — `chat` or `responses`; Copilot serves both, but its Responses continuation and
+  compaction stay unknown.
 
 ## Sessions and skills
 
@@ -58,7 +59,7 @@ writes.
 ## The screen
 
 - **Transcript** — the conversation as rows.
-- **Rail** — the column of facts beside the transcript: wire, model, sandbox, session, spend.
+- **Rail** — the column of facts beside the transcript.
 - **Composer** — the input area holding the **draft**, which becomes a prompt when sent.
 - **Frame** — one painted screen at a given size. Frames are golden-tested against fixtures, one per
   view.

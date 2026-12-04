@@ -23,12 +23,12 @@ Native compaction reads only numeric usage fields from its explicit response.
 Run inside the workspace with Devbox:
 
 ```sh
-devbox run -- cargo test --workspace -- --test-threads=1
-devbox run -- cargo test -p sindri-core --test eval_wire -- --ignored --test-threads=1
-devbox run -- cargo test -p sindri-core --test eval_redaction -- --ignored --test-threads=1
-devbox run -- cargo clippy --workspace --all-targets -- -D warnings
-devbox run -- cargo fmt --all -- --check
+devbox run -- make check
+devbox run -- make evals
 ```
+
+`make check` judges with the parallel runner; the deterministic `--test-threads=1` form is
+its own invocation, not `make test`.
 
 Captured multi-prompt launch tests compare unchanged instructions, tools (including
 names, descriptions, schemas and order), and earlier serialized input. HTTP request

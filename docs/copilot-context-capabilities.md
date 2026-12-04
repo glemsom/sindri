@@ -43,25 +43,3 @@ Inspected `crates/sindri-core/src/provider.rs`, `provider/endpoint.rs`, `provide
 | Durable HTTP `store:true`, lifetime, cross-session/model portability | Unknown | No service contract established |
 | Chat `previous_response_id` / Responses compaction fields | Unsupported as a Chat protocol contract | Do not transplant Responses fields onto Chat |
 | Sindri automatic server compaction | Unsupported locally | Implementation gap, not upstream verdict |
-
-## Proposed opt-in live test matrix (not executed)
-
-Require a separate explicit paid-network consent flag, manually supplied credential, exact endpoint/served model/route/transport, request/token caps, and a disposable account/session. Never auto-discover credentials, refresh sign-in, run in default CI, or fall back from Replay to real HTTP. Record sanitized request shape, status/error code, response IDs hashed for comparison, usage, timing, and model/version; never persist credentials or opaque ciphertext. A negative result applies only to the tested tuple and date. Distinguish client refusal, authorization failure, unknown field rejection, model rejection, and semantic loss.
-
-| Probe | Variants | Required assertion |
-| --- | --- | --- |
-| Baseline | Chat; explicit HTTP Responses; WebSocket Responses if implemented | Correct route, transport and model; tiny deterministic canary |
-| Chaining | `store:false` same socket; reconnect; separate HTTP `store:true` with consent | New input only, earlier canary recalled; no assumption of portability |
-| Handle recovery | Deliberately invalid ID; expired/disconnected session | At most one replay; no replay after streamed output; earlier material preserved |
-| Standalone compaction | `/responses/compact`, `store:false`; representative served models | If accepted, replay entire returned window unchanged; canary and pending work survive |
-| Server compaction | `context_management` with accepted bounded threshold | Observe actual compaction item, not just HTTP 200; resume without separate compact call |
-| Tools | Harmless in-memory echo, single/parallel calls, across continuation/compaction | Preserve call IDs, ordering and results; completed side effects never rerun |
-| Reasoning | Encrypted reasoning with tools; stateless replay and chained delta | Preserve opaque items and required adjacency; summary is not a substitute |
-| Recovery boundaries | 400 missing ID, 401/403, 429/5xx, partial stream, oversized retained window | No blind paid retry, no secret leak, original material retained; explicit failure when replay unsafe |
-| Isolation | Different model, endpoint, storage policy, reset/generation | Never reuse a bound handle/window across mismatches |
-
-These are proposed direct protocol probes, not tests to bypass Sindri's refusal gates. WebSocket chaining and server compaction require transport/representation support before they can be meaningfully tested through Sindri.
-
-## Validation limitations
-
-No authenticated or inference requests were made. Public GitHub source/API reads only. The isolated eval could not run: scoped `cargo` was unavailable; scoped `devbox run -- cargo ...` then failed to connect to the user scope bus (`No data available`). Both attempts used `systemd-run --user --scope -p CPUWeight=20 -p IOWeight=20`; no unscoped compilation/check fallback was attempted. The new test is consequently uncompiled here. The synthetic test is part of the default offline suite; no live probe is enabled.
