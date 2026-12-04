@@ -1,9 +1,9 @@
 use std::collections::BTreeMap;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use sindri_core::bash;
+use sindri_core::bash::{self, BashError, Outcome, Persistent};
 use sindri_core::config::Config;
 use sindri_core::policy::{Boundary, Enforcement};
 use sindri_core::run::Cancel;
@@ -80,6 +80,15 @@ fn sandbox() -> Option<()> {
     let line = format!("sandbox tier: skipped (bwrap unavailable: {reason})\n");
     let _ = std::io::stderr().write_all(line.as_bytes());
     None
+}
+
+fn once(
+    boundary: &Boundary,
+    temp: &Path,
+    command: &str,
+    cancel: &Cancel,
+) -> Result<Outcome, BashError> {
+    Persistent::default().run(boundary, temp, command, cancel, None)
 }
 
 #[test]
@@ -228,63 +237,12 @@ fn a_name_that_is_not_one_path_component_is_refused_by_name() {
 }
 
 #[test]
-fn output_a_budget_could_not_hold_is_spilled_and_referenced() {
-    let state = state_home();
-    let mut session = Session::create(state.path()).expect("a session");
-    let output: &[u8] = b"line one\nline two\n\xff\x00 a tail that is not utf-8\n";
-
-    let first = session.spill(output).expect("the output spills");
-
-    assert!(
-        first.path().starts_with(session.spill_dir()),
-        "a spill lands under spill/, beside the temp: {}",
-        first.path().display()
-    );
-    assert_eq!(
-        first.bytes(),
-        output.len() as u64,
-        "the reference counts the bytes it holds"
-    );
-    assert_eq!(
-        std::fs::read(first.path()).expect("the spilled file"),
-        output,
-        "the bytes are kept, not dropped and not lossily written"
-    );
-    assert_eq!(
-        first.to_string(),
-        first.path().display().to_string(),
-        "the reference is a line the caller can print back to the model"
-    );
-
-    let second = session.spill(b"more output").expect("a second spill");
-
-    assert_ne!(
-        first.path(),
-        second.path(),
-        "two spills are two files, so a later one never overwrites an earlier"
-    );
-    assert_eq!(
-        std::fs::read(first.path()).expect("the first spilled file"),
-        output,
-        "the first spill still holds its own bytes"
-    );
-    assert_eq!(
-        std::fs::read_dir(session.spill_dir())
-            .expect("the spill directory")
-            .count(),
-        2,
-        "spill/ holds the spills and nothing else"
-    );
-}
-
-#[test]
 fn ending_a_session_empties_the_temp_and_keeps_the_directory_and_the_spill() {
     let state = state_home();
     let mut session = Session::create(state.path()).expect("a session");
     std::fs::write(session.temp().join("scratch.txt"), "scratch\n").expect("a scratch file");
     std::fs::create_dir_all(session.temp().join("nested").join("deeper")).expect("a nested dir");
     std::fs::write(session.temp().join("nested/deeper/file"), "x").expect("a nested file");
-    let spilled = session.spill(b"kept\n").expect("a spill");
 
     session.finish().expect("the session ends");
 
@@ -305,11 +263,6 @@ fn ending_a_session_empties_the_temp_and_keeps_the_directory_and_the_spill() {
         "the session directory is kept"
     );
     assert!(session.spill_dir().is_dir(), "spill/ is kept");
-    assert_eq!(
-        std::fs::read(spilled.path()).expect("the spilled file"),
-        b"kept\n",
-        "a spilled file outlives the temp, which is the whole reason it is beside it"
-    );
     assert_eq!(
         session
             .directory()
@@ -357,7 +310,7 @@ fn a_later_call_reads_what_an_earlier_call_wrote_in_the_temp() {
     let state = state_home();
     let mut session = Session::create(state.path()).expect("a session");
 
-    let first = bash::run(
+    let first = once(
         &boundary,
         session.temp(),
         "mkdir -p \"$TMPDIR/nested\" \
@@ -368,7 +321,7 @@ fn a_later_call_reads_what_an_earlier_call_wrote_in_the_temp() {
     .expect("the command runs");
     assert_eq!(first.code, Some(0), "stderr: {}", first.stderr);
 
-    let second = bash::run(
+    let second = once(
         &boundary,
         session.temp(),
         "cat \"$TMPDIR/where.txt\"; echo; cat \"$TMPDIR/nested/one.txt\"",
@@ -403,7 +356,7 @@ fn no_session_sees_another_sessions_temp() {
     let mut one = Session::create(state.path()).expect("a session");
     let mut other = Session::create(state.path()).expect("another session");
 
-    let wrote = bash::run(
+    let wrote = once(
         &boundary,
         one.temp(),
         "echo private > \"$TMPDIR/only-in-one.txt\" && ls \"$TMPDIR\"",
@@ -413,12 +366,12 @@ fn no_session_sees_another_sessions_temp() {
     assert_eq!(wrote.code, Some(0), "stderr: {}", wrote.stderr);
     assert!(wrote.stdout.lines().any(|line| line == "only-in-one.txt"));
 
-    let listing = bash::run(&boundary, other.temp(), "ls -A \"$TMPDIR\"", &Cancel::new())
+    let listing = once(&boundary, other.temp(), "ls -A \"$TMPDIR\"", &Cancel::new())
         .expect("the command runs");
     assert_eq!(listing.code, Some(0), "stderr: {}", listing.stderr);
     assert!(!listing.stdout.contains("only-in-one.txt"));
 
-    let looking = bash::run(
+    let looking = once(
         &boundary,
         other.temp(),
         "cat \"$TMPDIR/only-in-one.txt\"",
@@ -458,54 +411,5 @@ fn no_session_sees_another_sessions_temp() {
     assert!(
         one.directory().is_dir() && one.spill_dir().is_dir(),
         "and the rest is kept"
-    );
-}
-
-#[test]
-fn output_past_the_budget_is_spilled_as_the_bytes_the_command_wrote() {
-    if sandbox().is_none() {
-        return;
-    }
-    let ground = Ground::new();
-    let boundary = ground.boundary();
-    let state = state_home();
-    let mut session = Session::create(state.path()).expect("a session");
-
-    let outcome = bash::run(
-        &boundary,
-        session.temp(),
-        "i=0; while [ $i -lt 2000 ]; do echo \"line $i of a command that says too much\"; i=$((i+1)); done",        &Cancel::new(),
-     )
-    .expect("the command runs");
-    assert_eq!(outcome.code, Some(0), "stderr: {}", outcome.stderr);
-
-    let budget = 1024usize;
-    assert!(
-        outcome.stdout.len() > budget,
-        "the command said {} bytes, past the {} the caller will hold",
-        outcome.stdout.len(),
-        budget
-    );
-    let spilled = session
-        .spill(outcome.stdout.as_bytes())
-        .expect("the output spills");
-
-    assert_eq!(
-        std::fs::read(spilled.path()).expect("the spilled file"),
-        outcome.stdout.as_bytes(),
-        "every byte of it is kept, not dropped"
-    );
-    assert_eq!(spilled.bytes(), outcome.stdout.len() as u64);
-    assert!(spilled.path().starts_with(session.spill_dir()));
-    assert!(
-        spilled.to_string().ends_with(".out"),
-        "the reference is a path a reader can open: {spilled}"
-    );
-
-    session.finish().expect("the session ends");
-    assert_eq!(
-        std::fs::read(spilled.path()).expect("the spilled file after the end"),
-        outcome.stdout.as_bytes(),
-        "the spilled output outlives the temp"
     );
 }

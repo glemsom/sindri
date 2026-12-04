@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use sindri_core::bash::{self, SANDBOX_PATH, TEMP_VARIABLE};
+use sindri_core::bash::{self, BashError, Outcome, Persistent, SANDBOX_PATH, TEMP_VARIABLE};
 use sindri_core::config::Config;
 use sindri_core::policy::{Boundary, Enforcement, SYSTEM_SSH_CONFIG_D, agent_ssh_config};
 use sindri_core::run::Cancel;
@@ -90,6 +90,15 @@ fn quoted(path: &Path) -> String {
     format!("'{}'", path.display())
 }
 
+fn once(
+    boundary: &Boundary,
+    temp: &Path,
+    command: &str,
+    cancel: &Cancel,
+) -> Result<Outcome, BashError> {
+    Persistent::default().run(boundary, temp, command, cancel, None)
+}
+
 #[test]
 fn a_write_inside_the_writable_set_succeeds() {
     if sandbox().is_none() {
@@ -99,7 +108,7 @@ fn a_write_inside_the_writable_set_succeeds() {
     let boundary = boundary(&ground, Enforcement::Bubblewrap, 120);
     let inside = ground.workspace().join("inside.txt");
 
-    let outcome = bash::run(
+    let outcome = once(
         &boundary,
         &ground.temp(),
         &format!("echo written > {}", quoted(&inside)),
@@ -125,7 +134,7 @@ fn a_write_outside_the_writable_set_fails() {
     let boundary = boundary(&ground, Enforcement::Bubblewrap, 120);
     let outside = ground.outside().join("escaped.txt");
 
-    let outcome = bash::run(
+    let outcome = once(
         &boundary,
         &ground.temp(),
         &format!("echo escaped > {}", quoted(&outside)),
@@ -159,7 +168,7 @@ fn the_host_root_is_read_only() {
     let boundary = boundary(&ground, Enforcement::Bubblewrap, 120);
     let probe = format!("/sindri-bash-probe-{}", std::process::id());
 
-    let outcome = bash::run(
+    let outcome = once(
         &boundary,
         &ground.temp(),
         &format!("echo probe > {probe}"),
@@ -185,7 +194,7 @@ fn the_session_temp_is_tmpdir_and_the_environment_is_only_that_and_a_path() {
     let boundary = boundary(&ground, Enforcement::Bubblewrap, 120);
     let temp = ground.temp();
 
-    let outcome = bash::run(
+    let outcome = once(
         &boundary,
         &temp,
         "printf '%s\\n%s\\n%s\\n' \"$TMPDIR\" \"$PATH\" \"${HOME-unset}\" \
@@ -232,7 +241,7 @@ fn a_command_past_the_timeout_is_killed_and_says_timed_out() {
 
     let started = Instant::now();
     let outcome =
-        bash::run(&boundary, &ground.temp(), "sleep 30", &Cancel::new()).expect("the command runs");
+        once(&boundary, &ground.temp(), "sleep 30", &Cancel::new()).expect("the command runs");
     let elapsed = started.elapsed();
 
     assert!(outcome.timed_out, "the result says timed_out");
@@ -282,7 +291,7 @@ fn an_unsafe_run_inherits_the_environment_and_starts_in_the_workspace() {
     let path = std::env::var("PATH").expect("this process has a PATH");
     let here = ground.workspace();
 
-    let outcome = bash::run(
+    let outcome = once(
         &boundary,
         &ground.temp(),
         "printf '%s\\n%s' \"$PATH\" \"$PWD\"",
@@ -310,7 +319,7 @@ fn an_unsafe_run_says_unsafe_in_the_outcome_the_json_and_the_rail() {
     let boundary = boundary(&ground, Enforcement::Unsafe, 120);
 
     let outcome =
-        bash::run(&boundary, &ground.temp(), "true", &Cancel::new()).expect("the command runs");
+        once(&boundary, &ground.temp(), "true", &Cancel::new()).expect("the command runs");
     let json = serde_json::to_value(&outcome).expect("the outcome serialises");
 
     assert_eq!(outcome.enforcement.word(), "unsafe");
@@ -361,7 +370,7 @@ fn a_cancel_kills_the_command_in_flight_and_the_child_it_started() {
     let calling = {
         let boundary = boundary.clone();
         let temp = temp.clone();
-        std::thread::spawn(move || bash::run(&boundary, &temp, &command, &cancel))
+        std::thread::spawn(move || once(&boundary, &temp, &command, &cancel))
     };
 
     assert!(
@@ -416,7 +425,7 @@ fn a_cancel_kills_a_sandboxed_command_before_it_can_write() {
     let calling = {
         let boundary = boundary.clone();
         let temp = temp.clone();
-        std::thread::spawn(move || bash::run(&boundary, &temp, &command, &cancel))
+        std::thread::spawn(move || once(&boundary, &temp, &command, &cancel))
     };
 
     assert!(
@@ -478,7 +487,7 @@ fn inherited_blocked_sigint_does_not_turn_signal_termination_into_success() {
             0
         );
     }
-    let outcome = bash::run(
+    let outcome = once(
         &boundary,
         &ground.temp(),
         "exec python3 -c 'import signal,os; signal.signal(signal.SIGINT, signal.SIG_DFL); signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGINT}); os.kill(os.getpid(), signal.SIGINT)'",
@@ -535,7 +544,7 @@ fn denied_close_range_refuses_setup_without_waiting_for_runner() {
             0
         );
     }
-    let result = bash::run(&boundary, &temp, "sleep 30", &Cancel::new());
+    let result = once(&boundary, &temp, "sleep 30", &Cancel::new());
     assert!(
         matches!(result, Err(bash::BashError::Process { .. })),
         "{result:?}"
@@ -555,7 +564,7 @@ fn a_command_may_write_the_record_of_hosts_and_nothing_beside_it() {
     let boundary =
         boundary(&ground, Enforcement::Bubblewrap, 120).with_known_hosts(Some(hosts.clone()));
 
-    let outcome = bash::run(
+    let outcome = once(
         &boundary,
         &ground.temp(),
         &format!(
@@ -596,7 +605,7 @@ fn a_command_reads_the_ssh_drop_ins_the_launch_staged_for_it() {
     let staged = agent_ssh_config(&config, &host, &ground.temp()).expect("the drop-ins are staged");
     let boundary = boundary(&ground, Enforcement::Bubblewrap, 120).with_ssh_config(Some(staged));
 
-    let outcome = bash::run(
+    let outcome = once(
         &boundary,
         &ground.temp(),
         &format!("cat {SYSTEM_SSH_CONFIG_D}/20-staged.conf"),

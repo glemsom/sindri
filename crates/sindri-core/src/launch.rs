@@ -403,7 +403,6 @@ impl<R: Responder + Clone> Launch<R> {
             self.shell.clone().cancel(cancel.clone()),
         )
         .limits(self.limits)
-        .tools(&self.tools)
         .earlier(earlier.iter().cloned())
         .loaded(self.loaded.scoped())
         .cancel(cancel);

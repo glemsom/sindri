@@ -16,7 +16,7 @@ use crate::provider::{Deltas, Failure};
 use crate::records::Told;
 use crate::redact::{Redacted, SecretSet};
 use crate::skills::Catalog;
-use crate::tools::{BASH, OPEN_IN_BROWSER, SKILL, ToolSet};
+use crate::tools::{BASH, OPEN_IN_BROWSER, SKILL};
 use crate::turn::Usage;
 
 pub use crate::turn::{Acted, Call, Exit, Turn};
@@ -292,7 +292,6 @@ pub struct Request {
     prompt: String,
     earlier: Vec<Turn>,
     history: Vec<Turn>,
-    tools: Vec<String>,
     continuation: Option<&'static str>,
 }
 
@@ -315,10 +314,6 @@ impl Request {
 
     pub fn continuation(&self) -> Option<&'static str> {
         self.continuation
-    }
-
-    pub fn tools(&self) -> &[String] {
-        &self.tools
     }
 }
 
@@ -530,7 +525,6 @@ pub struct Run<R, A> {
     responder: R,
     executor: A,
     limits: Limits,
-    tools: Vec<String>,
     cancel: Cancel,
     spent: Spent,
     background_spent: Spent,
@@ -553,7 +547,6 @@ impl<R: Responder, A: Executor> Run<R, A> {
             responder,
             executor,
             limits: Limits::default(),
-            tools: Vec::new(),
             cancel: Cancel::new(),
             spent: Spent::default(),
             turns: 0,
@@ -572,15 +565,6 @@ impl<R: Responder, A: Executor> Run<R, A> {
         self
     }
 
-    pub fn tools(mut self, tools: &ToolSet) -> Self {
-        self.tools = tools
-            .tools()
-            .iter()
-            .map(|tool| String::from(tool.name()))
-            .collect();
-        self
-    }
-
     pub fn earlier(mut self, earlier: impl IntoIterator<Item = Turn>) -> Self {
         self.earlier = earlier.into_iter().collect();
         self
@@ -594,10 +578,6 @@ impl<R: Responder, A: Executor> Run<R, A> {
     pub fn cancel(mut self, cancel: Cancel) -> Self {
         self.cancel = cancel;
         self
-    }
-
-    pub fn canceller(&self) -> Cancel {
-        self.cancel.clone()
     }
 
     pub fn state(&self) -> State {
@@ -632,16 +612,6 @@ impl<R: Responder, A: Executor> Run<R, A> {
             State::Stopped(Stop::Final) => self.answer.as_deref(),
             _ => None,
         }
-    }
-
-    pub fn load_skill(&self, name: impl Into<String>) -> Load {
-        self.loaded.load(name)
-    }
-
-    pub fn clear_history(&mut self) {
-        self.history.clear();
-        self.earlier.clear();
-        self.loaded.clear();
     }
 
     fn reconcile_spending(&mut self) {
@@ -856,7 +826,6 @@ impl<R: Responder, A: Executor> Run<R, A> {
             prompt: self.prompt.clone(),
             earlier: self.earlier.clone(),
             history: self.history.clone(),
-            tools: self.tools.clone(),
             continuation: (self.length_finishes > 0
                 && self.history.last().is_some_and(|turn| turn.calls.is_empty()))
                 .then_some("Your previous response reached its output limit. Continue from the partial text using smaller complete chunks. Preserve completed actions and do not repeat them."),

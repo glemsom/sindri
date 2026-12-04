@@ -16,7 +16,6 @@ use sindri_core::run::{
     Run, Settled, Shell, State, Stop, Turn, Witness,
 };
 use sindri_core::skills::Catalog;
-use sindri_core::tools::{FrontEnd, ToolSet};
 use sindri_core::wire::Wire;
 
 #[derive(Debug, Default)]
@@ -726,12 +725,14 @@ fn a_run_stopped_on_its_clock_budget_keeps_the_words_of_the_turn_it_ended() {
 
 #[test]
 fn a_run_that_got_no_answer_keeps_the_words_it_was_asked_with_alone() {
+    let cancel = Cancel::new();
     let mut run = Run::new(
         "read the failing test",
         Scripted::answering([Reply::answer("too late")]),
         Tools::cheap(),
-    );
-    run.canceller().now();
+    )
+    .cancel(cancel.clone());
+    cancel.now();
 
     run.drive(&mut Transcript::default(), &mut ());
 
@@ -876,15 +877,6 @@ fn a_running_run_says_running_and_the_stop_set_is_five_words() {
         5,
         "five stop reasons, and no sixth word to reach"
     );
-}
-
-struct Complete;
-
-impl Responder for Complete {
-    fn respond(&self, _request: &Request, deltas: &mut dyn Deltas) -> Result<Reply, Failure> {
-        deltas.text("an answer");
-        Ok(Reply::answer("an answer"))
-    }
 }
 
 unsafe extern "C" {
@@ -1033,63 +1025,34 @@ fn the_turn_cap_that_fired_first_wins_over_an_unspent_budget() {
 }
 
 #[test]
-fn clearing_the_history_forgets_the_loaded_skills() {
+fn clearing_the_loaded_set_forgets_the_skills_the_run_sees() {
     let model = Scripted::answering([Reply::asking("working", [command("true")])]);
-    let log = model.log();
-    let mut run = Run::new("use the skill", model, Tools::cheap());
+    let loaded = Loaded::default();
+    let mut run = Run::new("use the skill", model, Tools::cheap()).loaded(loaded.clone());
 
     run.turn(&mut Transcript::default(), &mut ());
-    assert_eq!(run.load_skill("code-review"), Load::Loaded);
-    run.clear_history();
+    assert_eq!(loaded.load("code-review"), Load::Loaded);
+    assert_eq!(run.skills(), ["code-review".to_owned()]);
+
+    loaded.clear();
 
     assert!(
         run.skills().is_empty(),
-        "the set is cleared with the history"
-    );
-    assert!(run.history().is_empty());
-
-    run.turn(&mut Transcript::default(), &mut ());
-
-    let seen = requests(&log);
-    assert!(seen[1].history().is_empty(), "and remembers nothing");
-}
-
-#[test]
-fn clearing_the_history_forgets_the_turns_the_run_was_handed_but_not_the_prompt() {
-    let model = Scripted::answering([Reply::answer("hello")]);
-    let log = model.log();
-    let mut run = Run::new("say hi", model, Tools::cheap()).earlier(vec![Turn::answered(
-        1,
-        "hi my name is Glenn",
-        "nice to meet you",
-    )]);
-
-    run.clear_history();
-    run.drive(&mut Transcript::default(), &mut ());
-
-    let seen = requests(&log);
-    assert!(
-        seen[0].earlier().is_empty(),
-        "a cleared history is asked with nothing from before it"
-    );
-    assert_eq!(
-        seen[0].prompt(),
-        "say hi",
-        "and the prompt this run was started with is still the prompt"
+        "`/new` clears the set the run was scoped to"
     );
 }
 
 #[test]
 fn a_second_load_of_one_skill_is_already_loaded() {
-    let run = Run::new("ask", Complete, Tools::cheap());
+    let loaded = Loaded::default();
 
-    assert_eq!(run.load_skill("code-review"), Load::Loaded);
+    assert_eq!(loaded.load("code-review"), Load::Loaded);
     assert_eq!(
-        run.load_skill("code-review"),
+        loaded.load("code-review"),
         Load::AlreadyLoaded,
         "a load happens once per conversation"
     );
-    assert_eq!(run.skills(), ["code-review".to_owned()]);
+    assert_eq!(loaded.names(), ["code-review".to_owned()]);
 }
 
 #[test]
@@ -1165,23 +1128,6 @@ fn the_config_names_the_turn_cap_and_the_boundary_names_the_budgets() {
         Limits::default(),
         silent,
         "and so does a run that was given no dials at all"
-    );
-}
-
-#[test]
-fn the_request_names_the_tools_the_front_end_registered() {
-    let (_root, _workspace, boundary) = ground();
-    let registered = ToolSet::new(&boundary, &Catalog::default(), FrontEnd::Terminal);
-    let model = Scripted::answering([Reply::answer("hello")]);
-    let log = model.log();
-    let mut run = Run::new("hi", model, Tools::cheap()).tools(&registered);
-
-    run.turn(&mut Transcript::default(), &mut ());
-
-    assert_eq!(
-        requests(&log)[0].tools(),
-        ["bash".to_owned(), "open_in_browser".to_owned()],
-        "an empty catalog registers no skill tool, and the names come from the set"
     );
 }
 
@@ -2018,10 +1964,11 @@ fn a_name_without_instructions_does_not_suppress_model_delivery() {
         Reply::asking("loading", [ground.load("deploy")]),
         Reply::answer("done"),
     ]);
-    let mut run = Run::new("deploy it", model, tools);
+    let loaded = Loaded::default();
+    let mut run = Run::new("deploy it", model, tools).loaded(loaded.clone());
 
     assert_eq!(
-        run.load_skill("deploy"),
+        loaded.load("deploy"),
         Load::Loaded,
         "the human invokes `/deploy` before the model asks to load it"
     );
@@ -2037,26 +1984,23 @@ fn a_name_without_instructions_does_not_suppress_model_delivery() {
 }
 
 #[test]
-fn clearing_the_history_allows_a_fresh_load() {
+fn clearing_the_loaded_set_allows_a_fresh_load() {
     let ground = SkillGround::new();
-    let (tools, log) = ground.recorded();
-    let model = Scripted::answering([
-        Reply::asking("loading", [ground.load("deploy")]),
-        Reply::asking("loading again", [ground.load("deploy")]),
-        Reply::answer("done"),
-    ]);
-    let mut run = Run::new("deploy it", model, tools);
+    let shell = ground.shell();
+    let loaded = Loaded::default();
 
-    run.turn(&mut Transcript::default(), &mut ());
-    run.clear_history();
-    run.drive(&mut Transcript::default(), &mut ());
+    shell
+        .execute(&ground.load("deploy"), &loaded.scoped())
+        .expect("the first load");
+    loaded.clear();
+    let acted = shell
+        .execute(&ground.load("deploy"), &loaded.scoped())
+        .expect("the load after `/new`");
 
-    let answers = answers(&log);
-    assert_eq!(answers.len(), 2, "one load before `/new` and one after it");
     assert!(
-        answers[1].contains("Run `scripts/release.sh`"),
-        "a cleared history is a new conversation, so the body is handed over again: {}",
-        answers[1]
+        acted.text.contains("Run `scripts/release.sh`"),
+        "a cleared set is a new conversation, so the body is handed over again: {}",
+        acted.text
     );
 }
 

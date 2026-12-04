@@ -6,7 +6,8 @@ use sindri_core::provider::{Deltas, Failure};
 use sindri_core::records::Usage;
 use sindri_core::redact::{Redacted, SecretSet};
 use sindri_core::run::{
-    Acted, Call, Executor, Exit, Limits, Loaded, Reply, Request, Responder, Run, State, Stop,
+    Acted, Call, Cancel, Executor, Exit, Limits, Loaded, Reply, Request, Responder, Run, State,
+    Stop,
 };
 
 struct Says(&'static str);
@@ -255,8 +256,9 @@ fn each_stop_reason_reports_the_exit_code_the_spec_gives_it() {
     assert_eq!(spent.exit_code(), 101, "a budget");
 
     let cancelled = {
-        let mut run = Run::new("hello", Says("hi"), Costs);
-        run.canceller().now();
+        let cancel = Cancel::new();
+        let mut run = Run::new("hello", Says("hi"), Costs).cancel(cancel.clone());
+        cancel.now();
         let mut quiet = Quiet;
         run.drive(&mut quiet, &mut ());
         Outcome::of(&run, facts("id", "m")).expect("a stopped run")

@@ -175,51 +175,6 @@ pub fn invocation(
     })
 }
 
-/// Owns adopted descendants; drop it only after all command calls have returned.
-pub struct LaunchCleanup {
-    children: std::fs::File,
-    previous: i32,
-    thread: std::marker::PhantomData<std::rc::Rc<()>>,
-}
-
-impl LaunchCleanup {
-    pub fn new() -> std::io::Result<Self> {
-        let children =
-            std::fs::File::open(format!("/proc/self/task/{}/children", std::process::id()))?;
-        let mut previous = 0i32;
-        unsafe {
-            if libc::prctl(libc::PR_GET_CHILD_SUBREAPER, &mut previous) != 0
-                || prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) != 0
-            {
-                return Err(std::io::Error::last_os_error());
-            }
-        }
-        Ok(Self {
-            children,
-            previous,
-            thread: std::marker::PhantomData,
-        })
-    }
-}
-
-impl Drop for LaunchCleanup {
-    fn drop(&mut self) {
-        unsafe {
-            supervise_cleanup(self.children.as_raw_fd());
-            prctl(PR_SET_CHILD_SUBREAPER, self.previous, 0, 0, 0);
-        }
-    }
-}
-
-pub fn run(
-    boundary: &Boundary,
-    session_temp: &Path,
-    command: &str,
-    cancel: &Cancel,
-) -> Result<Outcome, BashError> {
-    Persistent::default().run(boundary, session_temp, command, cancel, None)
-}
-
 fn spawn_shell(
     boundary: &Boundary,
     session_temp: &Path,
@@ -485,6 +440,15 @@ mod lifecycle_tests {
     use super::*;
     use crate::config::Config;
 
+    fn once(
+        boundary: &Boundary,
+        temp: &Path,
+        command: &str,
+        cancel: &Cancel,
+    ) -> Result<Outcome, BashError> {
+        Persistent::default().run(boundary, temp, command, cancel, None)
+    }
+
     fn exercise(command: &str, timeout: u64, cancel: Cancel) -> (Outcome, tempfile::TempDir) {
         let temp = tempfile::tempdir().unwrap();
         let config = Config {
@@ -496,7 +460,7 @@ mod lifecycle_tests {
             "MARKER",
             &temp.path().join("survivor").display().to_string(),
         );
-        let outcome = run(&boundary, temp.path(), &command, &cancel).unwrap();
+        let outcome = once(&boundary, temp.path(), &command, &cancel).unwrap();
         (outcome, temp)
     }
 
@@ -578,7 +542,7 @@ time.sleep(30)
 '"#,
             ready.display()
         );
-        let outcome = run(&boundary, temp.path(), &command, &cancel).unwrap();
+        let outcome = once(&boundary, temp.path(), &command, &cancel).unwrap();
         monitor.join().unwrap();
         assert!(outcome.cancelled);
         assert!(outcome.stdout.lines().count() >= 16);

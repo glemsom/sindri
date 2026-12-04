@@ -1,9 +1,8 @@
 use crate::config::{Environment, spoken};
-use serde::Serialize;
 use std::error::Error;
 use std::fmt;
-use std::fs::{File, OpenOptions};
-use std::io::{ErrorKind, Read, Write};
+use std::fs::File;
+use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 const APPLICATION: &str = "sindri";
 const SESSIONS: &str = "sessions";
@@ -27,7 +26,6 @@ pub struct Session {
     directory: PathBuf,
     temp: PathBuf,
     spill: PathBuf,
-    spilled: u32,
 }
 impl Session {
     pub fn create(state_home: &Path) -> Result<Session, SessionError> {
@@ -65,7 +63,6 @@ impl Session {
             directory,
             temp,
             spill,
-            spilled: 0,
         })
     }
     pub fn guid(&self) -> &str {
@@ -79,33 +76,6 @@ impl Session {
     }
     pub fn spill_dir(&self) -> &Path {
         &self.spill
-    }
-    pub fn spill(&mut self, bytes: &[u8]) -> Result<SpillRef, SessionError> {
-        let mut sequence = self.spilled + 1;
-        loop {
-            let path = self.spill.join(format!("{sequence:04}.out"));
-            match OpenOptions::new().write(true).create_new(true).open(&path) {
-                Ok(mut file) => {
-                    file.write_all(bytes)
-                        .map_err(|error| SessionError::Unspillable {
-                            path: path.clone(),
-                            reason: error.to_string(),
-                        })?;
-                    self.spilled = sequence;
-                    return Ok(SpillRef {
-                        path,
-                        bytes: bytes.len() as u64,
-                    });
-                }
-                Err(error) if error.kind() == ErrorKind::AlreadyExists => sequence += 1,
-                Err(error) => {
-                    return Err(SessionError::Unspillable {
-                        path,
-                        reason: error.to_string(),
-                    });
-                }
-            }
-        }
     }
     pub fn discard(&self) {
         let _ = std::fs::remove_dir_all(&self.directory);
@@ -139,24 +109,6 @@ impl Session {
         Ok(())
     }
 }
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct SpillRef {
-    path: PathBuf,
-    bytes: u64,
-}
-impl SpillRef {
-    pub fn path(&self) -> &Path {
-        &self.path
-    }
-    pub fn bytes(&self) -> u64 {
-        self.bytes
-    }
-}
-impl fmt::Display for SpillRef {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "{}", self.path.display())
-    }
-}
 fn one_component(guid: &str) -> bool {
     let mut components = Path::new(guid).components();
     matches!(components.next(), Some(Component::Normal(_))) && components.next().is_none()
@@ -187,7 +139,6 @@ pub enum SessionError {
     Uncreatable { path: PathBuf, reason: String },
     Unreadable { path: PathBuf, reason: String },
     Unremovable { path: PathBuf, reason: String },
-    Unspillable { path: PathBuf, reason: String },
     Unnameable { guid: String },
 }
 impl SessionError {
@@ -197,8 +148,7 @@ impl SessionError {
             SessionError::NoEntropy { .. }
             | SessionError::Uncreatable { .. }
             | SessionError::Unreadable { .. }
-            | SessionError::Unremovable { .. }
-            | SessionError::Unspillable { .. } => 3,
+            | SessionError::Unremovable { .. } => 3,
         }
     }
 }
@@ -224,9 +174,6 @@ impl fmt::Display for SessionError {
             }
             SessionError::Unremovable { path, reason } => {
                 write!(formatter, "cannot remove {}: {reason}", path.display())
-            }
-            SessionError::Unspillable { path, reason } => {
-                write!(formatter, "cannot spill to {}: {reason}", path.display())
             }
         }
     }

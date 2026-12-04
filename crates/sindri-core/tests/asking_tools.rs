@@ -77,8 +77,7 @@ fn the_wire_is_asked_with_the_bash_tool_the_run_holds() {
         "List files in this folder",
         Asking::new(client_over(&replay), ask(), tools.clone()),
         Ran::default(),
-    )
-    .tools(&tools);
+    );
 
     run.drive(&mut (), &mut ());
 
@@ -102,8 +101,7 @@ fn a_reply_that_asks_for_bash_runs_it_and_answers() {
         "List files in this folder",
         Asking::new(client_over(&replay), ask(), tools.clone()),
         ran.clone(),
-    )
-    .tools(&tools);
+    );
 
     let state = run.drive(&mut (), &mut ());
 
@@ -124,8 +122,7 @@ fn the_output_of_a_call_is_what_the_next_ask_is_told() {
         "List files in this folder",
         Asking::new(client_over(&replay), ask(), tools.clone()),
         Ran::default(),
-    )
-    .tools(&tools);
+    );
 
     run.drive(&mut (), &mut ());
 
@@ -225,8 +222,7 @@ fn an_openai_shaped_wire_is_told_the_tools_and_answers_with_a_call_too() {
             tools.clone(),
         ),
         ran.clone(),
-    )
-    .tools(&tools);
+    );
 
     let state = run.drive(&mut (), &mut ());
 
@@ -256,8 +252,7 @@ fn every_wire_the_tree_declares_replays_one_turn_with_each_call_beside_what_it_a
             "List files in this folder",
             Asking::new(client_over(&replay), (case.ask)(), tools.clone()),
             Ran::default(),
-        )
-        .tools(&tools);
+        );
 
         let state = run.drive(&mut (), &mut ());
 
