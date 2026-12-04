@@ -158,11 +158,3 @@ fn a_workspace_named_with_a_semicolon_cannot_split_the_sequence() {
     let read: serde_json::Value = serde_json::from_str(document).expect("the document reads whole");
     assert_eq!(read["workspace"], "weird;dir", "{sequence:?}");
 }
-
-#[test]
-fn the_words_are_padded_out_to_whole_groups_and_survive_their_bytes() {
-    assert_eq!(base64(b"hi"), "aGk=");
-    assert_eq!(base64(b"why"), "d2h5");
-    assert_eq!(base64(b"one\ntwo"), "b25lCnR3bw==");
-    assert_eq!(base64(b""), "");
-}

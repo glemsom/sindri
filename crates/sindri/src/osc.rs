@@ -1,10 +1,15 @@
+use base64::Engine;
 use sindri_core::records::Status;
 
 /// `OSC 52 ; c ; <base64> ST`: the terminal at the far end owns the clipboard, so a copy works over
 /// SSH. `ST` and no `BEL`: no terminal rings on a copy.
 pub fn copy(text: &str) -> Vec<u8> {
     let mut sequence = Vec::from(&b"\x1b]52;c;"[..]);
-    sequence.extend_from_slice(base64(text.as_bytes()).as_bytes());
+    sequence.extend_from_slice(
+        base64::engine::general_purpose::STANDARD
+            .encode(text)
+            .as_bytes(),
+    );
     sequence.extend_from_slice(b"\x1b\\");
     sequence
 }
@@ -73,26 +78,6 @@ pub fn status(report: &Status) -> Vec<u8> {
     sequence.extend_from_slice(&report.json());
     sequence.extend_from_slice(b"\x1b\\");
     sequence
-}
-
-fn base64(text: &[u8]) -> String {
-    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
-    let mut encoded = String::with_capacity(text.len().div_ceil(3) * 4);
-    for chunk in text.chunks(3) {
-        let byte = |at: usize| u32::from(chunk.get(at).copied().unwrap_or(0));
-        let triple = (byte(0) << 16) | (byte(1) << 8) | byte(2);
-        for seat in 0..4u32 {
-            if usize::try_from(seat).unwrap_or(4) <= chunk.len() {
-                let index = (triple >> (18 - seat * 6)) & 0x3f;
-                encoded.push(char::from(ALPHABET[index as usize]));
-            } else {
-                // A group of one or two bytes is padded to four seats: the decoder counts seats.
-                encoded.push('=');
-            }
-        }
-    }
-    encoded
 }
 
 #[cfg(test)]
