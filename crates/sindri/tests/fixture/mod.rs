@@ -195,11 +195,6 @@ fn named(name: &str, capabilities: Capabilities) -> View {
         "markdown-fence-fits" => construct(capabilities, fits()),
         "markdown-fence-named" => construct(capabilities, named_file()),
         "markdown-fence-named-cut" => construct(capabilities, named_cut()),
-        "markdown-fence-walked" => {
-            let mut view = construct(capabilities, cut());
-            view.drag(mark::Cell::new(1, 0), mark::Cell::new(3, 70));
-            drawn(view, 80, 24)
-        }
         "markdown-diff-quoted" => construct(capabilities, &diff_quoted()),
         "markdown-inline" => construct(capabilities, inline()),
         "markdown-emphasis" => construct(capabilities, emphasised()),

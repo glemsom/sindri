@@ -9,6 +9,7 @@ use std::process::Command;
 use tempfile::TempDir;
 
 pub struct Ground {
+    /// Held so the directories outlive the paths that name them.
     pub _root: TempDir,
     pub workspace: PathBuf,
     pub config: PathBuf,
