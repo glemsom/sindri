@@ -11,7 +11,7 @@ writes.
 - **Run** — one prompt driven to a **stop**: a loop of turns under the launch's limits (turns, clock,
   output).
 - **Turn** — one exchange with the model: the prompt, the answer, the tool calls it asked for and
-  what they actually returned.
+  what they actually returned. Its reasoning is shown and recorded, never replayed.
 - **Shell** — the launch's one persistent Bash environment, shared across sequential calls and
   runs, including conversation reset and compaction. A separate launch has independent state.
 - **Shell loss** — the shell can no longer accept commands; its state is unavailable, not silently

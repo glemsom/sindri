@@ -401,6 +401,63 @@ fn unsigned_anthropic_thinking_is_refused_before_accepting_tools() {
 }
 
 #[test]
+fn a_signed_anthropic_thought_survives_only_the_tool_result_it_answered() {
+    use sindri_core::turn::{Acted, Exit};
+
+    let fixture = include_str!("fixtures/providers/anthropic_thinking_tool_use.sse");
+    let replay = Replay::new([
+        Canned::stream(fixture),
+        Canned::stream(ANTHROPIC),
+        Canned::stream(ANTHROPIC),
+    ]);
+    let client = client_over(&replay);
+    let answer = client.ask(&anthropic_ask(), &mut ()).unwrap();
+    let mut turn = Turn::answered(1, "Inspect the tree", answer.text);
+    turn.assistant = answer.assistant;
+    for call in answer.calls {
+        turn.calls.push(call);
+        turn.results.push(Acted {
+            text: String::from("evidence"),
+            bytes: 8,
+            elapsed: std::time::Duration::ZERO,
+            exit: Exit::Code(0),
+        });
+    }
+
+    let tools = support::tools();
+    client
+        .ask(
+            &anthropic_ask().turns([turn.clone()]).tools(tools.tools()),
+            &mut (),
+        )
+        .unwrap();
+    let answering = &replay.requests()[1].body;
+    assert!(
+        answering.contains("Private plan") && answering.contains("opaque_SIG"),
+        "the block a pending result answers goes back unmodified: {answering}"
+    );
+
+    let later = [
+        turn,
+        Turn::answered(2, "What did you find?", "The tree is well."),
+    ];
+    client
+        .ask(
+            &anthropic_ask().earlier(later).tools(tools.tools()),
+            &mut (),
+        )
+        .unwrap();
+    let body = &replay.requests()[2].body;
+    assert!(body.contains("toolu_01"), "{body}");
+    for spent in ["opaque_SIG", "redacted_thinking", "Private plan"] {
+        assert!(
+            !body.contains(spent),
+            "a thought outlives the result it answered by nothing, but {spent} did: {body}"
+        );
+    }
+}
+
+#[test]
 fn failed_tool_outcomes_are_explicit_on_chat_and_responses() {
     use sindri_core::turn::{Acted, Call, Exit};
     for route in [Route::Chat, Route::Responses] {
@@ -561,7 +618,7 @@ fn capacity_counts_tokens_instead_of_serialized_bytes() {
 }
 
 #[test]
-fn encrypted_reasoning_does_not_consume_text_capacity_or_change_replay() {
+fn encrypted_reasoning_costs_no_capacity_and_is_never_replayed() {
     let mut seed = 7u64;
     let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let ciphertext: String = (0..190_000)
@@ -594,11 +651,12 @@ fn encrypted_reasoning_does_not_consume_text_capacity_or_change_replay() {
     client.ask(&retained, &mut ()).unwrap();
     let body: Value = serde_json::from_str(&replay.requests()[1].body).unwrap();
     assert!(
-        body["input"]
+        !body["input"]
             .as_array()
             .unwrap()
             .iter()
-            .any(|item| { item["encrypted_content"].as_str() == Some(ciphertext.as_str()) })
+            .any(|item| item.get("encrypted_content").is_some()),
+        "the ciphertext the reply carried is spent with the turn: {body}"
     );
     let oversized = retained.prompt("ordinary source code and prose ".repeat(30_000));
     let refusal = oversized.guard_capacity().unwrap_err().to_string();

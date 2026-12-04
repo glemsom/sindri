@@ -1278,28 +1278,37 @@ fn two_prompts_replay_every_completed_tool_turn_on_each_wire() {
                 assert!(body.get("store").is_none());
                 assert!(body.get("previous_response_id").is_none());
                 let items = body["input"].as_array().unwrap();
+                assert!(
+                    !items.iter().any(|item| item["type"] == "reasoning"),
+                    "a replayed turn carries no reasoning item, {wire:?}: {body}"
+                );
                 for suffix in ["01", "02"].into_iter().take(expected) {
                     let position = items
                         .iter()
-                        .position(|item| item["id"] == format!("rs_tool_{suffix}"))
-                        .expect("original reasoning item");
-                    assert_eq!(
-                        items[position],
-                        serde_json::json!({"type":"reasoning","id":format!("rs_tool_{suffix}"),"summary":[],"encrypted_content":format!("OPAQUE_{suffix}")})
+                        .position(|item| {
+                            item["type"] == "function_call"
+                                && item["call_id"] == format!("call_{suffix}")
+                        })
+                        .expect("the call goes back");
+                    assert!(
+                        items[position].get("id").is_none(),
+                        "a call whose thought was spent names no stored item: {}",
+                        items[position]
                     );
-                    assert_eq!(items[position + 1]["id"], format!("fc_{suffix}"));
+                    assert_eq!(items[position + 1]["type"], "function_call_output");
                     assert_eq!(items[position + 1]["call_id"], format!("call_{suffix}"));
-                    assert_eq!(items[position + 2]["type"], "function_call_output");
-                    assert_eq!(items[position + 2]["call_id"], format!("call_{suffix}"));
                 }
             }
+            let items = last["input"].as_array().unwrap();
             assert!(
-                last["input"]
-                    .as_array()
-                    .unwrap()
+                items
                     .iter()
-                    .any(|item| item["id"] == "msg_01"),
-                "{last}"
+                    .any(|item| item["content"][0]["text"] == "Hi there"),
+                "the answer itself replays: {last}"
+            );
+            assert!(
+                !items.iter().any(|item| item["id"] == "msg_01"),
+                "the item id a spent thought preceded does not: {last}"
             );
         }
         let conversation = conversation_messages(&last, field);
@@ -1323,33 +1332,45 @@ fn two_prompts_replay_every_completed_tool_turn_on_each_wire() {
             for request in &requests[1..] {
                 let body: serde_json::Value = serde_json::from_str(&request.body).unwrap();
                 let messages = body["messages"].as_array().unwrap();
-                let assistant = messages
+                let newest = messages
                     .iter()
-                    .position(|m| m["role"] == "assistant")
+                    .rposition(|m| m["role"] == "assistant")
                     .unwrap();
-                assert_eq!(
-                    messages[assistant]["content"],
-                    serde_json::json!([
-                        {"type":"thinking","thinking":"Private plan","signature":"opaque_SIG_+/=01"},
-                        {"type":"redacted_thinking","data":"opaque_REDACTED_+/=01"},
-                        {"type":"text","text":"Inspecting evidence"},
-                        {"type":"tool_use","id":"toolu_01","name":"bash","input":{"command":command}}
-                    ])
-                );
-                assert_eq!(
-                    messages[assistant + 1]["content"][0]["tool_use_id"],
-                    "toolu_01"
-                );
-                if messages.len() > assistant + 2 && messages[assistant + 2]["role"] == "assistant"
+                let content = messages[newest]["content"].as_array().unwrap();
+                let answering = messages
+                    .last()
+                    .is_some_and(|last| last["content"][0]["type"] == "tool_result");
+                let thought: Vec<&serde_json::Value> = content
+                    .iter()
+                    .filter(|block| {
+                        matches!(
+                            block["type"].as_str(),
+                            Some("thinking" | "redacted_thinking")
+                        )
+                    })
+                    .collect();
+                match answering {
+                    true => assert_eq!(
+                        thought,
+                        [
+                            &serde_json::json!({
+                                "type":"thinking","thinking":"Private plan","signature":"opaque_SIG_+/=01"
+                            }),
+                            &serde_json::json!({
+                                "type":"redacted_thinking","data":"opaque_REDACTED_+/=01"
+                            })
+                        ],
+                        "the thought the pending result answers goes back unmodified: {body}"
+                    ),
+                    false => assert!(
+                        thought.is_empty(),
+                        "a turn nothing answers keeps no thought: {body}"
+                    ),
+                }
+                if let Some(call) = content.iter().find(|block| block["type"] == "tool_use")
+                    && let Some(result) = messages.get(newest + 1)
                 {
-                    let second = &messages[assistant + 2]["content"];
-                    assert_eq!(second[0]["signature"], "opaque_SIG_+/=01");
-                    assert_eq!(second[1]["data"], "opaque_REDACTED_+/=01");
-                    assert_eq!(second[3]["id"], "toolu_02");
-                    assert_eq!(
-                        messages[assistant + 3]["content"][0]["tool_use_id"],
-                        "toolu_02"
-                    );
+                    assert_eq!(result["content"][0]["tool_use_id"], call["id"], "{body}");
                 }
             }
         }
@@ -1365,10 +1386,25 @@ fn two_prompts_replay_every_completed_tool_turn_on_each_wire() {
                 2
             );
         }
+        let spent: Vec<serde_json::Value> = prefix
+            .iter()
+            .map(|message| {
+                let mut message = message.clone();
+                if let Some(content) = message["content"].as_array_mut() {
+                    content.retain(|block| {
+                        !matches!(
+                            block["type"].as_str(),
+                            Some("thinking" | "redacted_thinking")
+                        )
+                    });
+                }
+                message
+            })
+            .collect();
         assert_eq!(
             &messages[..prefix.len()],
-            prefix,
-            "the request prefix stays stable for {wire:?}"
+            spent.as_slice(),
+            "the prefix moves only where the thought a pending result needed is spent, {wire:?}"
         );
         assert_eq!(
             requests[3].body.matches("REPLAY_EVIDENCE_ONLY").count(),
@@ -2139,7 +2175,7 @@ fn capacity_headroom_settings_reject_zero_negative_and_overflow() {
 }
 
 #[test]
-fn target_switch_keeps_evidence_without_transferring_opaque_reasoning() {
+fn a_target_switch_keeps_evidence_and_no_reasoning_ever_travels() {
     use sindri_core::asking::Asking;
     use sindri_core::provider::replay::{Canned, Replay};
     use sindri_core::provider::{Client, Route};
@@ -2216,8 +2252,13 @@ fn target_switch_keeps_evidence_without_transferring_opaque_reasoning() {
         let requests = replay.requests();
         assert_eq!(requests.len(), 3);
         assert_eq!(retained.1, 1);
-        assert!(requests[1].body.contains("SWITCH_OPAQUE"));
-        assert!(!requests[2].body.contains("SWITCH_OPAQUE"));
+        for request in &requests {
+            assert!(
+                !request.body.contains("SWITCH_OPAQUE"),
+                "the ciphertext a reply carried never rides back, {change}: {}",
+                request.body
+            );
+        }
         assert!(requests[2].body.contains("Hi there"));
         let body: serde_json::Value = serde_json::from_str(&requests[2].body).unwrap();
         assert!(body.get("store").is_none());

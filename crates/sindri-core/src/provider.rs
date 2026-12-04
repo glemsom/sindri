@@ -389,7 +389,7 @@ impl Ask {
         });
         input.guard_capacity()?;
         let mut history = input.raw_request();
-        history.chat_history = input.replayed().into_iter().map(Arc::new).collect();
+        history.chat_history = input.replayed(true).into_iter().map(Arc::new).collect();
         let encoded = input.encode_request(&key, history)?;
         let rig_core::wire::Body::Bytes(bytes) = encoded.request.body() else {
             return Err(self.native_failure("Unsupported compaction body"));
@@ -649,14 +649,18 @@ impl Ask {
         self
     }
 
-    fn replayed(&self) -> Vec<Message> {
+    fn replayed(&self, newest_answers: bool) -> Vec<Message> {
         let mut messages = Vec::new();
-        for ended in &self.earlier {
+        let newest = self.earlier.len().saturating_sub(1);
+        for (index, ended) in self.earlier.iter().enumerate() {
             if !ended.prompt.is_empty() {
                 messages.push(Message::user(ended.prompt.clone()));
             }
             let (compatible, _) = self.transition(std::slice::from_ref(ended));
-            messages.extend(turn_messages(&compatible[0]));
+            messages.extend(turn_messages(
+                &compatible[0],
+                newest_answers && index == newest,
+            ));
         }
         messages
     }
@@ -690,14 +694,17 @@ impl Ask {
 
     fn raw_request(&self) -> CompletionRequest {
         let handle = self.handle();
+        // Anthropic refuses a thinking block it finds modified in the assistant message a tool
+        // result answers, so the newest turn keeps its reasoning while that answer is pending.
+        let answers = self.endpoint.wire() == Wire::Anthropic;
         let mut conversation = if handle.is_some() {
             Vec::new()
         } else {
-            self.replayed()
+            self.replayed(answers && self.turns.is_empty())
         };
         if handle.is_some() && !self.turns.is_empty() {
             conversation.extend(
-                turn_messages(self.turns.last().unwrap())
+                turn_messages(self.turns.last().unwrap(), false)
                     .into_iter()
                     .filter(|message| matches!(message, Message::User { .. })),
             );
@@ -706,13 +713,19 @@ impl Ask {
                 && let Some(turn) = self.earlier.last()
             {
                 conversation.extend(
-                    turn_messages(turn)
+                    turn_messages(turn, false)
                         .into_iter()
                         .filter(|message| matches!(message, Message::User { .. })),
                 );
             }
+            let newest = self.turns.len().saturating_sub(1);
             conversation.push(Message::user(self.prompt.clone()));
-            conversation.extend(self.turns.iter().flat_map(turn_messages));
+            conversation.extend(
+                self.turns
+                    .iter()
+                    .enumerate()
+                    .flat_map(|(index, turn)| turn_messages(turn, answers && index == newest)),
+            );
         }
         if let Some(recovery) = &self.recovery {
             conversation.push(Message::user(recovery.clone()));
@@ -786,7 +799,7 @@ fn fresh_cache_key() -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-fn turn_messages(turn: &Turn) -> Vec<Message> {
+fn turn_messages(turn: &Turn, answers: bool) -> Vec<Message> {
     if turn
         .responses
         .as_ref()
@@ -844,12 +857,66 @@ fn turn_messages(turn: &Turn) -> Vec<Message> {
         .map(|message| message.0.clone())
         .or_else(|| turn.assistant.0.clone())
         .unwrap_or_else(|| AssistantMessage::new(content));
+    let assistant = match answers && !turn.calls.is_empty() {
+        true => assistant,
+        false => without_reasoning(assistant),
+    };
+    if assistant.content.is_empty() {
+        return Vec::new();
+    }
     let mut messages = vec![Message::Assistant(assistant)];
 
     if !results.is_empty() {
         messages.push(Message::tool_results(results));
     }
     messages
+}
+
+/// Thinking is spent once: a replayed turn carries its text and calls, never the model's own
+/// reasoning or the provider's opaque proof of it. Anthropic takes the loss through the adapter's
+/// prefix-mismatch binding, which drops the blocks rather than refusing the request.
+fn without_reasoning(mut message: AssistantMessage) -> AssistantMessage {
+    let mut unpaired = false;
+    let mut content = Vec::with_capacity(message.content.len());
+    for block in std::mem::take(&mut message.content) {
+        if is_reasoning(&block) {
+            unpaired = true;
+            continue;
+        }
+        content.push(match unpaired {
+            true => orphaned(block),
+            false => block,
+        });
+        unpaired = false;
+    }
+    message.with_content(content)
+}
+
+/// A call whose reasoning is gone keeps no item id: the provider resolves ids against stored
+/// items it no longer holds reason to keep.
+fn orphaned(block: AssistantContent) -> AssistantContent {
+    match block {
+        AssistantContent::Opaque(mut opaque)
+            if matches!(opaque.kind(), Some("function_call" | "custom_tool_call")) =>
+        {
+            if let Some(fields) = opaque.item.as_object_mut() {
+                fields.remove("id");
+            }
+            AssistantContent::Opaque(opaque)
+        }
+        block => block.into_canonical(),
+    }
+}
+
+fn is_reasoning(block: &AssistantContent) -> bool {
+    match block {
+        AssistantContent::Reasoning(_) => true,
+        AssistantContent::Opaque(opaque) => matches!(
+            opaque.kind(),
+            Some("reasoning" | "thinking" | "redacted_thinking")
+        ),
+        _ => false,
+    }
 }
 
 pub trait Deltas {

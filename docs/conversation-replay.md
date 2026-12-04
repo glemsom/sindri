@@ -7,10 +7,17 @@ Responses requests leave `store` unset, preserving the pre-existing endpoint sto
 policy rather than silently switching it on or off. Full client replay does not itself
 promise stateless operation or disable the endpoint's default persistence.
 
-Reasoning requests ask for encrypted reasoning content through the locked adapter.
-Returned native artifacts are retained alongside display text. Stateless encrypted
-replay is not selected by this integration; an explicit storage-policy configuration
-and endpoint compatibility validation would be needed to offer that mode.
+Reasoning is spent with the turn that produced it. A request may ask for it, and what
+comes back is retained and displayed, but a replay carries it only where the provider
+refuses the alternative: an Anthropic assistant turn whose tool result is the request's own
+pending input keeps its `thinking` and `redacted_thinking` blocks unmodified, because the API
+answers a modified one with an error. Every other replay — Responses `reasoning` items,
+encrypted copies, and any Anthropic turn already answered — carries none. A replayed
+assistant turn is otherwise its text, its tool calls and their outcomes, and a call whose
+thought is gone keeps no provider item id.
+
+Spending a thought costs the cached prefix once: the turn that kept it for its tool result
+loses it in the next request, so the prefix breaks at that message and nowhere else.
 
 Native replay uses the same truthful tool-result completion as ordinary replay:
 failed results remain failures and unexecuted calls receive explicit error outcomes.
@@ -19,8 +26,8 @@ starts a turn even when the skill is already loaded. Only `/name [request]` invo
 Configured capacity estimates tokens with the embedded cl100k tokenizer over a context-only
 projection of the completion request: canonical assistant content, instructions, tools and
 retained results, plus output and expected-tool-result headroom. Duplicate native items and
-assistant replay metadata are excluded; opaque items and compacted windows omit known reasoning
-ciphertext and signatures. The projection never changes the retained or transmitted replay.
+assistant replay metadata are excluded; a compacted window's opaque context omits the
+ciphertext it cannot measure. The projection never changes the retained or transmitted replay.
 The same estimate drives admission, compaction and tool-result headroom. This is a cross-model
 proxy, not the provider's exact token count; protocol serialization still adds overhead and
 opaque compacted context cannot be measured exactly. Capacity refusals report estimated context,
@@ -55,7 +62,7 @@ served model and inherited storage policy. Model matching is deliberately strict
 than family matching: no cross-model opaque compatibility has been verified.
 Changing any of these creates a visible-message boundary: prompts, assistant text,
 call IDs, original arguments and actual tool outcomes replay, while incompatible
-native artifacts and reasoning are omitted. The terminal reports that loss. Local
+native artifacts are omitted. The terminal reports that loss. Local
 retained material remains available; no completed tool is executed by the transition.
 
 `Ask::replay_target`, `Ask::transition` and `Ask::replay_capabilities` expose the
