@@ -267,7 +267,7 @@ impl Boundary {
     pub fn description(&self) -> String {
         let mut lines: Vec<String> = vec![
             String::from(
-                "Run commands sequentially in one launch-owned persistent Bash. The initial directory is the workspace; cd, variables, functions, options, traps and redirects persist across calls and prompts. Use native `&`, `$!`, `jobs`, `kill` and `wait`; name the job or pid, because a bare `wait` blocks on every job including services from earlier calls; redirect background logs to files. After background work starts, shared output is labelled unassigned asynchronous shell output, not attributed to the current command; exit status still belongs to the submitted command. This is a scripting shell, not a terminal. Shell death is permanent for this launch.",
+                "Run commands sequentially in one launch-owned persistent Bash. Use native `&`, `$!`, `jobs`, `kill` and `wait`; name the job or pid, because a bare `wait` blocks on every job including services from earlier calls; redirect background logs to files. After background work starts, shared output is labelled unassigned asynchronous shell output, not attributed to the current command; exit status still belongs to the submitted command.",
             ),
             String::new(),
         ];
