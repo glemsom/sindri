@@ -345,7 +345,7 @@ fn railed(config: &Config) -> View {
         enforcement: Enforcement::Bubblewrap,
     };
     View::of(
-        sindri::capability::caps::pictured().faced(config.draws_face()),
+        crate::caps::pictured().faced(config.draws_face()),
         Facts::boot(boot, None),
         Transcript::none(),
     )

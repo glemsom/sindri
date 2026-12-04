@@ -8,6 +8,7 @@ use std::sync::OnceLock;
 
 use serde_json::Value;
 
+/// The devbox toolchain's platform, so the resolve stays offline.
 const PLATFORM: &str = "x86_64-unknown-linux-gnu";
 
 pub fn text(bytes: &[u8]) -> String {

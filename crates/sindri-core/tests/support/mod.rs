@@ -20,6 +20,7 @@ use tempfile::TempDir;
 
 const BANNED: [&str; 3] = ["ratatui", "clap", "crossterm"];
 
+/// The devbox toolchain's platform, so the resolve stays offline.
 const PLATFORM: &str = "x86_64-unknown-linux-gnu";
 
 pub fn said(output: &process::Output) -> String {

@@ -1,5 +1,7 @@
 mod auth;
 mod batch;
+#[cfg(test)]
+mod caps;
 mod cli;
 mod doctor;
 mod open;
